@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="masterrec-token" content="__MASTERREC_TOKEN__">
+  <title>MasterRec Broadcast</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/studio.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <div><span class="brand">MasterRec</span><h1>Broadcast</h1></div>
+    <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button></div>
+  </header>
+  <main>
+    <section class="panel previews" aria-label="Vistas previas">
+      <template id="preview-template">
+        <section class="preview">
+          <header class="row"><h2></h2><span class="ratio"></span></header>
+          <div class="screen"><canvas aria-label="Vista previa"></canvas></div>
+          <div class="config">
+            <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
+            <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
+            <label class="destination" hidden>Destino RTMP / RTMPS<input type="password" spellcheck="false" autocomplete="off" placeholder="rtmps://servidor/app/clave" data-field="target"></label>
+          </div>
+          <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
+        </section>
+      </template>
+    </section>
+    <aside class="panel sources">
+      <h2>Fuentes</h2>
+      <div class="add-sources">
+        <button type="button" data-add="screen">Pantalla o ventana</button>
+        <button type="button" data-add="avatar">Avatar Capture</button>
+        <button type="button" data-add="broll">Salida B-roll</button>
+        <button type="button" data-add="media">Imagen o video</button>
+        <button type="button" data-add="text">Texto</button>
+        <input type="file" id="media" accept="video/*,image/*" hidden>
+      </div>
+      <p id="source-help">Para Avatar y B-roll, abre primero la salida de cada app y elige su ventana o pestaña en el selector.</p>
+      <div id="sources" aria-label="Capas de arriba a abajo"></div>
+      <form id="layer" hidden>
+        <label>Composición<select id="edit-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+        <label id="text-label" hidden>Texto del widget<input id="text-value" maxlength="140" type="text"></label>
+        <div class="geometry">
+          <label>X (%)<input data-geometry="x" type="number" min="0" max="100" step="1"></label>
+          <label>Y (%)<input data-geometry="y" type="number" min="0" max="100" step="1"></label>
+          <label>Ancho (%)<input data-geometry="w" type="number" min="5" max="100" step="1"></label>
+          <label>Alto (%)<input data-geometry="h" type="number" min="5" max="100" step="1"></label>
+        </div>
+        <label>Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option></select></label>
+        <label class="check"><input type="checkbox" id="layer-visible"> Visible en esta composición</label>
+        <label class="check" id="audio-label" hidden><input type="checkbox" id="layer-audio"> Incluir audio de esta fuente</label>
+        <div class="actions"><button type="button" id="raise">Subir capa</button><button type="button" id="remove">Quitar fuente</button></div>
+      </form>
+    </aside>
+    <footer class="panel bottom">
+      <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
+      <button type="button" class="primary" id="start" disabled>Iniciar salidas</button>
+    </footer>
+  </main>
+</body>
+</html>

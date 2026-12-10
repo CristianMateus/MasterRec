@@ -1,0 +1,227 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = dirname(fileURLToPath(import.meta.url));
+const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
+const host = `127.0.0.1:${port}`;
+const origin = `http://${host}`;
+const token = randomUUID();
+const recordings = resolve(process.env.MASTERREC_RECORDINGS || join(root, 'recordings'));
+const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
+const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 'ffmpeg');
+const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
+const sessions = new Map();
+const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
+const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'] };
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+async function body(req, max) {
+  const length = Number(req.headers['content-length']);
+  if (!Number.isSafeInteger(length) || length < 1 || length > max) {
+    req.resume();
+    throw new RequestError(413, 'Tamaño de datos no admitido.');
+  }
+  const data = [];
+  for await (const chunk of req) data.push(chunk);
+  return Buffer.concat(data, length);
+}
+
+function rtmp(value) {
+  if (!value) return null;
+  try {
+    if (typeof value !== 'string' || /[\s\[\]|\\'\x00-\x1f]/.test(value)) throw new Error();
+    const url = new URL(value);
+    if (!['rtmp:', 'rtmps:'].includes(url.protocol) || !url.hostname || url.hash || url.username || url.password || url.pathname.split('/').filter(Boolean).length < 2) throw new Error();
+    return url.href;
+  } catch {
+    throw new RequestError(400, 'Usa una URL RTMP o RTMPS completa, incluida la clave de transmisión.');
+  }
+}
+
+function summary(session) {
+  return { id: session.id, state: session.state, file: session.file, message: session.message };
+}
+
+async function start(req) {
+  if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
+  let config;
+  try {
+    config = JSON.parse((await body(req, 4096)).toString());
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(400, 'Configuración inválida.');
+  }
+  const { format, quality, record, target } = config ?? {};
+  if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean') {
+    throw new RequestError(400, 'Formato de salida inválido.');
+  }
+  const destination = rtmp(target);
+  if (!record && !destination) throw new RequestError(400, 'Elige grabar o agrega un destino.');
+  if ([...sessions.values()].some(session => session.format === format && session.active)) {
+    throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
+  }
+  const [width, height] = sizes[format][quality];
+  const bitrate = quality === 1080 ? '5500k' : '3500k';
+  const id = randomUUID();
+  const file = record ? `${new Date().toISOString().replace(/[:.]/g, '-')}-${format}-${id.slice(0, 8)}.mkv` : null;
+  const path = file ? join(recordings, file) : null;
+  if (record) await mkdir(recordings, { recursive: true });
+  // Recheck after mkdir so two simultaneous requests cannot claim the same format.
+  if ([...sessions.values()].some(session => session.format === format && session.active)) {
+    throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
+  }
+  const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin',
+    '-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0?',
+    '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '60', '-keyint_min', '60',
+    '-sc_threshold', '0', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', bitrate,
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '48000'];
+  if (record && destination) {
+    const escapedPath = path.replaceAll('\\', '/').replaceAll("'", "'\\''");
+    args.push('-flags', '+global_header', '-f', 'tee', `[f=matroska]'${escapedPath}'|[f=flv]${destination}`);
+  } else if (record) {
+    args.push('-f', 'matroska', path);
+  } else {
+    args.push('-f', 'flv', destination);
+  }
+  const child = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0 };
+  sessions.set(id, session);
+  child.stdin.on('error', () => {});
+  child.stderr.setEncoding('utf8');
+  let progress = '';
+  child.stderr.on('data', data => {
+    progress += data;
+    if (session.state === 'starting' && /(?:^|\n)frame=\s*[1-9]\d*/.test(progress)) session.state = 'active';
+    // FFmpeg may write the destination key to stderr. Never return or retain its diagnostics.
+    progress = progress.slice(-200);
+  });
+  session.closed = new Promise(done => {
+    child.once('close', code => {
+      session.active = false;
+      session.last = Date.now();
+      session.state = code === 0 && session.closing ? 'finished' : 'failed';
+      if (session.state === 'failed') session.message = 'La salida se interrumpió. Revisa el destino RTMP, la conexión o el espacio en disco.';
+      done();
+    });
+  });
+  await new Promise((ok, fail) => {
+    child.once('error', () => fail(new RequestError(503, 'No pude iniciar FFmpeg.')));
+    child.once('spawn', ok);
+  });
+  return summary(session);
+}
+
+async function stop(session) {
+  if (session.active && !session.closing) {
+    session.closing = true;
+    session.state = 'stopping';
+    session.child.stdin.end();
+    const deadline = setTimeout(() => session.child.kill(), 12000);
+    session.closed.then(() => clearTimeout(deadline));
+  }
+  await session.closed;
+  return summary(session);
+}
+
+const server = createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
+  try {
+    if (req.headers.host !== host) throw new RequestError(403, 'Usa la dirección local de Broadcast.');
+    const [route, query = ''] = req.url.split('?');
+    if (req.method === 'GET' && route === '/favicon.ico') {
+      res.writeHead(204).end();
+      return;
+    }
+    if (req.method === 'GET' && Object.hasOwn(assets, route)) {
+      const [file, mime] = assets[route];
+      const value = await readFile(join(root, 'web', file), 'utf8');
+      res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` });
+      res.end(route === '/' ? value.replace('__MASTERREC_TOKEN__', token) : value);
+      return;
+    }
+    if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
+    if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings });
+    if (req.method === 'POST' && route === '/api/output') return json(res, 201, await start(req));
+    const match = /^\/api\/output\/([a-f0-9-]{36})(?:\/(chunk|stop))?$/.exec(route);
+    const session = match && sessions.get(match[1]);
+    if (!session) throw new RequestError(404, 'Salida inexistente.');
+    if (req.method === 'GET' && !match[2]) return json(res, 200, summary(session));
+    if (req.method === 'POST' && match[2] === 'stop') return json(res, 200, await stop(session));
+    if (req.method === 'POST' && match[2] === 'chunk') {
+      if (!session.active || session.closing || session.writing || query !== `seq=${session.sequence}`) {
+        req.resume();
+        throw new RequestError(409, 'La salida dejó de recibir video.');
+      }
+      session.writing = true;
+      try {
+        const chunk = await body(req, 8 * 1024 * 1024);
+        await new Promise((ok, fail) => session.child.stdin.write(chunk, error => error ? fail(error) : ok()));
+        session.sequence += 1;
+        session.last = Date.now();
+      } finally {
+        session.writing = false;
+      }
+      res.writeHead(204).end();
+      return;
+    }
+    throw new RequestError(404, 'Ruta inexistente.');
+  } catch (error) {
+    json(res, error.status || 500, { message: error.status ? error.message : 'Error en la salida local.' });
+  }
+});
+
+setInterval(() => {
+  for (const [id, session] of sessions) {
+    if (Date.now() - session.last < 45000) continue;
+    if (session.active) void stop(session);
+    else sessions.delete(id);
+  }
+}, 5000).unref();
+
+async function shutdown() {
+  server.close();
+  await Promise.all([...sessions.values()].map(stop));
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE') console.error(`Ya hay un servidor en ${origin}. Si es MasterRec Broadcast, abre esa dirección.`);
+  else console.error(error.message);
+  process.exitCode = 1;
+});
+server.listen(port, '127.0.0.1', () => {
+  console.log(`MasterRec Broadcast: ${origin}`);
+  if (process.argv.includes('--open') && process.platform === 'win32') {
+    const installRoots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
+    const browser = installRoots.flatMap(folder => ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']
+      .map(application => join(folder, application))).find(existsSync);
+    const profile = join(process.env.LOCALAPPDATA || root, 'MasterRecBroadcast', 'Browser');
+    const args = browser ? [`--app=${origin}`, `--user-data-dir=${profile}`, '--no-first-run',
+      '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] :
+      ['url.dll,FileProtocolHandler', origin];
+    const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
+    opener.on('error', () => {});
+    opener.unref();
+  }
+});
