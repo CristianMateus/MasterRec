@@ -115,6 +115,15 @@ let reaction;
 const launcherPinsControls = new URLSearchParams(location.search).get("pin-controls") === "1";
 const browserControlsTitle = document.querySelector('meta[name="avatar-browser-controls-title"]')?.content;
 const desktopPinsControls = launcherPinsControls || Boolean(browserControlsTitle);
+
+function setPopupIcon(popupDocument, path) {
+  const existing = popupDocument.head.querySelector('link[rel="icon"]');
+  const icon = existing ?? popupDocument.createElement('link');
+  icon.rel = 'icon';
+  icon.type = 'image/x-icon';
+  icon.href = new URL(path, window.location.href).href;
+  if (!existing) popupDocument.head.append(icon);
+}
 const reactionDurations = new Map([
   ["zoom", 1900], ["celebrate", 3200], ["angry", 2600],
   ["crash", 2800], ["burst", 2700], ["popcorn", 4200]
@@ -628,6 +637,7 @@ async function openLiveControls(fromClick = false) {
 
     const panelDocument = floatingWindow.document;
     panelDocument.title = launcherPinsControls ? "Avatar Live Controls | Avatar Studio" : browserControlsTitle ?? "Avatar Live Controls";
+    setPopupIcon(panelDocument, "/controls.ico");
     panelDocument.documentElement.lang = document.documentElement.lang;
     const stylesheet = panelDocument.createElement("link");
     stylesheet.rel = "stylesheet";
@@ -860,6 +870,7 @@ function openAvatarWindow() {
 
   const captureDocument = captureWindow.document;
   captureDocument.title = "Avatar Capture";
+  setPopupIcon(captureDocument, "/capture.ico");
   captureDocument.documentElement.lang = document.documentElement.lang;
   Object.assign(captureDocument.body.style, {
     margin: "0", overflow: "hidden", background: "#111713", height: "100vh", display: "grid", placeItems: "center"

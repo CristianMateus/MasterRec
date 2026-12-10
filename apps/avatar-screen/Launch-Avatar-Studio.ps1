@@ -312,6 +312,11 @@ try {
         '--disable-renderer-backgrounding'
     )
     Start-Process -FilePath $browser -ArgumentList $arguments -WindowStyle Minimized
+    $identityWatcher = Join-Path $PSScriptRoot '..\..\tools\windows\Watch-MasterRecWindows.ps1'
+    if (Test-Path -LiteralPath $identityWatcher) {
+        $identityArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $identityWatcher
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $identityArguments -WindowStyle Hidden -ErrorAction SilentlyContinue
+    }
     $placementPath = Join-Path (Split-Path -Parent $profile) 'StudioWindow.bounds'
     Watch-AvatarWindows ([IO.Path]::GetFileNameWithoutExtension($browser)) $placementPath
 } catch {

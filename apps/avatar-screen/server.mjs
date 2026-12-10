@@ -11,7 +11,10 @@ const files = new Map([
   ["/studio.mjs", ["studio.mjs", "text/javascript; charset=utf-8"]],
   ["/motion.mjs", ["motion.mjs", "text/javascript; charset=utf-8"]],
   ["/tracking-worker.js", ["tracking-worker.js", "text/javascript; charset=utf-8"]],
-  ["/scene.mjs", ["scene.mjs", "text/javascript; charset=utf-8"]]
+  ["/scene.mjs", ["scene.mjs", "text/javascript; charset=utf-8"]],
+  ["/favicon.ico", ["../../tools/windows/icons/AvatarStudio.ico", "image/x-icon"]],
+  ["/capture.ico", ["../../tools/windows/icons/AvatarCapture.ico", "image/x-icon"]],
+  ["/controls.ico", ["../../tools/windows/icons/AvatarControls.ico", "image/x-icon"]]
 ]);
 const port = Number(process.env.AVATAR_STUDIO_PORT || 4173);
 const browserControlsTitle = `Avatar Live Controls (Studio ${randomBytes(8).toString("hex")})`;

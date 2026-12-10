@@ -18,7 +18,8 @@ const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 
 const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
 const sessions = new Map();
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
-const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'] };
+const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
+  '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -148,14 +149,11 @@ const server = createServer(async (req, res) => {
   try {
     if (req.headers.host !== host) throw new RequestError(403, 'Usa la dirección local de Broadcast.');
     const [route, query = ''] = req.url.split('?');
-    if (req.method === 'GET' && route === '/favicon.ico') {
-      res.writeHead(204).end();
-      return;
-    }
     if (req.method === 'GET' && Object.hasOwn(assets, route)) {
       const [file, mime] = assets[route];
-      const value = await readFile(join(root, 'web', file), 'utf8');
-      res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` });
+      const text = mime.startsWith('text/');
+      const value = await readFile(join(root, 'web', file), text ? 'utf8' : undefined);
+      res.writeHead(200, { 'Content-Type': text ? `${mime}; charset=utf-8` : mime });
       res.end(route === '/' ? value.replace('__MASTERREC_TOKEN__', token) : value);
       return;
     }
@@ -226,5 +224,13 @@ server.listen(port, '127.0.0.1', () => {
     const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
     opener.on('error', () => {});
     opener.unref();
+    if (browser) {
+      const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const watcher = resolve(root, '../../tools/windows/Watch-MasterRecWindows.ps1');
+      const identity = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', watcher],
+        { detached: true, stdio: 'ignore', windowsHide: true });
+      identity.on('error', error => console.error('Windows icons:', error.message));
+      identity.unref();
+    }
   }
 });
