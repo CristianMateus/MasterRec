@@ -5,6 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launchApp } from './launch-app.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -159,7 +160,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
-    if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings });
+    if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings, canLaunchApps: process.platform === 'win32' });
+    const app = /^\/api\/apps\/([a-z-]+)\/open$/.exec(route);
+    if (req.method === 'POST' && app) return json(res, 200, await launchApp(app[1]));
     if (req.method === 'POST' && route === '/api/output') return json(res, 201, await start(req));
     const match = /^\/api\/output\/([a-f0-9-]{36})(?:\/(chunk|stop))?$/.exec(route);
     const session = match && sessions.get(match[1]);

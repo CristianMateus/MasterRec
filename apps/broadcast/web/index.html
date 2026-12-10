@@ -14,6 +14,15 @@
     <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button></div>
   </header>
   <main>
+    <section class="panel app-launcher" aria-labelledby="apps-title">
+      <h2 id="apps-title">Aplicaciones</h2>
+      <div class="actions">
+        <button type="button" data-launch="avatar" disabled>Abrir Avatar Studio</button>
+        <button type="button" data-launch="b-roll" disabled>Abrir B-roll Studio</button>
+        <button type="button" data-launch="clipper" disabled>Abrir Potaje Clipper</button>
+      </div>
+      <p id="app-status" role="status"></p>
+    </section>
     <section class="panel previews" aria-label="Vistas previas">
       <template id="preview-template">
         <section class="preview">

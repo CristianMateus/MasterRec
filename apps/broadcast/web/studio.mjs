@@ -2,6 +2,7 @@ const $ = selector => document.querySelector(selector);
 const token = $('meta[name="masterrec-token"]').content;
 const layouts = new Map();
 const sources = [];
+const appButtons = document.querySelectorAll('[data-launch]');
 const captureNames = { screen: 'Pantalla o ventana', avatar: 'Avatar Capture', broll: 'Salida B-roll' };
 const mimeType = 'video/webm;codecs=vp8,opus';
 let selected;
@@ -27,6 +28,25 @@ async function request(path, method = 'GET', body) {
 function feedback(message, error = false) {
   $('#feedback').textContent = message;
   $('#feedback').dataset.error = error;
+}
+
+for (const button of appButtons) {
+  button.addEventListener('click', async () => {
+    const status = $('#app-status');
+    status.textContent = `${button.textContent.replace('Abrir', 'Abriendo')}…`;
+    status.dataset.error = 'false';
+    button.disabled = true;
+    try {
+      const result = await request(`apps/${button.dataset.launch}/open`, 'POST');
+      status.textContent = result.message;
+      status.dataset.error = 'false';
+    } catch (error) {
+      status.textContent = error.message;
+      status.dataset.error = 'true';
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 function updateStart() {
@@ -454,6 +474,7 @@ window.addEventListener('beforeunload', event => {
 
 try {
   const info = await request('info');
+  for (const button of appButtons) button.disabled = !info.canLaunchApps;
   $('#recordings').textContent = `Grabaciones: ${info.recordings}`;
   engineReady = info.available && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mimeType);
   $('#engine').textContent = !info.available ? 'FFmpeg no disponible' : engineReady ? 'FFmpeg listo' : 'Abre Broadcast en Chrome o Edge';
