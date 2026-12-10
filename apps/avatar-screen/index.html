@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avatar Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script type="module" src="/studio.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Avatar Studio</h1>
+      <div class="buttons header-actions">
+        <select id="capture-format" aria-label="Avatar capture format">
+          <option value="landscape">Landscape (16:9)</option>
+          <option value="portrait">Portrait (9:16)</option>
+        </select>
+        <button id="avatar-window" type="button">Open avatar window</button>
+        <button id="actions-window" type="button">Open live controls</button>
+        <button id="fullscreen" type="button" aria-pressed="false">Full screen</button>
+      </div>
+    </header>
+    <p id="capture-status" role="status" hidden></p>
+    <p id="actions-window-status" role="status" hidden></p>
+    <section class="stage" aria-label="Avatar Capture preview">
+      <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
+      <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+      <div id="scene-group" class="scene-group" aria-hidden="true"></div>
+      <div id="scene-marquee" class="scene-marquee" aria-hidden="true" hidden></div>
+    </section>
+    <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
+      <label for="scene-layer">Selected layer</label>
+      <select id="scene-layer"><option value="">Select a layer</option></select>
+      <div class="buttons">
+        <button type="button" data-layer-move="front" disabled>Bring to front</button>
+        <button type="button" data-layer-move="forward" disabled>Move forward</button>
+        <button type="button" data-layer-move="backward" disabled>Move backward</button>
+        <button type="button" data-layer-move="back" disabled>Send to back</button>
+      </div>
+      <output id="scene-group-count" hidden></output>
+    </div>
+    <div class="workspace">
+      <section class="panel widgets-panel">
+        <div class="widget-board-header">
+          <h2>Scene widgets</h2>
+          <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
+        </div>
+        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
+        <ul id="widget-board" class="widget-board"></ul>
+      </section>
+      <section class="panel">
+        <h2>Avatar</h2>
+        <label for="character">Character</label>
+        <select id="character">
+          <option value="route">Tabla de ruta</option>
+          <option value="robot">Robot</option>
+          <option value="kilometro-12">Kilómetro 12</option>
+          <option value="potaje">Terapia con Potaje</option>
+        </select>
+        <div class="buttons">
+          <button id="camera" type="button">Starting camera…</button>
+          <button id="center" type="button" disabled>Center face</button>
+          <button id="demo" type="button" aria-pressed="false">Demo motion</button>
+          <button id="mic-sync" type="button" aria-pressed="false">Mic lip sync</button>
+        </div>
+        <label class="toggle"><input id="track-hands" type="checkbox" checked> Track hands</label>
+        <p id="tracking" role="status">Starting camera…</p>
+        <p id="hands" role="status" hidden></p>
+        <p id="mic-status" role="status" hidden></p>
+      </section>
+      <section class="panel background-panel">
+        <h2>Background</h2>
+        <div class="background-controls">
+          <div>
+            <label for="background-file">Add images or B-roll</label>
+            <input id="background-file" type="file" accept="image/*,video/*,.mp4,.webm,.mov,.m4v" multiple disabled>
+          </div>
+          <div>
+            <label for="background-choice">Background for this avatar</label>
+            <select id="background-choice" disabled></select>
+          </div>
+          <div>
+            <label for="background-zoom">Zoom <output id="background-scale" for="background-zoom">100%</output></label>
+            <input id="background-zoom" type="range" min="100" max="300" value="100" disabled>
+            <small>Alt-drag the preview to pan the background.</small>
+          </div>
+          <div>
+            <label for="background-interval">Seconds per background</label>
+            <input id="background-interval" type="number" min="2" max="120" step="1" value="10" disabled>
+          </div>
+          <div class="buttons">
+            <label class="toggle"><input id="background-slideshow" type="checkbox" disabled> Play slideshow</label>
+            <button id="background-earlier" type="button" disabled>Move earlier</button>
+            <button id="background-later" type="button" disabled>Move later</button>
+            <button id="background-reset" type="button" disabled>Reset framing</button>
+            <button id="background-remove" type="button" disabled>Remove background</button>
+          </div>
+        </div>
+        <p id="background-status" role="status" hidden></p>
+      </section>
+    </div>
+    <video id="webcam" muted playsinline hidden></video>
+  </main>
+  <dialog id="widget-editor" class="panel widget-editor" aria-labelledby="widget-editor-title">
+    <div class="widget-editor-header">
+      <h2 id="widget-editor-title"></h2>
+      <button id="widget-editor-close" type="button" aria-label="Close widget settings">×</button>
+    </div>
+    <div id="widget-settings" class="widget-controls">
+      <div id="widget-text-control">
+        <label for="widget-text">Overlay text</label>
+        <textarea id="widget-text" rows="2" maxlength="150" placeholder="Example: Lines are open"></textarea>
+      </div>
+      <div id="widget-timer-control" hidden>
+        <label for="widget-timer-seconds">Duration in seconds</label>
+        <input id="widget-timer-seconds" type="number" min="1" max="5999" value="60">
+        <div class="buttons">
+          <button id="widget-timer-toggle" type="button">Start</button>
+          <button id="widget-timer-reset" type="button">Reset timer</button>
+          <output id="widget-timer-status" aria-label="Time remaining" aria-live="off">01:00</output>
+        </div>
+      </div>
+      <div id="widget-wheel-control" hidden>
+        <label for="widget-wheel-options">Options, one per line (2–10)</label>
+        <textarea id="widget-wheel-options" rows="5" maxlength="250"></textarea>
+        <div class="buttons">
+          <button id="widget-wheel-spin" type="button">Spin</button>
+          <output id="widget-wheel-status" aria-live="polite"></output>
+        </div>
+      </div>
+      <div id="widget-counter-control" hidden>
+        <label for="widget-counter-label">Counter label</label>
+        <input id="widget-counter-label" type="text" maxlength="30" placeholder="Example: Escapes">
+        <label for="widget-counter-value">Count</label>
+        <input id="widget-counter-value" type="number" min="-999999" max="999999" value="0">
+        <div class="buttons">
+          <button id="widget-counter-minus" type="button" aria-label="Decrease count">−1</button>
+          <button id="widget-counter-plus" type="button" aria-label="Increase count">+1</button>
+          <button id="widget-counter-reset" type="button">Reset counter</button>
+        </div>
+      </div>
+      <div id="widget-position" class="widget-position">
+        <label>Horizontal <input id="widget-x" type="range" min="0" max="100" step="0.1"></label>
+        <label>Vertical <input id="widget-y" type="range" min="0" max="100" step="0.1"></label>
+        <label>Size <input id="widget-size" type="range" min="50" max="175"></label>
+        <label>Width <input id="widget-width" type="range" min="25" max="500" step="0.1"></label>
+        <label>Height <input id="widget-height" type="range" min="25" max="500" step="0.1"></label>
+      </div>
+    </div>
+    <div id="ticker-settings" class="ticker-controls" hidden>
+      <div>
+        <label for="ticker-messages">Messages, one per line</label>
+        <textarea id="ticker-messages" rows="3" maxlength="1000"></textarea>
+        <input id="ticker-enabled" type="checkbox" hidden>
+        <label class="toggle"><input id="ticker-paused" type="checkbox"> Pause scrolling</label>
+      </div>
+      <div class="widget-position">
+        <label>Scroll speed <input id="ticker-speed" type="range" min="35" max="240" value="105"></label>
+        <label>Direction
+          <select id="ticker-direction">
+            <option value="left">Right to left</option>
+            <option value="right">Left to right</option>
+          </select>
+        </label>
+        <label>Text size <input id="ticker-size" type="range" min="60" max="160" value="100"></label>
+        <label>Width <input id="ticker-width" type="range" min="30" max="100" step="0.1" value="86"></label>
+        <label>Height <input id="ticker-height" type="range" min="3" max="45" step="0.1" value="8"></label>
+      </div>
+      <div class="widget-position">
+        <label>Horizontal <input id="ticker-x" type="range" min="0" max="100" step="0.1" value="50"></label>
+        <label>Vertical <input id="ticker-y" type="range" min="0" max="100" step="0.1" value="100"></label>
+        <label>Text color <input id="ticker-color" type="color" value="#fff6df"></label>
+        <label>Bar color <input id="ticker-background" type="color" value="#17201c"></label>
+      </div>
+    </div>
+  </dialog>
+  <template id="live-controls-template">
+    <main class="live-controls" aria-label="Avatar live controls">
+      <h1>Live controls</h1>
+      <button class="live-center" type="button" disabled>Center face</button>
+      <section aria-labelledby="effects-heading">
+        <h2 id="effects-heading">Reactions</h2>
+        <div class="live-effects">
+          <button type="button" data-reaction="zoom">Dramatic zoom</button>
+          <button type="button" data-reaction="celebrate">Celebration</button>
+          <button type="button" data-reaction="angry">Angry face</button>
+          <button type="button" data-reaction="crash">Crash</button>
+          <button type="button" data-reaction="burst">Shoot in the air</button>
+          <button type="button" data-reaction="popcorn">Eat popcorn</button>
+        </div>
+        <template class="live-modes-template">
+          <button type="button" data-mode="continuous" hidden>∞</button>
+          <button type="button" data-mode="temporary" hidden>◷</button>
+        </template>
+      </section>
+      <footer>
+        <p class="live-status" role="status">Ready</p>
+        <button class="live-stop" type="button" disabled>Stop effect</button>
+      </footer>
+    </main>
+  </template>
+</body>
+</html>

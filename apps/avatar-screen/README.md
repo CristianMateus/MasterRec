@@ -1,0 +1,56 @@
+# Avatar Studio
+
+Estudio local para controlar un avatar con tu cámara y usarlo como fuente de captura de ventana en OBS.
+
+## Abrir en Windows
+
+Haz doble clic en **Avatar Studio** en el escritorio. La ventana principal arranca minimizada. Al restaurarla desde la barra de tareas, recupera el tamaño y la posición que tenía antes de cerrarla. El acceso directo usa Edge en modo aplicación, con Chrome como alternativa. **Full screen** entra en pantalla completa y **Esc** sale de ese modo.
+
+Si necesitas reinstalar el icono, ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-Shortcut.ps1` desde la carpeta del proyecto.
+
+Para iniciar el servidor manualmente, ejecuta `node server.mjs` y abre [Avatar Studio](http://127.0.0.1:4173/). El acceso directo puede usar el puerto 4174 si el 4173 está ocupado por otro servidor.
+
+## Cámara y fondo
+
+En **Avatar → Character**, elige **Kilómetro 12**, un personaje original para streams de GTA VI inspirado en el peatón Orange 12 de GTA: San Andreas. La selección se guarda en el perfil local del navegador y se refleja en **Avatar Capture**.
+
+El formato inicial es **Landscape (16:9)**. Cambia a **Portrait (9:16)** en la parte superior del estudio para TikTok. El selector actualiza la vista previa y **Avatar Capture** en el momento y funciona con cualquier personaje. **Terapia con Potaje** usa el seguimiento facial y la sincronización por micrófono. El seguimiento de manos se pausa mientras este personaje está seleccionado. En **Background for this avatar**, elige **Scene default** para volver a la sala con chimenea.
+
+La cámara arranca al abrir el estudio. Autoriza el acceso si el navegador lo solicita. Mira al frente en tu postura habitual y pulsa **Center face** para centrar el avatar. Levanta las manos hasta la altura de los hombros o de la cara para que aparezcan los guantes. **Demo motion** permite probar la cabeza sin cámara.
+
+El estudio descarga cada modelo de MediaPipe al activar su seguimiento por primera vez. Las imágenes de la cámara se procesan en la ventana del estudio.
+
+Desmarca **Track hands** en el panel **Avatar** para ocultar los guantes y pausar la detección de manos. La cámara sigue controlando la cara.
+
+**Mic lip sync** también arranca al abrir el estudio. Permite el acceso al micrófono para que tu voz mueva la boca incluso cuando la cara esté fuera de cuadro. Si el navegador pide un clic para iniciar el audio, haz clic dentro del estudio. Añade el audio de tu voz por separado en OBS.
+
+Selecciona el personaje y añade fotos o clips locales con **Add images or B-roll**. Puedes mezclar imágenes y videos compatibles con tu navegador, como MP4 y WebM. Los videos se reproducen en bucle y en silencio para dejar libre el audio de la sesión. Ajusta **Zoom** y arrastra la vista previa con **Alt** presionado para encuadrar cada fondo.
+
+Cada avatar recupera su lista y su fondo seleccionado cuando vuelves a él. Selecciona un fondo y usa **Move earlier** o **Move later** para cambiar su lugar en la lista. **Play slideshow** recorre la lista en orden con un fundido. **Seconds per background** indica cuándo pasar al siguiente fondo, también para los videos. Seleccionar, reordenar o encuadrar un fondo pausa el carrusel. **Remove background** quita el fondo de la lista de ese avatar.
+
+En **Scene widgets**, cada tarjeta tiene un **+** para añadir el widget, una papelera para quitarlo de la escena y un lápiz para abrir sus ajustes. En la vista previa del estudio, arrastra el centro para mover un widget y sus bordes para ajustar el ancho o el alto. Puedes deshacer cambios de posición, tamaño y configuración con **Undo** o **Ctrl+Z**. **Ctrl+C** también deshace cuando el foco está fuera de un campo de texto y no hay texto seleccionado. Cada avatar guarda sus widgets, posiciones y tamaños.
+
+Haz clic en el avatar o en un widget para seleccionarlo, o búscalo en **Selected layer** si está cubierto. Usa **Move forward** o **Move backward** para cambiar un nivel, y **Bring to front** o **Send to back** para moverlo a un extremo. El avatar se puede arrastrar desde la vista previa. El orden se guarda por personaje y también se puede deshacer.
+
+Arrastra desde un espacio vacío de la vista previa para dibujar un marco de selección. También puedes mantener **Shift** al arrastrar para empezar encima de un widget. Mueve cualquiera de los widgets seleccionados para desplazar el grupo, o mantenlo presionado y arrástralo en **Avatar Capture**. **Undo** revierte todo el movimiento y **Esc** deselecciona.
+
+**Carpet** añade una alfombra debajo del avatar por defecto. Puedes ajustarla y cambiar su capa como cualquier otro widget.
+
+- **Countdown timer** permite definir la duración, iniciar, pausar, reanudar y reiniciar la cuenta regresiva.
+- **Spin wheel** permite escribir hasta diez opciones, girar la ruleta y mostrar la opción que salió.
+- **Counter** permite añadir una etiqueta, subir o bajar el conteo o volver a cero.
+
+Añade **News ticker** desde su tarjeta y usa el lápiz para escribir un mensaje por línea. Puedes mover la barra dentro de la escena y arrastrar sus bordes para cambiar el ancho y el alto. En sus ajustes también puedes cambiar la velocidad, dirección, tamaño de texto y colores. Usa **Pause scrolling** para detener el texto en su posición actual. Al usar el ancho completo, la barra se mueve solo en vertical.
+
+## Usar en OBS
+
+1. Abre el estudio desde el icono del escritorio. **Avatar Capture** se abre maximizada mientras se inician la cámara y el micrófono. Usa **Open avatar window** si cierras la ventana o si el navegador bloquea su apertura automática. Haz doble clic sobre un área sin widgets para entrar o salir de la pantalla completa sin bordes.
+2. En OBS, añade **Captura de ventana** y selecciona **Avatar Capture**. Mantén ambas ventanas abiertas y evita minimizar la de captura.
+3. Añade tu micrófono mediante **Captura de entrada de audio**.
+4. En Windows, **Live controls** se abre automáticamente y queda encima de OBS, tanto desde el acceso directo como al abrir el estudio en el navegador. Arrástralo a un lado de OBS. Si lo cierras, puedes volver a abrirlo con **Open live controls**. En OBS, sigue capturando la ventana **Avatar Capture**.
+
+En **Avatar Capture**, un toque o clic rápido ejecuta la acción del widget. Toca la chimenea, la vela o el televisor para encenderlos o apagarlos. Toca la ruleta para girarla, el temporizador para iniciarlo o pausarlo, el contador para sumar uno y la barra de noticias para pausar o reanudar el texto. Para mover un widget, mantén el clic o el dedo presionado un instante y arrástralo. El estudio permite redimensionar, ordenar capas y mover al avatar.
+
+Si abriste el estudio directamente en un navegador que bloquea ventanas emergentes, pulsa **Open live controls** para abrir el panel. En los navegadores con Picture-in-Picture, también puedes usar **Pin live controls** para fijar una ventana de controles que ya esté abierta.
+
+Pasa el cursor sobre una reacción o pulsa su botón para ver los modos dentro del mismo espacio. **∞**, a la izquierda, mantiene la reacción activa hasta que pulses **Stop effect** o elijas otra. **◷**, a la derecha, la reproduce una vez. El nombre de la reacción queda en el centro. La cámara y el micrófono siguen moviendo la boca durante las reacciones. **Center face** está disponible cuando la cámara detecta tu cara.

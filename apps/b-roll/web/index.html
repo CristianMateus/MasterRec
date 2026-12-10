@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B-roll Studio</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">▶</span><span>B-roll <strong>Studio</strong></span></div>
+    <div class="top-actions">
+      <button id="copy-output" class="button">Copy OBS URL</button>
+      <button class="button primary" id="open-output">Open output <span aria-hidden="true">↗</span></button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="library">
+      <label class="eyebrow" for="channel">Channel</label>
+      <div class="channel-row"><select id="channel" aria-label="Channel"></select><button class="icon-button" id="add-channel" title="New channel" aria-label="New channel">+</button></div>
+      <button class="text-button" id="rename-channel">Rename channel</button>
+      <div class="library-heading"><h2 class="eyebrow">Sections</h2><button class="icon-button" id="add-section" title="New section" aria-label="New section">+</button></div>
+      <div id="sections" class="sections"></div>
+    </aside>
+    <div class="desk">
+      <div class="section-header">
+        <div><p class="eyebrow" id="channel-name"></p><h1 id="section-name">B-roll Studio</h1></div>
+        <button class="button" id="rename-section">Rename section</button>
+      </div>
+      <div class="production">
+        <section class="monitor panel" aria-label="Program monitor">
+          <div class="panel-bar"><h2>Program monitor</h2><span id="program-status" class="program-status"><i></i> Standby</span></div>
+          <div class="screen">
+            <iframe src="/output" title="OBS output preview" allow="autoplay"></iframe>
+            <div class="standby" id="standby">
+              <span class="standby-icon" aria-hidden="true">▶</span>
+              <strong>Output is on standby</strong>
+              <span>Add media, then take your section live.</span>
+            </div>
+          </div>
+          <div class="transport">
+            <div class="transport-info"><strong id="live-name">No section live</strong><small id="clip-position"></small></div>
+            <div class="transport-buttons">
+              <button class="icon-button" id="previous" aria-label="Previous clip" title="Previous clip">‹</button>
+              <button class="button" id="pause">Pause</button>
+              <button class="icon-button" id="next" aria-label="Next clip" title="Next clip">›</button>
+              <button class="button" id="stop">Stop</button>
+            </div>
+          </div>
+        </section>
+        <section class="effects panel" aria-label="Section settings">
+          <div class="panel-bar"><h2>Playback settings</h2></div>
+          <div class="settings">
+            <label>Transition<select data-setting="transition">
+              <option value="dissolve">Cross dissolve</option><option value="cut">Hard cut</option><option value="slide">Slide left</option><option value="push">Zoom blend</option><option value="flash">Light flash</option>
+            </select></label>
+            <label>Motion<select data-setting="motion">
+              <option value="zoom-in">Slow zoom in</option><option value="zoom-out">Slow zoom out</option><option value="pan">Pan across</option><option value="pulse">Punch in</option><option value="none">None</option>
+            </select></label>
+            <div class="setting-row">
+              <label>Max clip length<div class="unit"><input data-setting="seconds" type="number" min="1" max="60" step="0.5" aria-label="Maximum clip length in seconds"><span>s</span></div></label>
+              <label>Transition time<div class="unit"><input data-setting="transitionMs" type="number" min="100" max="1500" step="50" aria-label="Transition time in milliseconds"><span>ms</span></div></label>
+            </div>
+            <label>Media framing<select data-setting="fit"><option value="cover">Fill frame</option><option value="contain">Fit inside frame</option></select></label>
+            <button class="button primary take" id="take"><span aria-hidden="true">▶</span> Take live</button>
+          </div>
+        </section>
+      </div>
+      <section class="sequence panel" aria-label="Media sequence">
+        <div class="panel-bar">
+          <div class="sequence-title"><h2>Media sequence</h2><span id="media-count"></span></div>
+          <input id="files" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.mp4,.webm,.m4v,.mov" multiple hidden>
+          <button class="button" id="add-media">+ Add media</button>
+        </div>
+        <div id="media-list" class="media-list"></div>
+      </section>
+      <p class="feedback" id="feedback" role="status"></p>
+    </div>
+  </main>
+  <dialog id="name-dialog">
+    <form method="dialog">
+      <h2 id="dialog-heading"></h2>
+      <label for="name" class="eyebrow">Name</label>
+      <input id="name" type="text" maxlength="80" required autofocus>
+      <div class="dialog-actions"><button type="button" class="button" id="cancel-name">Cancel</button><button class="button primary" value="save">Save</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

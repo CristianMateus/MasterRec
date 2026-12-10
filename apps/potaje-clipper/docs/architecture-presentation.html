@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potaje Clipper | Architecture</title><style>*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#101113;color:#f4f3ef;font:16px/1.55 "Segoe UI",system-ui,sans-serif}button,select{font:inherit}a{color:#d9f582;text-underline-offset:3px}button,select{background:#25282b;color:#f4f3ef;border:1px solid #50534e;border-radius:8px;padding:8px 12px;cursor:pointer}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #d9f582;outline-offset:3px}header,footer{max-width:1120px;margin:auto;padding:16px 24px;display:flex;gap:12px;align-items:center;justify-content:space-between}header{border-bottom:1px solid #414441}.brand{font-weight:700;color:#d9f582}.slide{margin:26px auto;max-width:1072px;min-height:510px;background:#1a1c1f;border:1px solid #414441;border-radius:18px;padding:clamp(22px,5vw,60px)}.eyebrow{color:#d9f582;font-size:.84rem;letter-spacing:.11em;text-transform:uppercase;margin:0}h1,h2,h3{line-height:1.16}h2{font-size:clamp(2rem,5vw,4.25rem);letter-spacing:-.05em;margin:.16em 0 .5em}h3{margin:0 0 10px}.lead{font-size:clamp(1.25rem,3vw,2rem);color:#f4f3ef}p,li,td{color:#d6d7d3}li{margin:.45rem 0}p{max-width:72ch}.statrow,.pair{display:grid;gap:14px;margin:24px 0}.statrow{grid-template-columns:repeat(3,1fr)}.pair{grid-template-columns:repeat(2,1fr)}.statrow div,.pair article{background:#222522;border:1px solid #495547;border-radius:10px;padding:16px}.statrow strong,.statrow span{display:block}.statrow strong{color:#d9f582;font-size:1.3rem}.pair p{margin:0}.diagramFrame{overflow-x:auto}.diagram{width:100%;min-width:600px;height:auto;display:block;margin:12px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #414441;vertical-align:top}th{color:#d9f582}progress{accent-color:#d9f582;width:min(240px,28vw)}.steps{display:flex;align-items:center;gap:10px}code{overflow-wrap:anywhere}@media(max-width:700px){.slide{margin:12px}.pair,.statrow{grid-template-columns:1fr}.slide{min-height:420px}header,footer{padding:12px;flex-wrap:wrap}header select{max-width:100%}table{font-size:.86rem}}@media print{header,footer{display:none}.slide[hidden]{display:block}.slide{break-after:page;min-height:0}}</style>
+<header><span class="brand">Potaje Clipper · Architecture</span><label>Slide <select id="topics" aria-label="Choose a slide"></select></label></header>
+<main><section class="slide" data-title="Product vision" ><p class="eyebrow">Product vision</p><h2>Potaje Clipper</h2><p class="lead">Your footage. Your personality. Your AI editor.</p><p>Long recordings take time to review, caption and reformat. Potaje Clipper offers a local editing pass that surfaces moments worth reviewing and keeps the creator in charge of export and publication.</p><div class="statrow"><div><strong>1080×1920</strong><span>Vertical output</span></div><div><strong>2 presets</strong><span>Editable editorial preferences</span></div><div><strong>1 workspace</strong><span>Source copies, jobs and exports</span></div></div></section>
+<section class="slide" data-title="User workflow" hidden><p class="eyebrow">User workflow</p><h2>Import, analyze, export</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 160" role="img" aria-label="Workflow from import to export">
+<defs><marker id="arrowworkflow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<g transform="translate(20,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Import</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Choose a recording</text></g>
+<path d="M214 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowworkflow)"/>
+<g transform="translate(244,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Analyze</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Select track and profile</text></g>
+<path d="M438 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowworkflow)"/>
+<g transform="translate(468,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Review</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Inspect proposed clips</text></g>
+<path d="M662 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowworkflow)"/>
+<g transform="translate(692,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Export</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Render selected IDs</text></g>
+
+</svg></div><p>The workbench accepts original files, displays milestones and gives the user the final decision on which clips to export.</p></section>
+<section class="slide" data-title="System architecture" hidden><p class="eyebrow">System architecture</p><h2>One local application</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 160" role="img" aria-label="React talks to FastAPI, which delegates through Engine to local subprocesses">
+<defs><marker id="arrowstack" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<g transform="translate(20,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">React UI</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Static build</text></g>
+<path d="M214 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowstack)"/>
+<g transform="translate(244,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">FastAPI</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Loopback HTTP</text></g>
+<path d="M438 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowstack)"/>
+<g transform="translate(468,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Engine</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">One worker</text></g>
+<path d="M662 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowstack)"/>
+<g transform="translate(692,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Local tools</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">FFmpeg, Whisper, Qwen</text></g>
+
+</svg></div><p>Python 3.12, Pydantic and SQLite support the backend. Vite builds React and TypeScript into static assets served by FastAPI. FFprobe inspects recordings and verifies renders. NumPy measures audio activity.</p></section>
+<section class="slide" data-title="Components and classes" hidden><p class="eyebrow">Components and classes</p><h2>Responsibilities and ownership</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 245" role="img" aria-label="Engine uses Store and manages Job. Each Job carries one Asset, one Profile snapshot and zero or more Candidates.">
+<defs><marker id="classArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<g fill="#242921" stroke="#5c6d48">
+<rect x="34" y="42" width="180" height="65" rx="8"/><rect x="360" y="42" width="180" height="65" rx="8"/><rect x="686" y="42" width="180" height="65" rx="8"/>
+<rect x="180" y="174" width="150" height="55" rx="8"/><rect x="375" y="174" width="150" height="55" rx="8"/><rect x="570" y="174" width="150" height="55" rx="8"/>
+</g>
+<g fill="#f4f3ef" text-anchor="middle" font-size="18" font-weight="700">
+<text x="124" y="81">Store</text><text x="450" y="81">Engine</text><text x="776" y="81">Job</text>
+<text x="255" y="207">Asset</text><text x="450" y="207">Profile</text><text x="645" y="207">Candidate</text>
+</g>
+<g stroke="#d9f582" stroke-width="1.5" fill="none" marker-end="url(#classArrow)">
+<path d="M358 75H217"/><path d="M542 75H682"/>
+<path d="M776 109v38H255v24"/><path d="M450 147v24"/><path d="M645 147v24"/>
+</g>
+<g fill="#d5d8d1" font-size="13" text-anchor="middle">
+<text x="286" y="66">uses</text><text x="614" y="66">manages</text><text x="714" y="139">contains</text>
+<text x="255" y="160">1</text><text x="486" y="160">1 snapshot</text><text x="661" y="160">0..*</text>
+</g>
+</svg></div><table><thead><tr><th>Code</th><th>Responsibility</th></tr></thead><tbody><tr><td><code>Media, Asset</code></td><td>Validated stream metadata and source hash</td></tr><tr><td><code>Segment, Candidate</code></td><td>Time ranges, text and bounded scores</td></tr><tr><td><code>media.py, editor.py</code></td><td>Subprocess adapters and simple transformations</td></tr><tr><td><code>api.py, cli.py</code></td><td>Two entry points into the same engine</td></tr></tbody></table></section>
+<section class="slide" data-title="Data flow and sequence" hidden><p class="eyebrow">Data flow and sequence</p><h2>A recording becomes a verified batch</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 340" role="img" aria-label="The browser asks the API to import, analyze, poll and export. The worker saves results in the workspace.">
+<defs><marker id="sequenceArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<text x="100" y="32" text-anchor="middle" fill="#f4f3ef" font-weight="700">Browser</text><path d="M100 46v270" stroke="#646d64" stroke-dasharray="5 6"/><text x="330" y="32" text-anchor="middle" fill="#f4f3ef" font-weight="700">FastAPI</text><path d="M330 46v270" stroke="#646d64" stroke-dasharray="5 6"/><text x="560" y="32" text-anchor="middle" fill="#f4f3ef" font-weight="700">Worker</text><path d="M560 46v270" stroke="#646d64" stroke-dasharray="5 6"/><text x="790" y="32" text-anchor="middle" fill="#f4f3ef" font-weight="700">Workspace</text><path d="M790 46v270" stroke="#646d64" stroke-dasharray="5 6"/>
+<path d="M105 75H325" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="215" y="68" text-anchor="middle" fill="#d2d5d0" font-size="13">Import bytes</text><path d="M335 107H785" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="560" y="100" text-anchor="middle" fill="#d2d5d0" font-size="13">Copy, probe, register</text><path d="M105 139H325" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="215" y="132" text-anchor="middle" fill="#d2d5d0" font-size="13">Request analysis</text><path d="M335 171H555" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="445" y="164" text-anchor="middle" fill="#d2d5d0" font-size="13">Enqueue job</text><path d="M565 203H785" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="675" y="196" text-anchor="middle" fill="#d2d5d0" font-size="13">Cache transcript and save proposals</text><path d="M105 235H325" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="215" y="228" text-anchor="middle" fill="#d2d5d0" font-size="13">Poll stage and results</text><path d="M105 267H325" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="215" y="260" text-anchor="middle" fill="#d2d5d0" font-size="13">Export selected IDs</text><path d="M565 299H785" stroke="#d9f582" marker-end="url(#sequenceArrow)"/><text x="675" y="292" text-anchor="middle" fill="#d2d5d0" font-size="13">Verify and publish batch</text>
+</svg></div><p>Original → hashed local copy → mono audio and segment timestamps → ranked candidates → selected clips, captions and JSON report.</p></section>
+<section class="slide" data-title="Local inference" hidden><p class="eyebrow">Local inference</p><h2>Whisper first, optional Qwen second</h2><div class="pair"><article><h3>Transcription</h3><p>FFmpeg extracts the chosen track at 16 kHz. Whisper base CPU int8 processes 90-second audio windows with voice activity detection. The worker can reuse a cached transcript for the same source, track, language and model revision.</p></article><article><h3>Structured reranking</h3><p>Local Qwen receives a bounded shortlist and a personality snapshot. It returns scores, titles and reasons tied to existing IDs. A timeout, invalid response or unavailable service triggers heuristic ranking.</p></article></div></section>
+<section class="slide" data-title="Personality Studio" hidden><p class="eyebrow">Personality Studio</p><h2>A different profile changes ranking</h2><div class="pair"><article><h3>Potaje Carcelario</h3><p>Colombian Spanish, dry humor, sarcasm and absurd observations. Relative reaction peaks receive less weight.</p></article><article><h3>Generic Creator</h3><p>A balanced baseline with greater weight on audible reactions. Automatic transcription language is the default.</p></article></div><p>Users can edit, reset, duplicate and exchange JSON profiles. Each job saves its own profile snapshot. Ranking uses speech coverage, phrasing, relative peaks and an opening speech signal. Overlapping results are removed before review.</p></section>
+<section class="slide" data-title="Rendering pipeline" hidden><p class="eyebrow">Rendering pipeline</p><h2>Trim, layout and encoding</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 160" role="img" aria-label="Clip rendering and verification">
+<defs><marker id="arrowrender" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<g transform="translate(20,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Trim</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Validated time range</text></g>
+<path d="M214 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowrender)"/>
+<g transform="translate(244,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Fit and pad</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Keep full composition</text></g>
+<path d="M438 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowrender)"/>
+<g transform="translate(468,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Encode</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">H.264, AAC, SRT</text></g>
+<path d="M662 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowrender)"/>
+<g transform="translate(692,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Verify</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Probe before publish</text></g>
+
+</svg></div><p>Choose 30 or 60 FPS and external or burned-in subtitles. FFmpeg scales inside a 9:16 canvas and uses the selected audio track. Captions use clip-relative time. libx264 is the baseline and NVENC is optional.</p></section>
+<section class="slide" data-title="Engineering principles" hidden><p class="eyebrow">Engineering principles</p><h2>Separation in the code</h2><table><thead><tr><th>Principle</th><th>Application in this build</th></tr></thead><tbody><tr><td>Single responsibility</td><td>Store persists data. Engine owns transitions. Media functions probe and render.</td></tr><tr><td>Dependency direction</td><td>API and CLI assemble an Engine and pass it a Store. The engine is independent of browser routes.</td></tr><tr><td>Small interfaces</td><td>Typed Pydantic models define inputs and results. Adding another profile requires data, with no new inheritance.</td></tr><tr><td>Fail-safe composition</td><td>Qwen can fail behind the same candidate contract. The encoder falls back while preserving output checks.</td></tr></tbody></table></section>
+<section class="slide" data-title="Security" hidden><p class="eyebrow">Security</p><h2>Trust boundaries</h2><div class="diagramFrame" tabindex="0" aria-label="Scrollable diagram"><svg class="diagram" viewBox="0 0 900 160" role="img" aria-label="Input trust boundaries">
+<defs><marker id="arrowtrust" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d9f582"/></marker></defs>
+<g transform="translate(20,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">User files</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Bytes and metadata</text></g>
+<path d="M214 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowtrust)"/>
+<g transform="translate(244,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Loopback API</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Origin, Host and token</text></g>
+<path d="M438 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowtrust)"/>
+<g transform="translate(468,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Native decoders</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Restricted input</text></g>
+<path d="M662 78h21" stroke="#d9f582" stroke-width="2" marker-end="url(#arrowtrust)"/>
+<g transform="translate(692,26)">
+<rect width="188" height="104" rx="12" fill="#242921" stroke="#5c6d48"/>
+<text x="94" y="44" text-anchor="middle" fill="#f4f3ef" font-size="20" font-weight="700">Local storage</text>
+<text x="94" y="70" text-anchor="middle" fill="#b9bbc1" font-size="14">Fixed paths and IDs</text></g>
+
+</svg></div><ul><li>Strict request schemas and a same-origin browser policy protect the API boundary.</li><li>Local formats and protocols are allowlisted. Process calls use argument vectors and fixed filter syntax.</li><li>Model response IDs, field lengths and scores are validated. Model output has no command, path or timestamp authority.</li></ul><p>Residual risks include decoder defects, resource exhaustion, prompt manipulation and local same-user compromise. The decoder runs with user privileges.</p></section>
+<section class="slide" data-title="Resilience" hidden><p class="eyebrow">Resilience</p><h2>Protecting recordings and completed exports</h2><div class="pair"><article><h3>Integrity</h3><p>Hash the managed copy after import and verify before processing and during export. Render into a unique staging area and publish it after validation.</p></article><article><h3>Resource management</h3><p>Check free disk. Stream file transfer and hashing. Limit audio chunk size, worker concurrency and subprocess time. Cancel the current subprocess where supported.</p></article></div><p>Cancellation or failure keeps earlier completed batches. On restart an interrupted analysis can be retried, and an interrupted export returns to review if candidates were saved.</p></section>
+<section class="slide" data-title="Verification" hidden><p class="eyebrow">Verification</p><h2>Actual Windows results</h2><p id="test-results">On Windows, 20 Python tests and one React test passed. Chrome verified the browser workflow with local Whisper. The Python smoke also validated a local CPU Qwen score. FFprobe verified 1080×1920 H.264/AAC output, and SHA-256 checks confirmed that both originals were preserved.</p><ul><li>Generated moving video with two audio tracks was used to check import, analysis, selected-track export and source integrity.</li><li>Decoder and encoder checks use FFmpeg and FFprobe. Profile, request, timestamp and ranking validation have separate automated tests.</li></ul><p><a href="verification.md">Open the test report</a></p></section>
+<section class="slide" data-title="Scope and roadmap" hidden><p class="eyebrow">Scope and roadmap</p><h2>Known limitations and next releases</h2><ul><li>Speech recognition and text heuristics miss quiet visual reactions, gameplay details and ambiguous sarcasm.</li><li>Browser preview depends on codec support. Rendering uses a fixed fit layout without smart reframing.</li><li>Analysis accepts recordings up to eight hours and 32 GiB. Extended recordings take more time and local disk space.</li><li>Next releases focus on clip boundary editing and workspace management, then richer audiovisual signals and OBS integration.</li></ul></section></main>
+<footer><div class="steps"><button id="prev">Previous</button><button id="next">Next</button></div>
+<div class="steps"><progress aria-label="Presentation progress"></progress><span id="count" aria-live="polite"></span></div>
+<span>Use ← and → to navigate</span></footer><script>const slides=[...document.querySelectorAll('.slide')], menu=document.querySelector('#topics'), prev=document.querySelector('#prev'), next=document.querySelector('#next'), indicator=document.querySelector('#count'), bar=document.querySelector('progress');
+let current=0; slides.forEach((s,i)=>menu.add(new Option(s.dataset.title,i)));
+function show(i){current=Math.max(0,Math.min(slides.length-1,i));slides.forEach((s,n)=>s.hidden=n!==current);menu.value=current;indicator.textContent=(current+1)+' / '+slides.length;bar.max=slides.length;bar.value=current+1;prev.disabled=current===0;next.disabled=current===slides.length-1;}
+prev.onclick=()=>show(current-1);next.onclick=()=>show(current+1);menu.onchange=()=>show(Number(menu.value));
+document.addEventListener('keydown',e=>{if(e.target.matches('select,button,a,input,textarea'))return;const keys={ArrowRight:current+1,ArrowLeft:current-1,Home:0,End:slides.length-1};if(e.key in keys){e.preventDefault();show(keys[e.key]);}});show(0);</script></html>
+
+
+
