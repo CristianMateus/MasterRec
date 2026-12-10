@@ -475,11 +475,15 @@ window.addEventListener('beforeunload', event => {
 try {
   const info = await request('info');
   for (const button of appButtons) button.disabled = !info.canLaunchApps;
+  const appStatus = $('#app-status');
+  appStatus.textContent = info.canLaunchApps ? '' : info.canLaunchApps === false ?
+    'Estos accesos requieren Windows.' : 'Broadcast sigue usando un servidor anterior. Cierra la consola de Broadcast y vuelve a abrir Start Broadcast.cmd.';
   $('#recordings').textContent = `Grabaciones: ${info.recordings}`;
   engineReady = info.available && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mimeType);
   $('#engine').textContent = !info.available ? 'FFmpeg no disponible' : engineReady ? 'FFmpeg listo' : 'Abre Broadcast en Chrome o Edge';
 } catch (error) {
   $('#engine').textContent = 'Servidor no disponible';
+  $('#app-status').textContent = 'No pude comprobar los accesos. Recarga Broadcast para restablecer la sesión.';
   feedback(error.message, true);
 }
 updateStart();
