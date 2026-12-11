@@ -12,7 +12,7 @@ export function hasVirtualCamera() {
   ], { stdio: 'ignore', windowsHide: true, timeout: 3000 }).status === 0;
 }
 
-export function openVirtualCamera(width, height, live) {
+export function openVirtualCamera(width, height, { live, report }) {
   const child = spawn(powershell, [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Width', String(width), '-Height', String(height)
   ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -23,7 +23,7 @@ export function openVirtualCamera(width, height, live) {
     const deadline = setTimeout(() => {
       failure('La cámara virtual no respondió al iniciar.');
       child.kill();
-    }, 6500);
+    }, 12000);
     const progress = createInterface({ input: child.stdout });
     progress.on('line', line => {
       if (line === 'READY') {
@@ -31,6 +31,8 @@ export function openVirtualCamera(width, height, live) {
         resolve();
       }
       if (line === 'LIVE') live();
+      const stats = /^STATS (\d+) (\d+) (\d+) (\d+)$/.exec(line);
+      if (stats) report({ frames: Number(stats[1]), duplicate: Number(stats[2]), dropped: Number(stats[3]), milliseconds: Number(stats[4]) });
       if (line === 'BUSY') failure('OBS Virtual Camera está en uso. Detén la cámara en OBS y vuelve a intentar.', 409);
     });
     child.once('error', () => failure('No pude iniciar la cámara virtual de Windows.'));

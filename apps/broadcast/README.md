@@ -28,6 +28,12 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
+## Transmitir a varios destinos
+
+Activa Kick y YouTube en el mismo formato cuando quieras publicar la misma composición. Broadcast usa una sola codificación de salida para todos los destinos de ese formato. Para dos o más destinos, intenta capturar H.264 y AAC en el navegador. Si el navegador no admite ese formato, usa WebM.
+
+Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. Como punto de partida, 720p30 con dos destinos usa unos 7,3 Mb/s antes de sumar la sobrecarga de red. Dos destinos a 1080p30 con Kick usan unos 12,3 Mb/s antes de esa sobrecarga.
+
 ## Cámara virtual vertical para TikTok LIVE Studio
 
 1. Asegúrate de que Windows tenga instalada **OBS Virtual Camera** con OBS Studio. Si OBS tiene la cámara activada, detenla allí primero.
@@ -36,6 +42,8 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 4. Añade el micrófono y las demás entradas de audio que necesites en LIVE Studio. La cámara virtual transporta video. Inicia la emisión a TikTok desde LIVE Studio.
 
 Cuando el navegador admite WebCodecs H.264, la cámara usa codificación de baja latencia con preferencia por la GPU y muestra los FPS entregados. Broadcast usa la captura WebM como alternativa en navegadores sin ese codificador.
+
+La cámara usa una cola corta para espaciar los cuadros cuando llegan en ráfagas. El indicador **fps sin repetir** y el registro distinguen los cuadros publicados de las repeticiones que hace el puente.
 
 Durante el uso de la cámara, Broadcast da prioridad a la composición vertical y actualiza con menor frecuencia las vistas de edición. La salida de cámara usa SDR Rec. 709 con rango de video limitado.
 

@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
-import { transformDestination } from './destinations.mjs';
+import { transformDestination, transformDestinations } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
 import { hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
@@ -104,7 +104,10 @@ function joinDestination(server, key, platform) {
 
 function summary(session) {
   return { id: session.id, state: session.state, file: session.file, message: session.message,
-    fps: session.cameraH264 && Date.now() - session.last > 2000 ? 0 : session.fps,
+    fps: (session.cameraH264 || !session.camera) && session.state === 'active' &&
+      Date.now() - (session.camera ? session.last : session.lastProgress) > 3500 ? 0 : session.fps,
+    uploadKbps: session.uploadKbps, congested: session.congested,
+    cameraFps: session.cameraFps,
     failedTargets: [...session.failedTargets] };
 }
 
@@ -116,9 +119,11 @@ async function start(req) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, record, camera = false, cameraH264 = false, target, targets = target ? [target] : [], platforms } = config ?? {};
+  const { format, quality, record, camera = false, cameraH264 = false, input = 'webm',
+    target, targets = target ? [target] : [], platforms } = config ?? {};
   if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean' ||
-    typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera)) {
+    typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera) ||
+    !['webm', 'mp4'].includes(input) || (camera && input !== 'webm')) {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
   if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
@@ -152,13 +157,15 @@ async function start(req) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
   log.record(camera ? 'camera_requested' : 'output_requested', {
-    format, count: destinations.length, encoder: camera ? undefined : encoder, quality: camera ? 720 : quality
+    format, count: destinations.length, encoder: camera ? undefined : encoder, quality: camera ? 720 : quality,
+    transport: !camera ? input : undefined
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
-  if (camera) args.push('-probesize', '32768', '-analyzeduration', '0');
+  if (camera || input === 'mp4') args.push('-probesize', '32768', '-analyzeduration', '0');
+  if (input === 'mp4' && destinations.length) args.push('-readrate', '1', '-readrate_initial_burst', '0.25', '-readrate_catchup', '1.1');
   if (cameraH264) args.push('-r', '30', '-threads', '2', '-flags', 'low_delay');
   const color = camera ? ':in_range=auto:out_range=tv:in_color_matrix=auto:out_color_matrix=bt709' : '';
-  args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : 'webm', '-i', 'pipe:0', '-map', '0:v:0',
+  args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : input === 'mp4' ? 'mov' : 'webm', '-i', 'pipe:0', '-map', '0:v:0',
     '-vf', `scale=${width}:${height}:flags=fast_bilinear${color},setsar=1`, '-r', '30');
   if (camera) {
     args.push('-an', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
@@ -168,11 +175,21 @@ async function start(req) {
   }
   const child = spawn(ffmpeg, args, { stdio: ['pipe', camera ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
   const session = { id, format, camera, cameraH264, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
-    targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
-  const bridge = camera ? openVirtualCamera(width, height, () => {
-    if (session.state !== 'starting') return;
-    session.state = 'active';
-    log.record(cameraH264 ? 'camera_h264' : 'camera_active', { format });
+    targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0,
+    uploadKbps: destinations.length * (parseInt(bitrate, 10) + 128) };
+  const bridge = camera ? openVirtualCamera(width, height, {
+    live() {
+      if (session.state !== 'starting') return;
+      session.state = 'active';
+      log.record(cameraH264 ? 'camera_h264' : 'camera_active', { format });
+    },
+    report(sample) {
+      const base = session.cameraStats ?? { frames: 0, duplicate: 0, milliseconds: 0 };
+      const written = sample.frames - base.frames;
+      const elapsed = sample.milliseconds - base.milliseconds;
+      if (elapsed >= 1000) session.cameraFps = Math.min(30, Math.round(1000 * (written - (sample.duplicate - base.duplicate)) / elapsed));
+      session.cameraStats = sample;
+    }
   }) : null;
   let decoderClosed = false;
   if (bridge) {
@@ -192,6 +209,22 @@ async function start(req) {
     for (const line of lines) {
       const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
       if (stat) session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
+      if (!camera && line.startsWith('progress=')) {
+        session.lastProgress = Date.now();
+        const now = performance.now();
+        const unique = session.frames - session.duplicate;
+        if (session.fpsTime === undefined || now - session.fpsTime >= 2500) {
+          const frameCount = session.frames - (session.fpsTotal ?? session.frames);
+          if (frameCount > 0) session.fps = Math.round(30 * (unique - session.fpsFrames) / frameCount);
+          session.fpsTime = now;
+          session.fpsFrames = unique;
+          session.fpsTotal = session.frames;
+        }
+      }
+      if (!session.congested && /fifo queue (?:full|overflow)/i.test(line)) {
+        session.congested = true;
+        log.record('target_congested', { format });
+      }
       if (!camera && session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) {
         session.state = 'active';
         log.record('output_active', { format });
@@ -224,6 +257,7 @@ async function start(req) {
       log.record(session.state === 'finished' ? 'output_finished' : 'output_failed', {
         format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped
       });
+      if (session.cameraStats) log.record('camera_delivery', { format, ...session.cameraStats });
       done();
     });
   });
@@ -257,12 +291,13 @@ function configureH264(args, { bitrate, kick, destinations, record, path }) {
   }
   args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000');
   if (destinations.length > 1 || (record && destinations.length)) {
-    const outputs = destinations.map(url => `[f=flv:onfail=ignore:use_fifo=1]${url}`);
+    const outputs = destinations.map(url => `[f=flv:onfail=ignore:rw_timeout=8000000]${url}`);
     if (record) {
       const escapedPath = path.replaceAll('\\', '/').replaceAll("'", "'\\''");
-      outputs.unshift(`[f=matroska]'${escapedPath}'`);
+      outputs.unshift(`[f=matroska:use_fifo=0]'${escapedPath}'`);
     }
-    args.push('-flags', '+global_header', '-f', 'tee', outputs.join('|'));
+    args.push('-flags', '+global_header', '-use_fifo', '1',
+      '-fifo_options', 'queue_size=240:drop_pkts_on_overflow=1:restart_with_keyframe=1', '-f', 'tee', outputs.join('|'));
   } else if (record) {
     args.push('-f', 'matroska', path);
   } else {
@@ -323,6 +358,18 @@ const server = createServer(async (req, res) => {
       const result = await transformDestination(chat[1], value);
       if (chat[1] === 'unprotect' && !valid(result)) throw new RequestError(400, 'Sesión de chat inválida.');
       return json(res, 200, { value: result });
+    }
+    if (req.method === 'POST' && route === '/api/destination/resolve') {
+      const { secrets } = JSON.parse((await body(req, 50000)).toString());
+      try {
+        const urls = (await transformDestinations('unprotect', secrets)).map(value => {
+          try { return rtmp(value); } catch { return null; }
+        });
+        return json(res, 200, { urls });
+      } catch (error) {
+        log.record('destination_storage');
+        throw error;
+      }
     }
     const destination = /^\/api\/destination\/(protect|unprotect)$/.exec(route);
     if (req.method === 'POST' && destination) {

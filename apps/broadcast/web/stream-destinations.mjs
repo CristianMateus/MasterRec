@@ -171,12 +171,11 @@ export function createStreamDestinations({ request, changed, remove }) {
     async resolve(ids) {
       const selected = ids.map(id => entries.get(id)).filter(Boolean);
       if (!selected.length) throw new Error('Activa al menos un destino de transmisión.');
-      return Promise.all(selected.map(async entry => {
-        try {
-          const { value } = await request('destination/unprotect', 'POST', { value: entry.secret });
-          return { url: value, name: entry.name, platform: entry.platform };
-        } catch { throw new Error(`No se pudo recuperar la clave de «${entry.name}». Revísala en Destinos de transmisión.`); }
-      }));
+      const { urls } = await request('destination/resolve', 'POST', { secrets: selected.map(entry => entry.secret) });
+      return selected.map((entry, index) => {
+        if (!urls[index]) throw new Error(`No se pudo recuperar la clave de «${entry.name}». Revísala en Destinos de transmisión.`);
+        return { url: urls[index], name: entry.name, platform: entry.platform };
+      });
     }
   };
 }

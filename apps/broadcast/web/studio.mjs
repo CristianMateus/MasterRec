@@ -31,6 +31,7 @@ const sources = [];
 const appButtons = document.querySelectorAll('[data-launch]');
 const captureNames = { screen: 'Pantalla o ventana', avatar: 'Avatar Capture', broll: 'Salida B-roll', device: 'Dispositivo de video', audioinput: 'Entrada de audio' };
 const mimeType = 'video/webm;codecs=vp8,opus';
+const multistreamMime = 'video/mp4;codecs=avc1,mp4a.40.2';
 const library = new Map();
 const liveSources = new Map();
 const scenes = new Map();
@@ -1398,13 +1399,14 @@ function drawFrame() {
   const vertical = layouts.get('vertical');
   const horizontal = layouts.get('horizontal');
   const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
+  const programActive = hasProgramOutput(vertical) || hasProgramOutput(horizontal);
   previewTick = (previewTick + 1) % 6;
   for (const layout of cameraActive ? [vertical, horizontal] : [horizontal, vertical]) {
     if (!hasProgramOutput(layout) && !isPresent(layout.format)) continue;
-    if (cameraActive && layout === horizontal && !hasProgramOutput(layout) && previewTick % 3 !== 0) continue;
+    if (programActive && !hasProgramOutput(layout) && previewTick % 3 !== 0) continue;
     const camera = layout.cameraSession;
     const cameraOnly = camera && !camera.stopping && !outputRunning(layout);
-    const showOverflow = !cameraActive || previewTick === 0;
+    const showOverflow = !programActive || previewTick === 0;
     if (cameraOnly) {
       draw(layout, camera.context, showOverflow);
       if (previewTick % 2 === 0) layout.context.drawImage(camera.context.canvas, 0, 0, layout.canvas.width, layout.canvas.height);
@@ -1505,9 +1507,17 @@ async function beginOutput(layout, starting, camera = false) {
     }
     if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
     const quality = camera ? 720 : Number(layout.quality.value);
-    recorder = new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType,
-      videoBitsPerSecond: quality === 1080 ? 14_000_000 : 7_000_000 });
+    const videoBitsPerSecond = quality === 1080 ? 14_000_000 : 7_000_000;
+    const useMp4 = destinations.length > 1 && MediaRecorder.isTypeSupported(multistreamMime);
+    if (useMp4) {
+      try {
+        recorder = new MediaRecorder(stream, { mimeType: multistreamMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
+      } catch {}
+    }
+    const input = recorder ? 'mp4' : 'webm';
+    recorder ??= new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
     output = await request('output', 'POST', { format: layout.format, quality, record: ['record', 'both'].includes(mode), camera,
+      input,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
     const session = { ...output, mode, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
@@ -1654,8 +1664,13 @@ function pollOutput(layout, camera = false) {
       const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
-      const label = session.fastCamera && Number.isFinite(result.fps) ? `${active} · ${result.fps} fps entregados` : active;
-      outputStatus(layout, failed.length ? `${label} · Fallaron: ${failed.join(', ')}.` : label, failed.length ? 'failed' : 'active', camera);
+      const details = [active];
+      if (camera && Number.isFinite(result.cameraFps)) details.push(`${result.cameraFps} fps sin repetir`);
+      else if (Number.isFinite(result.fps)) details.push(`${result.fps} fps ${camera ? 'entregados' : 'sin duplicar'}`);
+      if (result.uploadKbps) details.push(`~${(result.uploadKbps / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} Mb/s de subida`);
+      if (failed.length) details.push(`Fallaron: ${failed.join(', ')}`);
+      else if (result.congested) details.push('Hubo congestión en un destino');
+      outputStatus(layout, details.join(' · '), failed.length || result.congested ? 'failed' : 'active', camera);
     } else if (result.state === 'failed') {
       session.error = result.message;
       void endOutput(layout, camera);
