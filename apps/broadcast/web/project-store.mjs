@@ -18,8 +18,29 @@ async function transaction(store, mode, operation) {
   });
 }
 
-export const loadProject = () => transaction('project', 'readonly', store => store.get('current'));
-export const saveProject = value => transaction('project', 'readwrite', store => store.put(value, 'current'));
+const recoveryKey = 'masterrec-broadcast-project';
+let latest = 0;
+
+export async function loadProject() {
+  let recovery;
+  try { recovery = JSON.parse(localStorage.getItem(recoveryKey)); } catch {}
+  if (!Array.isArray(recovery?.scenes) || !Number.isFinite(recovery.savedAt)) recovery = null;
+  const stored = await transaction('project', 'readonly', store => store.get('current')).catch(error => {
+    if (recovery) return null;
+    throw error;
+  });
+  const project = recovery && recovery.savedAt > (stored?.savedAt ?? 0) ? recovery : stored;
+  latest = project?.savedAt ?? 0;
+  return project;
+}
+
+export function saveProject(value) {
+  latest = Math.max(Date.now(), latest + 1);
+  const snapshot = { ...value, savedAt: latest };
+  // An IndexedDB transaction may be canceled as the app window is closing.
+  try { localStorage.setItem(recoveryKey, JSON.stringify(snapshot)); } catch {}
+  return transaction('project', 'readwrite', store => store.put(snapshot, 'current'));
+}
 export const loadMedia = () => transaction('media', 'readonly', store => store.getAll());
 export async function addMedia(file) {
   const asset = { id: crypto.randomUUID(), name: file.name, type: file.type, file };

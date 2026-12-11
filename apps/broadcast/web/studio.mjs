@@ -1,8 +1,26 @@
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
+import { connectAvatar } from './avatar-link.mjs';
 
 const $ = selector => document.querySelector(selector);
 const token = $('meta[name="masterrec-token"]').content;
+if (new URLSearchParams(location.search).get('desktop') === '1') {
+  let id;
+  let heartbeat;
+  const ping = open => void fetch('/api/desktop', {
+    method: 'POST', keepalive: true,
+    headers: { 'Content-Type': 'application/json', 'x-masterrec-token': token },
+    body: JSON.stringify({ id, open })
+  }).catch(() => {});
+  const register = () => {
+    id = crypto.randomUUID();
+    ping(true);
+    heartbeat = setInterval(() => ping(true), 2000);
+  };
+  register();
+  window.addEventListener('pagehide', () => { clearInterval(heartbeat); ping(false); });
+  window.addEventListener('pageshow', event => { if (event.persisted) register(); });
+}
 const layouts = new Map();
 const sources = [];
 const appButtons = document.querySelectorAll('[data-launch]');
@@ -123,7 +141,7 @@ function refreshSceneOutputs() {
   for (const option of select.options) option.disabled = !isPresent(option.value);
   if (!isPresent(select.value)) select.value = [...select.options].find(option => !option.disabled).value;
   layouts.forEach(syncOutput);
-  for (const source of liveSources.values()) applyVolume(source);
+  applyVolume();
 }
 
 function snapshot() {
@@ -283,11 +301,13 @@ function ensureAudio() {
 
 function connectAudio(source, stream) {
   source.audio = audio.createMediaStreamSource(stream);
+  if (source.master || ['device', 'audioinput'].includes(source.kind)) {
+    source.audioDevice = stream.getAudioTracks()[0]?.getSettings().deviceId || source.devices?.audioinput?.id;
+  }
   routeAudio(source);
 }
 
 function routeAudio(source) {
-  source.volume = audio.createGain();
   source.headphones = audio.createGain();
   source.headphones.gain.value = 0;
   source.meter = audio.createAnalyser();
@@ -295,16 +315,14 @@ function routeAudio(source) {
   source.samples = new Float32Array(source.meter.fftSize);
   source.audio.connect(source.meter);
   source.meter.connect(source.headphones).connect(audio.destination);
-  if (source.master) source.meter.connect(source.volume).connect(mix);
-  else {
-    source.routes = new Map();
-    layouts.forEach(layout => {
-      const gain = audio.createGain();
-      source.meter.connect(gain).connect(layout.audioOutput);
-      source.routes.set(layout.format, gain);
-    });
-  }
-  applyVolume(source);
+  source.routes = new Map();
+  layouts.forEach(layout => {
+    const gain = audio.createGain();
+    gain.gain.value = 0;
+    source.meter.connect(gain).connect(layout.audioOutput);
+    source.routes.set(layout.format, gain);
+  });
+  applyVolume();
 }
 
 function addSource(source) {
@@ -331,12 +349,12 @@ function releaseSource(source) {
   if (source.stream) source.stream.getTracks().forEach(track => track.stop());
   if (source.media instanceof HTMLMediaElement) source.media.pause();
   source.audio?.disconnect();
-  source.volume?.disconnect();
   source.headphones?.disconnect();
   source.meter?.disconnect();
   source.routes?.forEach(gain => gain.disconnect());
   if (source.url) URL.revokeObjectURL(source.url);
-  for (const key of ['stream', 'media', 'audio', 'volume', 'headphones', 'meter', 'samples', 'routes', 'url', 'meterElement']) delete source[key];
+  source.peer?.close();
+  for (const key of ['stream', 'media', 'audio', 'audioDevice', 'headphones', 'meter', 'samples', 'routes', 'url', 'meterElement', 'peer']) delete source[key];
 }
 
 async function useStream(source, stream) {
@@ -350,7 +368,7 @@ async function useStream(source, stream) {
       await video.play();
     }
     const hasAudio = stream.getAudioTracks().length > 0;
-    if (hasAudio) await ensureAudio();
+    if (hasAudio) prepareAudio();
     releaseSource(source);
     source.stream = stream;
     if (video) source.media = video;
@@ -371,16 +389,51 @@ async function useStream(source, stream) {
 async function capture(kind, previous) {
   void ensureAudio();
   const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: 30, max: 30 } }, audio: true,
-    selfBrowserSurface: 'exclude', systemAudio: 'include', surfaceSwitching: 'exclude'
+    video: { frameRate: { ideal: 30, max: 30 } }, audio: { restrictOwnAudio: true },
+    selfBrowserSurface: 'exclude', systemAudio: 'exclude', windowAudio: 'window', surfaceSwitching: 'exclude'
   });
   const source = previous || { kind, name: captureNames[kind], level: 100, audible: false };
   await useStream(source, stream);
   if (previous) renderSources();
   else addSource(source);
-  applyVolume(source);
-  feedback(source.volume ? 'Fuente conectada. Puedes habilitar su audio en el mezclador.' : 'Fuente conectada sin pista de audio.');
+  applyVolume();
+  feedback(source.meter ? 'Fuente conectada. Puedes habilitar su audio en el mezclador.' : 'Fuente conectada sin pista de audio.');
 }
+
+async function attachAvatar(source, report = false) {
+  if (source.connecting || source.stream) return;
+  source.connecting = true;
+  let link;
+  try {
+    link = await connectAvatar(request);
+    if (!liveSources.has(source.id) || source.stream) {
+      link.peer.close();
+      return;
+    }
+    await useStream(source, link.stream);
+    source.peer = link.peer;
+    link.peer.addEventListener('connectionstatechange', () => {
+      const disconnect = () => {
+        if (source.peer !== link.peer || link.peer.connectionState === 'connected') return;
+        releaseSource(source);
+        renderSources();
+      };
+      if (['failed', 'closed'].includes(link.peer.connectionState)) disconnect();
+      else if (link.peer.connectionState === 'disconnected') setTimeout(disconnect, 5000);
+    });
+    if (report) feedback('Avatar Studio conectado.');
+  } catch (error) {
+    link?.peer.close();
+    if (report) feedback(error.message, true);
+  } finally {
+    source.connecting = false;
+    if (source.stream || report) renderSources();
+  }
+}
+
+setInterval(() => {
+  for (const source of sources) if (source.kind === 'avatar' && !source.stream) void attachAvatar(source);
+}, 6500);
 
 function showLibrary() {
   $('#media-library').replaceChildren(new Option('Selecciona un archivo…', ''),
@@ -409,6 +462,11 @@ for (const button of document.querySelectorAll('[data-add]')) {
     if (kind === 'media') return $('#media').click();
     $('#source-dialog').close();
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' });
+    if (kind === 'avatar') {
+      const source = { kind, name: captureNames[kind] };
+      addSource(source);
+      return void attachAvatar(source, true);
+    }
     if (kind === 'device' || kind === 'audioinput') return void showDevices(kind);
     try {
       await capture(kind);
@@ -448,7 +506,7 @@ async function addFromLibrary(asset) {
   const source = { asset: asset.id, kind, name: asset.name, level: 100, audible: kind === 'audio', loop: kind === 'video' };
   await mediaElement(source);
   addSource(source);
-  applyVolume(source);
+  applyVolume();
   if ($('#source-dialog').open) $('#source-dialog').close();
   feedback('Archivo añadido.');
 }
@@ -476,7 +534,7 @@ $('#reuse-source').addEventListener('click', async () => {
   try {
     if (source.asset && !source.media) await mediaElement(source);
     addSource(source);
-    applyVolume(source);
+    applyVolume();
     $('#source-dialog').close();
   } catch (error) { feedback(error.message, true); }
 });
@@ -506,6 +564,60 @@ async function showDevices(kind, source) {
   $('#device-dialog').showModal();
   try { await refreshDevices(); }
   catch (error) { $('#device-status').textContent = error.message; }
+}
+
+function deviceConstraints(id) {
+  return id && !['default', 'none'].includes(id) ? { deviceId: { exact: id } } : {};
+}
+
+function videoConstraints(id) {
+  return { ...deviceConstraints(id), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+}
+
+function audioConstraints(id) {
+  return { ...deviceConstraints(id), echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+}
+
+async function restorePhysical(source) {
+  if (source.stream || !source.devices) return;
+  const permitted = async name => (await navigator.permissions.query({ name }).catch(() => null))?.state === 'granted';
+  const camera = source.kind === 'device' && await permitted('camera');
+  const microphone = source.devices.audioinput?.id !== 'none' && Boolean(source.devices.audioinput?.id) && await permitted('microphone');
+  if (!camera && source.kind === 'device') return;
+  if (!camera && !microphone) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const resolveDevice = kind => {
+    const saved = source.devices[kind];
+    if (saved?.id === 'default') return 'default';
+    return devices.find(device => device.kind === kind && device.deviceId === saved?.id)?.deviceId ??
+      devices.find(device => device.kind === kind && device.label && device.label === saved?.label)?.deviceId;
+  };
+  const video = camera ? resolveDevice('videoinput') : null;
+  const input = microphone ? resolveDevice('audioinput') : null;
+  if ((source.kind === 'device' && !video) || (!video && !input)) return;
+  const findTrack = (kind, id, savedKind) => {
+    if (!id) return null;
+    return [...liveSources.values()].filter(item => item !== source && item.devices?.[savedKind]?.id === id)
+      .flatMap(item => item.stream?.getTracks() ?? []).find(track => track.kind === kind && track.readyState === 'live') ?? null;
+  };
+  const videoTrack = findTrack('video', video, 'videoinput');
+  const audioTrack = findTrack('audio', input, 'audioinput');
+  const options = { video: Boolean(video && !videoTrack) && videoConstraints(video), audio: Boolean(input && !audioTrack) && audioConstraints(input) };
+  let stream;
+  try {
+    stream = options.video || options.audio ? await navigator.mediaDevices.getUserMedia(options) : new MediaStream();
+  } catch (error) {
+    if (!video || !options.audio) throw error;
+    stream = options.video ? await navigator.mediaDevices.getUserMedia({ video: options.video }) : new MediaStream();
+  }
+  if (videoTrack) stream.addTrack(videoTrack.clone());
+  if (audioTrack) stream.addTrack(audioTrack.clone());
+  if (source.stream) {
+    stream.getTracks().forEach(track => track.stop());
+    return;
+  }
+  await useStream(source, stream);
+  if (audio) void audio.resume().catch(() => {});
 }
 
 $('#device-permission').addEventListener('click', async () => {
@@ -539,14 +651,13 @@ $('#device-connect').addEventListener('click', async () => {
     const video = $('#video-device').value;
     const input = $('#audio-device').value;
     const currentDevice = (selector, id) => ({ id, label: $(selector).selectedOptions[0]?.textContent });
-    const constraints = id => id !== 'default' && id !== 'none' ? { deviceId: { exact: id } } : {};
     const oldVideo = previous?.stream?.getVideoTracks()[0];
     const oldAudio = previous?.stream?.getAudioTracks()[0];
     const keepVideo = kind === 'device' && oldVideo?.readyState === 'live' && previous.devices?.videoinput?.id === video;
     const keepAudio = input !== 'none' && oldAudio?.readyState === 'live' && previous.devices?.audioinput?.id === input;
     const options = {
-      video: kind === 'device' && !keepVideo && { ...constraints(video), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-      audio: input !== 'none' && !keepAudio && { ...constraints(input), echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      video: kind === 'device' && !keepVideo && videoConstraints(video),
+      audio: input !== 'none' && !keepAudio && audioConstraints(input)
     };
     const stream = options.video || options.audio ? await navigator.mediaDevices.getUserMedia(options) : new MediaStream();
     if (keepVideo) stream.addTrack(oldVideo.clone());
@@ -556,7 +667,7 @@ $('#device-connect').addEventListener('click', async () => {
     source.devices = { videoinput: currentDevice('#video-device', video), audioinput: currentDevice('#audio-device', input) };
     if (previous) renderSources();
     else addSource(source);
-    applyVolume(source);
+    applyVolume();
     queueSave();
     $('#device-dialog').close();
     feedback(stream.getAudioTracks().length ? `Conectado: ${source.name}.` : `${source.name} está conectada sin audio. Usa Configurar dispositivo para elegir una entrada.`);
@@ -612,7 +723,7 @@ function removeSource(source) {
     ![...layouts.values()].some(layout => layout.program?.layers.some(layer => layer.source === source))) {
     releaseSource(source);
     liveSources.delete(source.id);
-  } else applyVolume(source);
+  }
   if (selected === source) selected = sources.at(-1);
   renderSources();
   queueSave();
@@ -620,24 +731,35 @@ function removeSource(source) {
 
 const monitorEnabled = (kind, preference) => preference ?? ['device', 'audioinput', 'audio', 'video'].includes(kind);
 
-function applyVolume(source) {
-  if (!source.volume) return;
-  let headphoneLevel = 0;
-  if (source.master) {
-    source.volume.gain.value = source.audible ? source.level / 100 : 0;
-    if (monitorEnabled(source.kind, source.monitor)) headphoneLevel = source.volume.gain.value;
+function applyVolume() {
+  const inputs = [microphone, ...liveSources.values()].filter(source => source?.meter);
+  const routes = new Map();
+  const monitor = new Map();
+  const choose = (map, source, level, route) => {
+    const key = source.audioDevice || source;
+    if (level > (map.get(key)?.level ?? 0)) map.set(key, { level, route });
+  };
+  for (const [format, layout] of layouts) {
+    const track = new Map();
+    for (const source of inputs) {
+      const input = source.master ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
+        isPresent(format) && sources.includes(source) ? source : null;
+      if (!input?.audible) continue;
+      const level = input.level / 100;
+      choose(track, source, level, source.routes.get(format));
+      if (monitorEnabled(source.kind, input.monitor)) choose(monitor, source, level, source.headphones);
+    }
+    for (const { level, route } of track.values()) routes.set(route, level);
   }
-  source.routes?.forEach((gain, format) => {
-    const program = layouts.get(format).program;
-    const input = program ? program.layers.find(item => item.source === source) : isPresent(format) && sources.includes(source) ? source : null;
-    gain.gain.value = input?.audible ? input.level / 100 : 0;
-    if (input && monitorEnabled(source.kind, input.monitor)) headphoneLevel = Math.max(headphoneLevel, gain.gain.value);
-  });
-  source.headphones.gain.value = headphoneLevel;
+  for (const { level, route } of monitor.values()) routes.set(route, level);
+  for (const source of inputs) {
+    for (const gain of [...source.routes.values(), source.headphones]) gain.gain.value = routes.get(gain) ?? 0;
+  }
 }
 
 function renderMixer() {
-  const inputs = [microphone, ...sources].filter(source => source?.volume);
+  applyVolume();
+  const inputs = [microphone, ...sources].filter(source => source?.meter);
   $('#mixer').replaceChildren(...inputs.map(source => {
     const row = document.createElement('div');
     row.className = 'mixer-row';
@@ -647,14 +769,14 @@ function renderMixer() {
     mute.type = 'button';
     const updateMute = () => { mute.textContent = source.audible ? 'Silenciar' : 'Activar'; mute.setAttribute('aria-pressed', !source.audible); };
     updateMute();
-    mute.addEventListener('click', () => { source.audible = !source.audible; applyVolume(source); updateMute(); queueSave(); });
+    mute.addEventListener('click', () => { source.audible = !source.audible; applyVolume(); updateMute(); queueSave(); });
     const volume = document.createElement('input');
     volume.type = 'range';
     volume.min = 0;
     volume.max = 100;
     volume.value = source.level;
     volume.setAttribute('aria-label', `Volumen de ${source.name}`);
-    volume.addEventListener('input', () => { source.level = Number(volume.value); applyVolume(source); queueSave(); });
+    volume.addEventListener('input', () => { source.level = Number(volume.value); applyVolume(); queueSave(); });
     const meter = document.createElement('meter');
     meter.max = 1;
     meter.value = 0;
@@ -668,7 +790,7 @@ function renderMixer() {
     headphones.setAttribute('aria-pressed', monitoring());
     headphones.addEventListener('click', () => {
       source.monitor = !monitoring();
-      applyVolume(source);
+      applyVolume();
       headphones.setAttribute('aria-pressed', source.monitor);
       queueSave();
     });
@@ -750,6 +872,12 @@ function renderSources() {
       if (dragged && dragged !== source) reorder(dragged, ordered(format).indexOf(source), format);
     });
     row.append(button, eye);
+    if ((captureNames[source.kind] && !source.stream) || (source.asset && !source.media) || (source.kind === 'device' && source.stream && !source.meter)) {
+      const note = document.createElement('span');
+      note.className = 'source-note';
+      note.textContent = source.stream ? 'Sin audio' : source.asset ? 'Archivo no disponible' : 'Pendiente de conexión';
+      row.append(note);
+    }
     return row;
   }));
   if (!sources.length) panel.textContent = 'Añade una fuente para empezar.';
@@ -780,6 +908,7 @@ function renderLayer() {
   const configurable = ['device', 'audioinput'].includes(selected.kind);
   $('#reconnect-source').hidden = !captureNames[selected.kind] || (Boolean(selected.stream) && !configurable);
   $('#reconnect-source').textContent = selected.stream && configurable ? 'Configurar dispositivo' : 'Conectar fuente';
+  $('#manual-avatar').hidden = selected.kind !== 'avatar';
   const layers = ordered($('#edit-format').value);
   $('#raise').disabled = selected === layers.at(-1);
   $('#lower').disabled = selected === layers[0];
@@ -809,9 +938,11 @@ $('#source-name').addEventListener('change', event => { selected.name = event.ta
 $('#reconnect-source').addEventListener('click', async () => {
   try {
     if (['device', 'audioinput'].includes(selected.kind)) await showDevices(selected.kind, selected);
+    else if (selected.kind === 'avatar') await attachAvatar(selected, true);
     else await capture(selected.kind, selected);
   } catch (error) { feedback(error.message, true); }
 });
+$('#manual-avatar').addEventListener('click', () => void capture('avatar', selected).catch(error => feedback(error.message, true)));
 $('#remove').addEventListener('click', () => removeSource(selected));
 for (const [id, delta] of [['raise', 1], ['lower', -1]]) $(`#${id}`).addEventListener('click', () => {
   const format = $('#edit-format').value;
@@ -892,6 +1023,13 @@ async function switchScene(id) {
     if (loaded.some(result => result.status === 'rejected')) feedback('Uno o más archivos de esta escena no se pudieron cargar.', true);
     renderScenes();
     refreshSceneOutputs();
+    renderSources();
+    for (const source of next) {
+      if (source.kind === 'avatar' && !source.stream) void attachAvatar(source);
+      if (!['device', 'audioinput'].includes(source.kind) || source.stream) continue;
+      try { await restorePhysical(source); }
+      catch (error) { feedback(`No se pudo reconectar ${source.name}: ${error.message}`, true); }
+    }
     renderSources();
   } finally {
     switchingScene = false;
@@ -1028,7 +1166,7 @@ async function endOutput(layout) {
     layout.stop.hidden = true;
     layout.stop.disabled = false;
     syncOutput(layout, true);
-    for (const source of liveSources.values()) applyVolume(source);
+    applyVolume();
     updateStart();
   }
 }
@@ -1075,6 +1213,7 @@ window.addEventListener('beforeunload', event => {
   saveNow();
   if ([...layouts.values()].some(layout => layout.session)) event.preventDefault();
 });
+window.addEventListener('pagehide', saveNow);
 
 let initialScene;
 try {

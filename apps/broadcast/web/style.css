@@ -66,6 +66,7 @@ label input, label select { min-width: 0; width: 100%; }
 .source { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source[aria-pressed="true"] { border-color: var(--accent); }
 .source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.source-note { grid-column: 1 / -1; padding-inline: 8px; color: #f8b86b; font-size: .75rem; }
 .eye { display: grid; place-items: center; padding-inline: 8px; }
 .eye svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.5; fill: none; }
 button[aria-pressed="true"] { border-color: var(--accent); }

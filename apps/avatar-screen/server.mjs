@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createBroadcastLink } from "./broadcast-link.mjs";
 
 const files = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -12,12 +13,14 @@ const files = new Map([
   ["/motion.mjs", ["motion.mjs", "text/javascript; charset=utf-8"]],
   ["/tracking-worker.js", ["tracking-worker.js", "text/javascript; charset=utf-8"]],
   ["/scene.mjs", ["scene.mjs", "text/javascript; charset=utf-8"]],
+  ["/link-publisher.mjs", ["link-publisher.mjs", "text/javascript; charset=utf-8"]],
   ["/favicon.ico", ["../../tools/windows/icons/AvatarStudio.ico", "image/x-icon"]],
   ["/capture.ico", ["../../tools/windows/icons/AvatarCapture.ico", "image/x-icon"]],
   ["/controls.ico", ["../../tools/windows/icons/AvatarControls.ico", "image/x-icon"]]
 ]);
 const port = Number(process.env.AVATAR_STUDIO_PORT || 4173);
 const browserControlsTitle = `Avatar Live Controls (Studio ${randomBytes(8).toString("hex")})`;
+const broadcastLink = createBroadcastLink();
 let browserPinningAvailable = false;
 let browserPinning;
 
@@ -64,6 +67,7 @@ createServer(async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
   const path = request.url.split("?")[0];
+  if (path.startsWith("/broadcast-link/")) return broadcastLink.handle(request, response, path);
   if (path === "/healthz" && request.method === "GET") {
     response.writeHead(200, { "Content-Type": "text/plain" }).end("avatar-studio-window-v1");
     return;
@@ -79,6 +83,8 @@ createServer(async (request, response) => {
   }
   try {
     let content = await readFile(new URL(file[0], import.meta.url));
+    if (path === "/") content = content.toString().replace("</head>",
+      `  <meta name="avatar-publisher" content="${broadcastLink.publisherToken}">\n</head>`);
     if (path === "/" && new URLSearchParams(request.url.split("?")[1]).get("pin-controls") !== "1") {
       await startBrowserPinning();
       if (browserPinningAvailable) {

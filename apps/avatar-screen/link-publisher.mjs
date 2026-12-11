@@ -1,0 +1,70 @@
+export function publishAvatar(canvasForBroadcast) {
+  const token = document.querySelector('meta[name="avatar-publisher"]')?.content;
+  const peers = new Map();
+  let polling = false;
+  if (!token || !window.RTCPeerConnection) return { active: () => false };
+  const headers = { 'x-avatar-publisher': token, 'Content-Type': 'application/json' };
+
+  function close(id) {
+    const item = peers.get(id);
+    if (!item) return;
+    peers.delete(id);
+    item.stream?.getTracks().forEach(track => track.stop());
+    item.peer.close();
+  }
+
+  async function accept({ id, offer }) {
+    if (peers.has(id) || peers.size >= 6) return;
+    const peer = new RTCPeerConnection({ iceServers: [] });
+    const item = { peer };
+    peers.set(id, item);
+    const timeout = setTimeout(() => { if (peer.connectionState !== 'connected') close(id); }, 10000);
+    peer.addEventListener('connectionstatechange', () => {
+      if (peer.connectionState === 'connected') clearTimeout(timeout);
+      if (['failed', 'closed'].includes(peer.connectionState)) close(id);
+      if (peer.connectionState === 'disconnected') setTimeout(() => {
+        if (peer.connectionState === 'disconnected') close(id);
+      }, 4500);
+    });
+    try {
+      await peer.setRemoteDescription(offer);
+      item.stream = canvasForBroadcast().captureStream(30);
+      for (const track of item.stream.getVideoTracks()) peer.addTrack(track, item.stream);
+      await peer.setLocalDescription(await peer.createAnswer());
+      await waitForIce(peer);
+      const result = await fetch(`/broadcast-link/${id}`, { method: 'POST', headers, body: JSON.stringify(peer.localDescription), signal: AbortSignal.timeout(1500) });
+      if (!result.ok) close(id);
+    } catch { close(id); }
+  }
+
+  async function poll() {
+    if (polling || peers.size >= 6) return;
+    polling = true;
+    try {
+      const response = await fetch('/broadcast-link/offer', { headers, signal: AbortSignal.timeout(1500) });
+      if (response.ok) for (const offer of await response.json()) void accept(offer);
+    } catch {} finally { polling = false; }
+  }
+
+  const timer = setInterval(poll, 450);
+  void poll();
+  window.addEventListener('pagehide', () => {
+    clearInterval(timer);
+    for (const id of peers.keys()) close(id);
+  });
+  return { active: () => peers.size > 0 };
+}
+
+function waitForIce(peer) {
+  if (peer.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise(resolve => {
+    const ready = () => {
+      clearTimeout(timer);
+      peer.removeEventListener('icegatheringstatechange', change);
+      resolve();
+    };
+    const change = () => { if (peer.iceGatheringState === 'complete') ready(); };
+    const timer = setTimeout(ready, 1800);
+    peer.addEventListener('icegatheringstatechange', change);
+  });
+}

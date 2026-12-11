@@ -8,11 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
 import { transformDestination } from './destinations.mjs';
+import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
 const host = `127.0.0.1:${port}`;
 const origin = `http://${host}`;
+const desktop = process.argv.includes('--open') && process.platform === 'win32';
+const windows = new Map();
+let closeAfter;
 const token = randomUUID();
 const recordings = resolve(process.env.MASTERREC_RECORDINGS || join(root, 'recordings'));
 const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
@@ -23,6 +27,7 @@ const hotkeys = createHotkeys();
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
+  '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
 const frontend = new Map(await Promise.all(Object.entries(assets).filter(([, [, mime]]) => mime.startsWith('text/'))
@@ -152,7 +157,7 @@ async function stop(session) {
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
   try {
     if (req.headers.host !== host) throw new RequestError(403, 'Usa la dirección local de Broadcast.');
     const [route, query = ''] = req.url.split('?');
@@ -166,6 +171,21 @@ const server = createServer(async (req, res) => {
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
     if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings, canLaunchApps: process.platform === 'win32' });
+    if (desktop && req.method === 'POST' && route === '/api/desktop') {
+      const { id, open } = JSON.parse((await body(req, 256)).toString());
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof open !== 'boolean') throw new RequestError(400, 'Ventana inválida.');
+      if (open) {
+        windows.set(id, Date.now());
+        closeAfter = undefined;
+      } else if (windows.delete(id) && !windows.size) closeAfter = Date.now() + 3000;
+      res.writeHead(204).end();
+      return;
+    }
+    if (req.method === 'POST' && route === '/api/avatar-link/offer') {
+      return json(res, 201, await offerAvatar((await body(req, 20000)).toString()));
+    }
+    const avatarAnswer = /^\/api\/avatar-link\/(\d{1,5})\/([a-f0-9-]{36})$/.exec(route);
+    if (req.method === 'GET' && avatarAnswer) return json(res, 200, await getAvatarAnswer(Number(avatarAnswer[1]), avatarAnswer[2]));
     const destination = /^\/api\/destination\/(protect|unprotect)$/.exec(route);
     if (req.method === 'POST' && destination) {
       const { value } = JSON.parse((await body(req, 8192)).toString());
@@ -219,11 +239,25 @@ setInterval(() => {
   }
 }, 5000).unref();
 
+let shuttingDown = false;
 async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
   server.close();
   await Promise.all([hotkeys.stop(), ...[...sessions.values()].map(stop)]);
   process.exit(0);
 }
+
+if (desktop) setInterval(() => {
+  const now = Date.now();
+  for (const [id, seen] of windows) {
+    if (now - seen > 15000) {
+      windows.delete(id);
+      if (!windows.size) closeAfter = now + 3000;
+    }
+  }
+  if (closeAfter && now >= closeAfter) void shutdown();
+}, 800).unref();
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
@@ -234,14 +268,16 @@ server.on('error', error => {
 });
 server.listen(port, '127.0.0.1', () => {
   console.log(`MasterRec Broadcast: ${origin}`);
-  if (process.argv.includes('--open') && process.platform === 'win32') {
+  if (desktop) {
     const installRoots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
     const browser = installRoots.flatMap(folder => ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']
       .map(application => join(folder, application))).find(existsSync);
     const profile = join(process.env.LOCALAPPDATA || root, 'MasterRecBroadcast', 'Browser');
-    const args = browser ? [`--app=${origin}`, `--user-data-dir=${profile}`, '--no-first-run',
+    const windowUrl = `${origin}/?desktop=1`;
+    const args = browser ? [`--app=${windowUrl}`, `--user-data-dir=${profile}`, '--no-first-run',
+      '--disable-background-mode', '--autoplay-policy=no-user-gesture-required',
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] :
-      ['url.dll,FileProtocolHandler', origin];
+      ['url.dll,FileProtocolHandler', windowUrl];
     const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
     opener.on('error', () => {});
     opener.unref();

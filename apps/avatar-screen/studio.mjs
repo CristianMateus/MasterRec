@@ -3,6 +3,7 @@ import {
   timerRemaining, wheelOptionCountIsValid, wheelOptions
 } from "./scene.mjs";
 import { createBlinkFilter, measureFace, measureHands, neutral, poseForAvatar, smoothFace, voiceJaw } from "./motion.mjs";
+import { publishAvatar } from "./link-publisher.mjs";
 
 const visionUrl = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -817,6 +818,14 @@ function animate() {
 }
 requestAnimationFrame(animate);
 
+let broadcastCanvas;
+const broadcastPublisher = publishAvatar(() => {
+  broadcastCanvas ??= document.createElement("canvas");
+  drawPreviewAndCapture(performance.now());
+  return broadcastCanvas;
+});
+setInterval(() => { if (broadcastPublisher.active()) renderIfDue(); }, 1000 / 30);
+
 function drawPreviewAndCapture(now) {
   if (captureWindow?.closed) {
     clearInterval(captureTimer);
@@ -842,6 +851,14 @@ function drawPreviewAndCapture(now) {
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
     transition: backgroundTransition, ticker, widgets: widgetsByCharacter[character.value]
   });
+  if (broadcastPublisher.active() && broadcastCanvas) {
+    const scale = Math.min(1, 1280 / Math.max(output.canvas.width, output.canvas.height));
+    const width = Math.max(2, Math.round(output.canvas.width * scale));
+    const height = Math.max(2, Math.round(output.canvas.height * scale));
+    if (broadcastCanvas.width !== width) broadcastCanvas.width = width;
+    if (broadcastCanvas.height !== height) broadcastCanvas.height = height;
+    broadcastCanvas.getContext("2d").drawImage(output.canvas, 0, 0, width, height);
+  }
   canvas.classList.toggle("has-widgets", sceneLayout.regions.length > 0);
   if (selectedWidgets.some((name) => !sceneLayout.regions.some((region) => region.name === name))) {
     setWidgetSelection(selectedWidgets.filter((name) => sceneLayout.regions.some((region) => region.name === name)));
