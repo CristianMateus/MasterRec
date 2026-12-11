@@ -4,6 +4,7 @@ import { connectAvatar } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
 import { createChatWidget } from './chat-widget.mjs';
 import { createCameraEncoder } from './camera-frames.mjs';
+import { createBackgroundMusic } from './background-music.mjs';
 import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -238,7 +239,7 @@ function saveNow() {
   if (!restored || switchingScene || !sceneId) return;
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
-    chat: chatWidget.serialize(), microphoneEnabled })
+    chat: chatWidget.serialize(), music: backgroundMusic.serialize(), microphoneEnabled })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -255,6 +256,7 @@ async function getAudio() {
 
 const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
 const chatWidget = createChatWidget({ request, changed: queueSave });
+const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
 
 function paintOverlay(layout) {
@@ -1271,24 +1273,25 @@ function drawPasteboard(layout, layers, chat) {
   layout.pasteboardDrawn = true;
 }
 
-function draw(layout) {
-  const { canvas, context, format } = layout;
+function draw(layout, context = layout.context, showOverflow = true) {
+  const { canvas } = context;
+  const { format } = layout;
   context.fillStyle = '#0b1010';
   context.fillRect(0, 0, canvas.width, canvas.height);
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
-  const overflow = [];
+  const overflow = showOverflow ? [] : null;
   const chat = { preview: !outputRunning(layout) && !cameraRunning(layout), twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
     if (!box.visible || !isVisual(source)) continue;
     drawLayer(context, canvas, source, box, layer.text, chat);
-    if (editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
+    if (overflow && editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
       overflow.push({ source, box, text: layer.text });
     }
   }
-  drawPasteboard(layout, overflow, chat);
+  if (overflow) drawPasteboard(layout, overflow, chat);
 }
 
 function renderScenes() {
@@ -1390,21 +1393,28 @@ $('#scene-form').addEventListener('submit', async event => {
 // Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
 const framePeriod = 1000 / 30;
 let nextFrame = performance.now() + framePeriod;
-let sparePreview = false;
+let previewTick = 0;
 function drawFrame() {
   const vertical = layouts.get('vertical');
   const horizontal = layouts.get('horizontal');
-  const prioritizeVertical = Boolean(vertical.cameraSession?.fastCamera && !hasProgramOutput(horizontal));
-  sparePreview = !sparePreview;
-  layouts.forEach(layout => {
-    if (!hasProgramOutput(layout) && !isPresent(layout.format)) return;
-    if (prioritizeVertical && layout === horizontal && sparePreview) return;
-    draw(layout);
-    layout.session?.requestFrame?.();
+  const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
+  previewTick = (previewTick + 1) % 6;
+  for (const layout of cameraActive ? [vertical, horizontal] : [horizontal, vertical]) {
+    if (!hasProgramOutput(layout) && !isPresent(layout.format)) continue;
+    if (cameraActive && layout === horizontal && !hasProgramOutput(layout) && previewTick % 3 !== 0) continue;
     const camera = layout.cameraSession;
+    const cameraOnly = camera && !camera.stopping && !outputRunning(layout);
+    const showOverflow = !cameraActive || previewTick === 0;
+    if (cameraOnly) {
+      draw(layout, camera.context, showOverflow);
+      if (previewTick % 2 === 0) layout.context.drawImage(camera.context.canvas, 0, 0, layout.canvas.width, layout.canvas.height);
+    } else draw(layout, layout.context, showOverflow);
+    layout.session?.requestFrame?.();
     if (camera && !camera.stopping) {
-      const { width, height } = camera.context.canvas;
-      camera.context.drawImage(layout.canvas, 0, 0, width, height);
+      if (!cameraOnly) {
+        const { width, height } = camera.context.canvas;
+        camera.context.drawImage(layout.canvas, 0, 0, width, height);
+      }
       if (camera.fastCamera) {
         if (camera.queued < 512 * 1024) {
           try { camera.fastCamera.encode(camera.context.canvas); }
@@ -1412,7 +1422,7 @@ function drawFrame() {
         }
       } else camera.requestFrame?.();
     }
-  });
+  }
   const now = performance.now();
   nextFrame += framePeriod;
   if (nextFrame <= now) nextFrame += Math.ceil((now - nextFrame) / framePeriod) * framePeriod;
@@ -1671,6 +1681,7 @@ try {
   initialScene = project?.sceneId;
   microphoneEnabled = project?.microphoneEnabled ?? true;
   for (const asset of media) library.set(asset.id, asset);
+  backgroundMusic.restore(project?.music);
   for (const scene of project?.scenes ?? []) {
     scene.outputs ??= defaultOutputs();
     if (scene.outputs.vertical?.mode === 'camera') scene.outputs.vertical.mode = 'off';

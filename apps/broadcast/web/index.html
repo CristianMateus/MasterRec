@@ -74,6 +74,17 @@
       </template>
       <p class="editor-help">Alt + arrastrar para recortar. Ctrl + rueda para acercar. Arrastra con el botón central para desplazar la vista.</p>
     </section>
+    <section class="panel audio-panel" aria-labelledby="music-title">
+      <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Elegir pista</button></div>
+      <input id="music-file" type="file" accept="audio/*" hidden>
+      <p id="music-track">Ninguna pista seleccionada.</p>
+      <div class="music-controls">
+        <button id="music-play" type="button" disabled>Reproducir música</button>
+        <label>Volumen <input id="music-volume" type="range" min="0" max="100" value="25"></label>
+        <label class="check"><input id="music-loop" type="checkbox" checked> Repetir</label>
+      </div>
+      <p id="music-status" role="status"></p>
+    </section>
     <section class="panel audio-panel" aria-labelledby="mixer-title">
       <h2 id="mixer-title">Mezclador</h2>
       <div id="mixer"></div>

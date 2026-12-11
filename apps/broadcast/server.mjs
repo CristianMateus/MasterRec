@@ -38,6 +38,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
   '/chat-widget.mjs': ['chat-widget.mjs', 'text/javascript'],
   '/camera-frames.mjs': ['camera-frames.mjs', 'text/javascript'],
+  '/background-music.mjs': ['background-music.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
@@ -156,8 +157,9 @@ async function start(req) {
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
   if (camera) args.push('-probesize', '32768', '-analyzeduration', '0');
   if (cameraH264) args.push('-r', '30', '-threads', '2', '-flags', 'low_delay');
+  const color = camera ? ':in_range=auto:out_range=tv:in_color_matrix=auto:out_color_matrix=bt709' : '';
   args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : 'webm', '-i', 'pipe:0', '-map', '0:v:0',
-    '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30');
+    '-vf', `scale=${width}:${height}:flags=fast_bilinear${color},setsar=1`, '-r', '30');
   if (camera) {
     args.push('-an', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
   } else {
@@ -441,7 +443,8 @@ server.listen(port, '127.0.0.1', () => {
     const windowUrl = `${origin}/?desktop=1`;
     const args = browser ? [`--app=${windowUrl}`, `--user-data-dir=${profile}`, '--no-first-run',
       '--disable-background-mode', '--autoplay-policy=no-user-gesture-required',
-      '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] :
+      '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      '--disable-features=CalculateNativeWinOcclusion'] :
       ['url.dll,FileProtocolHandler', windowUrl];
     const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
     opener.on('error', () => {});

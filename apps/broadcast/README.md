@@ -37,7 +37,13 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 
 Cuando el navegador admite WebCodecs H.264, la cámara usa codificación de baja latencia con preferencia por la GPU y muestra los FPS entregados. Broadcast usa la captura WebM como alternativa en navegadores sin ese codificador.
 
+Durante el uso de la cámara, Broadcast da prioridad a la composición vertical y actualiza con menor frecuencia las vistas de edición. La salida de cámara usa SDR Rec. 709 con rango de video limitado.
+
 La cámara puede funcionar junto a las salidas de grabación o transmisión de ambos formatos. Los botones de inicio y detención de esas salidas controlan sus grabaciones y transmisiones.
+
+## Música de fondo
+
+En **Música de fondo**, debajo de las vistas previas, puedes elegir un archivo, reproducirlo o pausarlo, ajustar el volumen y activar la repetición. La pista, su volumen y la repetición se guardan en el perfil. La música se escucha en el computador y se mezcla con las salidas de Broadcast. TikTok LIVE Studio necesita su propia entrada de audio si ahí también quieres oírla.
 
 ## Chat combinado
 

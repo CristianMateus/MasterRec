@@ -82,6 +82,11 @@ main { max-width: 1520px; margin: auto; padding: clamp(14px, 3vw, 30px); display
 .camera-status { font-size: .83rem; color: var(--muted); }
 .camera-status[data-state="active"] { color: var(--accent); }
 .camera-status[data-state="failed"] { color: #ffaaa1; }
+.music-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; }
+.music-controls .check { align-self: center; }
+#music-track { color: var(--muted); overflow-wrap: anywhere; }
+#music-status { color: #ffaaa1; font-size: .83rem; }
+#music-status:empty { display: none; }
 .destination { grid-column: 1 / -1; min-width: 0; display: grid; gap: 7px; }
 .destination legend, #destination-status { color: var(--muted); font-size: .84rem; }
 .destination-toggles, #destination-library, #stream-destination-form { display: grid; gap: 8px; }
