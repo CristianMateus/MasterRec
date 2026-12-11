@@ -9,7 +9,10 @@ export function createSoundboard({ request, getAudio, library, save }) {
   const buffers = new Map();
   const status = $('#sound-status');
   const arm = $('#sound-arm');
+  const headphones = $('#sound-monitor');
   let slots = [];
+  let monitor = true;
+  let monitorGain;
   let conflicts = [];
   let timer;
   let polling = false;
@@ -52,11 +55,19 @@ export function createSoundboard({ request, getAudio, library, save }) {
     node.buffer = buffer;
     node.loop = slot.loop && !privatePreview;
     gain.gain.value = slot.volume / 100;
-    node.connect(gain).connect(privatePreview ? audio.destination : mix);
+    node.connect(gain);
     if (privatePreview) {
+      gain.connect(audio.destination);
       preview?.stop();
       preview = node;
     } else {
+      gain.connect(mix);
+      if (!monitorGain) {
+        monitorGain = audio.createGain();
+        monitorGain.gain.value = Number(monitor);
+        monitorGain.connect(audio.destination);
+      }
+      gain.connect(monitorGain);
       stopSound(slot.id);
       playing.set(slot.id, { node, gain });
     }
@@ -207,5 +218,19 @@ export function createSoundboard({ request, getAudio, library, save }) {
     preview = null;
     render();
   });
-  return { serialize: () => slots, restore: stored => { slots = stored ?? []; render(); } };
+  headphones.addEventListener('click', () => {
+    monitor = !monitor;
+    if (monitorGain) monitorGain.gain.value = Number(monitor);
+    headphones.setAttribute('aria-pressed', monitor);
+    save();
+  });
+  return {
+    serialize: () => ({ slots, monitor }),
+    restore: stored => {
+      slots = Array.isArray(stored) ? stored : stored?.slots ?? [];
+      monitor = stored?.monitor ?? true;
+      headphones.setAttribute('aria-pressed', monitor);
+      render();
+    }
+  };
 }

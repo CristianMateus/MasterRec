@@ -16,8 +16,8 @@ El selector de Chromium requiere elegir las ventanas de nuevo al abrir otra sesi
 
 ## Mezclador y soundboard
 
-- El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. Ajusta a cada uno su volumen o mute. Los archivos de audio tienen sus propios controles de reproducción y bucle.
-- En **Soundboard**, añade un audio y ajusta volumen y bucle. **Escuchar en privado** reproduce solamente en tus altavoces. **Reproducir** incorpora el sonido a la mezcla de la grabación o transmisión.
+- El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. Ajusta a cada uno su volumen o mute. La capturadora, entradas físicas y archivos también se oyen por defecto en tus audífonos. El botón **Audífonos** cambia la escucha local sin cambiar qué sale al directo. El micrófono principal y las capturas de pantalla o ventana empiezan con su escucha local desactivada.
+- En **Soundboard**, añade un audio y ajusta volumen y bucle. **Reproducir** incorpora el sonido a la mezcla y a tus audífonos. **Escuchar en privado** solo lo envía a la salida de audio local. El botón **Audífonos** del soundboard controla la escucha de los efectos que se disparan al aire.
 - Usa **Asignar atajo** y luego **Activar atajos globales** para disparar sonidos desde otra ventana. Un atajo en bucle alterna entre iniciar y detener. Si otra app ya usa la combinación, Broadcast avisa. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
