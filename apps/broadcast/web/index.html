@@ -29,6 +29,7 @@
       <button type="button" id="new-scene">Nueva</button>
       <button type="button" id="copy-scene">Duplicar</button>
       <button type="button" id="rename-scene">Configurar escena</button>
+      <button type="button" id="stream-destinations">Destinos de transmisión</button>
     </section>
     <div class="editor-column">
     <section class="panel previews" aria-label="Vistas previas">
@@ -40,7 +41,9 @@
           <div class="config">
             <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
             <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
-            <label class="destination" hidden>Destino RTMP / RTMPS<input type="password" spellcheck="false" autocomplete="off" placeholder="rtmps://servidor/app/clave" data-field="target"></label>
+            <fieldset class="destination" hidden><legend>Destinos de transmisión</legend>
+              <div class="destination-toggles"></div><button type="button">Administrar destinos</button>
+            </fieldset>
           </div>
           <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
         </section>
@@ -59,6 +62,7 @@
       <div id="sources" aria-label="Capas de arriba a abajo"></div>
       <form id="layer" hidden>
         <label>Nombre<input type="text" id="source-name" maxlength="100"></label>
+        <label>Usar fuente en<select id="layer-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
         <label id="text-label" hidden>Texto del widget<input id="text-value" maxlength="140" type="text"></label>
         <div class="geometry">
           <label>X (%)<input data-geometry="x" type="number" step="0.1"></label>
@@ -104,8 +108,22 @@
       <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
     </footer>
   </main>
+  <dialog id="destinations-dialog">
+    <form method="dialog" class="row"><h2>Destinos de transmisión</h2><button value="close">Cerrar</button></form>
+    <div id="destination-library"></div>
+    <button type="button" id="new-destination">+ Añadir destino</button>
+    <form id="stream-destination-form" hidden>
+      <label>Plataforma<select id="destination-platform"><option value="youtube">YouTube</option><option value="twitch">Twitch</option><option value="kick">Kick</option><option value="tiktok">TikTok</option><option value="facebook">Facebook</option><option value="custom">Otro RTMP</option></select></label>
+      <label>Nombre<input id="destination-name" maxlength="80" placeholder="YouTube vertical" required></label>
+      <label>URL del servidor<input id="destination-server" maxlength="1500" placeholder="rtmps://servidor/app" spellcheck="false" autocomplete="off" required></label>
+      <label>Clave de transmisión<input id="destination-key" type="password" maxlength="1500" spellcheck="false" autocomplete="off" required></label>
+      <div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button type="submit" class="primary">Guardar destino</button></div>
+    </form>
+    <p id="destination-status" role="status"></p>
+  </dialog>
   <dialog id="source-dialog">
     <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>
+    <label>Añadir a<select id="source-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
     <div class="add-sources">
       <button type="button" data-add="device">Dispositivo de captura de video</button>
       <button type="button" data-add="audioinput">Entrada de audio</button>

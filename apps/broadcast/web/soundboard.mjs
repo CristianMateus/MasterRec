@@ -1,7 +1,14 @@
 import { addMedia } from './project-store.mjs';
 
 const $ = selector => document.querySelector(selector);
-const client = crypto.randomUUID();
+function clientId() {
+  const key = 'masterrec-broadcast-hotkey-client';
+  const id = sessionStorage.getItem(key) ?? crypto.randomUUID();
+  sessionStorage.setItem(key, id);
+  return id;
+}
+
+const client = clientId();
 const permitted = /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|F(?:[1-9]|1[01]|1[3-9]|2[0-4]))$/;
 
 export function createSoundboard({ request, getAudio, library, save }) {
@@ -12,10 +19,13 @@ export function createSoundboard({ request, getAudio, library, save }) {
   const headphones = $('#sound-monitor');
   let slots = [];
   let monitor = true;
+  let enabled = true;
   let monitorGain;
   let conflicts = [];
   let timer;
   let polling = false;
+  let registered = false;
+  let syncing = false;
   let after = 0;
   let bindingSlot;
   let preview;
@@ -35,12 +45,22 @@ export function createSoundboard({ request, getAudio, library, save }) {
     }
   }
 
+  async function readyAudio() {
+    let timer;
+    try {
+      return await Promise.race([getAudio(), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Haz clic una vez en Broadcast para habilitar el audio.')), 1800);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   async function play(slot, privatePreview = false) {
     if (!privatePreview && slot.loop && playing.has(slot.id)) {
       stopSound(slot.id);
-      return render();
+      render();
+      return 'stopped';
     }
-    const { audio, mix } = await getAudio();
+    const { audio, mix } = await readyAudio();
     const file = library.get(slot.asset)?.file;
     if (!file) throw new Error('El archivo de este sonido no está disponible.');
     if (!buffers.has(slot.asset)) {
@@ -82,6 +102,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
     };
     node.start();
     if (!privatePreview) render();
+    return 'playing';
   }
 
   async function action(callback) {
@@ -89,16 +110,53 @@ export function createSoundboard({ request, getAudio, library, save }) {
     catch (error) { status.textContent = error.message; }
   }
 
+  async function poll() {
+    if (!registered || syncing || polling) return;
+    polling = true;
+    try {
+      const result = await request(`hotkeys?client=${client}&after=${after}`);
+      if (!enabled || !registered || syncing) return;
+      if (!result.active) {
+        registered = false;
+        sync();
+        return;
+      }
+      for (const event of result.events) {
+        after = Math.max(after, event.sequence);
+        const slot = slots.find(item => item.id === event.id);
+        if (!slot) continue;
+        await action(async () => {
+          const outcome = await play(slot);
+          if (outcome === 'stopped') status.textContent = `Atajo ${label(slot.binding)} · Detenido: ${slot.name}.`;
+          if (outcome === 'playing') {
+            const detail = slot.volume === 0 ? ' El volumen está en cero.' : !monitor ? ' La escucha en audífonos está apagada.' : '';
+            status.textContent = `Atajo ${label(slot.binding)} · Reproduciendo: ${slot.name}.${detail}`;
+          }
+        });
+      }
+    } catch (error) { status.textContent = error.message; }
+    finally { polling = false; }
+  }
+
   function sync() {
     registration = registration.then(async () => {
-      const bindings = timer ? slots.filter(slot => slot.binding).map(slot => ({ id: slot.id, ...slot.binding })) : [];
-      const result = await request('hotkeys', 'POST', { client, bindings });
-      conflicts = result.conflicts;
-      after = 0;
-      status.textContent = !timer ? '' : !bindings.length ? 'Asigna un atajo a un sonido.' :
-        conflicts.length ? 'Uno o más atajos están ocupados.' : 'Atajos globales activos.';
-      render();
-    }).catch(error => { status.textContent = error.message; });
+      const bindings = enabled ? slots.filter(slot => slot.binding).map(slot => ({ id: slot.id, ...slot.binding })) : [];
+      const wasRegistered = registered;
+      syncing = true;
+      registered = false;
+      try {
+        const result = bindings.length || wasRegistered ? await request('hotkeys', 'POST', { client, bindings }) : { conflicts: [] };
+        conflicts = result.conflicts;
+        after = 0;
+        registered = bindings.length > 0;
+        if (registered && !timer) timer = setInterval(poll, 140);
+        else if (!registered && timer) { clearInterval(timer); timer = null; }
+        status.textContent = !enabled ? 'Atajos globales en pausa.' : !bindings.length ? '' : conflicts.length ?
+          `Windows no pudo registrar ${slots.filter(slot => conflicts.includes(slot.id)).map(slot => label(slot.binding)).join(', ')}. Puede estar ocupado por otra app.` :
+          'Atajos globales activos.';
+      } catch (error) { status.textContent = error.message; }
+      finally { syncing = false; render(); }
+    });
   }
 
   function render() {
@@ -125,6 +183,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       input('key').textContent = bindingSlot === slot ? 'Pulsa el atajo…' : label(slot.binding);
       input('key').setAttribute('aria-invalid', conflicts.includes(slot.id));
       input('key').addEventListener('click', event => {
+        void getAudio().catch(() => {});
         bindingSlot = slot;
         event.currentTarget.textContent = 'Pulsa el atajo…';
         status.textContent = 'Mayús con Ctrl o Alt es opcional. Esc cancela y Retroceso borra el atajo.';
@@ -137,14 +196,16 @@ export function createSoundboard({ request, getAudio, library, save }) {
         slots.splice(slots.indexOf(slot), 1);
         if (!slots.some(item => item.asset === slot.asset)) buffers.delete(slot.asset);
         if (bindingSlot === slot) bindingSlot = null;
-        if (timer) sync();
+        sync();
         render();
         save();
       });
       return row;
     }));
-    arm.setAttribute('aria-pressed', Boolean(timer));
-    arm.textContent = timer ? 'Desactivar atajos' : 'Activar atajos globales';
+    const assigned = slots.some(slot => slot.binding);
+    arm.disabled = !assigned;
+    arm.setAttribute('aria-pressed', enabled && registered && conflicts.length < slots.filter(slot => slot.binding).length);
+    arm.textContent = enabled && registered ? 'Desactivar atajos' : 'Activar atajos globales';
   }
 
   document.addEventListener('keydown', event => {
@@ -171,7 +232,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
     }
     bindingSlot = null;
     status.textContent = '';
-    if (timer) sync();
+    sync();
     render();
     save();
   }, true);
@@ -189,28 +250,13 @@ export function createSoundboard({ request, getAudio, library, save }) {
     save();
   }));
 
-  arm.addEventListener('click', () => void action(async () => {
-    if (timer) { clearInterval(timer); timer = null; }
-    else {
-      await getAudio();
-      timer = setInterval(async () => {
-        if (polling || !slots.some(slot => slot.binding)) return;
-        polling = true;
-        try {
-          const result = await request(`hotkeys?client=${client}&after=${after}`);
-          if (!timer) return;
-          for (const event of result.events) {
-            after = Math.max(after, event.sequence);
-            const slot = slots.find(item => item.id === event.id);
-            if (slot) await action(() => play(slot));
-          }
-        } catch (error) { status.textContent = error.message; }
-        finally { polling = false; }
-      }, 140);
-    }
+  arm.addEventListener('click', () => {
+    enabled = !(enabled && registered);
+    if (enabled) void getAudio().catch(() => {});
     render();
     sync();
-  }));
+    save();
+  });
 
   $('#sound-stop').addEventListener('click', () => {
     for (const id of playing.keys()) stopSound(id);
@@ -225,12 +271,14 @@ export function createSoundboard({ request, getAudio, library, save }) {
     save();
   });
   return {
-    serialize: () => ({ slots, monitor }),
+    serialize: () => ({ slots, monitor, enabled }),
     restore: stored => {
       slots = Array.isArray(stored) ? stored : stored?.slots ?? [];
       monitor = stored?.monitor ?? true;
+      enabled = stored?.enabled ?? true;
       headphones.setAttribute('aria-pressed', monitor);
       render();
+      sync();
     }
   };
 }

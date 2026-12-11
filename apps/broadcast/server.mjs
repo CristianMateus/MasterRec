@@ -28,6 +28,7 @@ const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: 
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
   '/transforms.mjs': ['transforms.mjs', 'text/javascript'],
+  '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
@@ -70,26 +71,32 @@ function rtmp(value) {
 }
 
 function summary(session) {
-  return { id: session.id, state: session.state, file: session.file, message: session.message };
+  return { id: session.id, state: session.state, file: session.file, message: session.message, failedTargets: [...session.failedTargets] };
 }
 
 async function start(req) {
   if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
   let config;
   try {
-    config = JSON.parse((await body(req, 4096)).toString());
+    config = JSON.parse((await body(req, 32768)).toString());
   } catch (error) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, record, target } = config ?? {};
+  const { format, quality, record, target, targets = target ? [target] : [] } = config ?? {};
   if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean') {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
-  const destination = rtmp(target);
-  if (!record && !destination) throw new RequestError(400, 'Elige grabar o agrega un destino.');
+  if (!Array.isArray(targets) || targets.length > 8 || targets.some(url => typeof url !== 'string' || !url || url.length > 3100) ||
+    targets.reduce((length, url) => length + url.length, 0) > 12000) throw new RequestError(400, 'Elige hasta ocho destinos RTMP válidos por formato.');
+  const destinations = targets.map(rtmp);
+  if (new Set(destinations).size !== destinations.length) throw new RequestError(400, 'Hay dos destinos configurados con la misma URL y clave.');
+  if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
   if ([...sessions.values()].some(session => session.format === format && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
+  }
+  if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
+    throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
   const [width, height] = sizes[format][quality];
   const bitrate = quality === 1080 ? '5500k' : '3500k';
@@ -101,35 +108,49 @@ async function start(req) {
   if ([...sessions.values()].some(session => session.format === format && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
+  if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
+    throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
+  }
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin',
     '-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0?',
     '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30', '-pix_fmt', 'yuv420p',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '60', '-keyint_min', '60',
     '-sc_threshold', '0', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', bitrate,
     '-c:a', 'aac', '-b:a', '128k', '-ar', '48000'];
-  if (record && destination) {
-    const escapedPath = path.replaceAll('\\', '/').replaceAll("'", "'\\''");
-    args.push('-flags', '+global_header', '-f', 'tee', `[f=matroska]'${escapedPath}'|[f=flv]${destination}`);
+  if (destinations.length > 1 || (record && destinations.length)) {
+    const outputs = destinations.map(url => `[f=flv:onfail=ignore:use_fifo=1]${url}`);
+    if (record) {
+      const escapedPath = path.replaceAll('\\', '/').replaceAll("'", "'\\''");
+      outputs.unshift(`[f=matroska]'${escapedPath}'`);
+    }
+    args.push('-flags', '+global_header', '-f', 'tee', outputs.join('|'));
   } else if (record) {
     args.push('-f', 'matroska', path);
   } else {
-    args.push('-f', 'flv', destination);
+    args.push('-f', 'flv', destinations[0]);
   }
   const child = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
-  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0 };
+  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
+    targets: destinations, failedTargets: new Set() };
   sessions.set(id, session);
   child.stdin.on('error', () => {});
   child.stderr.setEncoding('utf8');
   let progress = '';
   child.stderr.on('data', data => {
-    progress += data;
-    if (session.state === 'starting' && /(?:^|\n)frame=\s*[1-9]\d*/.test(progress)) session.state = 'active';
-    // FFmpeg may write the destination key to stderr. Never return or retain its diagnostics.
-    progress = progress.slice(-200);
+    const lines = (progress + data).split(/[\r\n]+/);
+    progress = lines.pop().slice(-200);
+    for (const line of lines) {
+      if (session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) session.state = 'active';
+      const failed = /Slave muxer #(\d+) failed/i.exec(line);
+      if (!failed) continue;
+      const index = Number(failed[1]) - Number(record);
+      if (index >= 0 && index < destinations.length) session.failedTargets.add(index);
+    }
   });
   session.closed = new Promise(done => {
     child.once('close', code => {
       session.active = false;
+      session.targets = [];
       session.last = Date.now();
       session.state = code === 0 && session.closing ? 'finished' : 'failed';
       if (session.state === 'failed') session.message = 'La salida se interrumpió. Revisa el destino RTMP, la conexión o el espacio en disco.';

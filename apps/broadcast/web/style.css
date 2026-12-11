@@ -63,7 +63,26 @@ main { max-width: 1520px; margin: auto; padding: clamp(14px, 3vw, 30px); display
 [data-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
 .config, .geometry, .add-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .config { align-content: start; }
-.destination { grid-column: 1 / -1; }
+.destination { grid-column: 1 / -1; min-width: 0; display: grid; gap: 7px; }
+.destination legend, #destination-status { color: var(--muted); font-size: .84rem; }
+.destination-toggles, #destination-library, #stream-destination-form { display: grid; gap: 8px; }
+.destination-toggle, .saved-destination { display: grid; align-items: center; gap: 8px; }
+.destination-toggle { grid-template-columns: auto minmax(0, 1fr) auto; padding: 5px 6px; border-radius: 7px; background: #202b29; }
+.destination-toggle:has(input:checked) { outline: 1px solid var(--accent); color: #e9f0ef; }
+.destination-toggle input { appearance: none; position: relative; width: 29px; height: 16px; padding: 0; border-radius: 20px; background: #465150; border: 1px solid var(--line); }
+.destination-toggle input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #d7e2e0; }
+.destination-toggle input:checked { background: #167451; }
+.destination-toggle input:checked::before { left: 15px; }
+.platform-icon { display: grid; place-items: center; width: 29px; height: 26px; flex: 0 0 auto; border-radius: 6px; background: #405250; color: white; font-size: .75rem; font-weight: 750; }
+.platform-icon[data-platform="youtube"] { background: #ab2429; }
+.platform-icon[data-platform="twitch"] { background: #7145bd; }
+.platform-icon[data-platform="kick"] { background: #245e35; }
+.platform-icon[data-platform="tiktok"] { background: #252331; }
+.platform-icon[data-platform="facebook"] { background: #275ea8; }
+.saved-destination { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 7px; border: 1px solid var(--line); border-radius: 7px; }
+.saved-destination div { display: grid; overflow-wrap: anywhere; }
+.saved-destination div span { color: var(--muted); font-size: .78rem; }
+#destination-status:empty, #destination-library:empty { display: none; }
 label { display: grid; gap: 5px; font-size: .83rem; color: var(--muted); }
 label input, label select { min-width: 0; width: 100%; }
 .sources { display: grid; gap: 12px; }
