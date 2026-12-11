@@ -28,6 +28,15 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
+## Cámara virtual vertical para TikTok LIVE Studio
+
+1. Asegúrate de que Windows tenga instalada **OBS Virtual Camera** con OBS Studio. Si OBS tiene la cámara activada, detenla allí primero.
+2. En MasterRec, elige **Vertical → Salida → Cámara virtual (OBS)** e inicia la salida vertical. Espera a que aparezca **OBS Virtual Camera activa**. La cámara entrega 720 × 1280 a 30 fps. Puedes iniciar la salida horizontal a Kick de forma independiente.
+3. En TikTok LIVE Studio, elige **Add source → Camera → OBS Virtual Camera**. Si la fuente ya estaba abierta cuando iniciaste la cámara, vuelve a seleccionarla para que detecte la resolución vertical.
+4. Añade el micrófono y las demás entradas de audio que necesites en LIVE Studio. La cámara virtual transporta video. Inicia la emisión a TikTok desde LIVE Studio.
+
+Este modo usa la salida vertical de MasterRec. La salida horizontal sigue disponible para grabar o transmitir. Para grabar o transmitir por RTMP desde el lienzo vertical, detén la cámara y cambia el modo de esa salida.
+
 ## Chat combinado
 
 1. Abre tus chats en Social Stream Ninja. En **Global settings and tools → Mechanics - Connections & Integrations**, activa **Enable Dock to use and publish via API server** y **Send chat messages to API server**. Usa el servidor alojado y copia el enlace del Dock.

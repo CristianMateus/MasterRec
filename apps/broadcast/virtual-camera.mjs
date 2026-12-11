@@ -1,0 +1,49 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const script = fileURLToPath(new URL('./virtual-camera.ps1', import.meta.url));
+
+export function hasVirtualCamera() {
+  return process.platform === 'win32' && spawnSync('reg.exe', [
+    'query', 'HKCR\\CLSID\\{A3FCE0F5-3493-419F-958A-ABA1250EC20B}\\InprocServer32', '/ve', '/reg:64'
+  ], { stdio: 'ignore', windowsHide: true, timeout: 3000 }).status === 0;
+}
+
+export function openVirtualCamera(width, height, live) {
+  const child = spawn(powershell, [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Width', String(width), '-Height', String(height)
+  ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  child.stdin.on('error', () => {});
+  const closed = new Promise(done => child.once('close', done));
+  const ready = new Promise((resolve, reject) => {
+    const failure = (message, status = 503) => reject(Object.assign(new Error(message), { status }));
+    const deadline = setTimeout(() => {
+      failure('La cámara virtual no respondió al iniciar.');
+      child.kill();
+    }, 6500);
+    const progress = createInterface({ input: child.stdout });
+    progress.on('line', line => {
+      if (line === 'READY') {
+        clearTimeout(deadline);
+        resolve();
+      }
+      if (line === 'LIVE') live();
+      if (line === 'BUSY') failure('OBS Virtual Camera está en uso. Detén la cámara en OBS y vuelve a intentar.', 409);
+    });
+    child.once('error', () => failure('No pude iniciar la cámara virtual de Windows.'));
+    void closed.then(() => {
+      clearTimeout(deadline);
+      failure('No pude abrir OBS Virtual Camera.');
+    });
+  });
+  async function finish() {
+    child.stdin.end();
+    const deadline = setTimeout(() => child.kill(), 2000);
+    try { return await closed; }
+    finally { clearTimeout(deadline); }
+  }
+  return { child, ready, closed, finish };
+}

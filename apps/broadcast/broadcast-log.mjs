@@ -10,6 +10,8 @@ const messages = {
   output_requested: 'Se solicitó iniciar una salida.',
   output_invalid: 'No se pudo preparar la salida con los ajustes indicados.',
   output_active: 'El codificador empezó a enviar fotogramas.',
+  camera_requested: 'Se solicitó iniciar OBS Virtual Camera.',
+  camera_active: 'OBS Virtual Camera empezó a recibir fotogramas.',
   output_finished: 'La salida terminó.',
   output_failed: 'La salida terminó con un error.',
   target_failed: 'Falló un destino de la salida.',

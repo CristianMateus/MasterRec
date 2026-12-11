@@ -182,10 +182,13 @@ const streamDestinations = createStreamDestinations({ request,
 function syncOutput(layout, preserveStatus = false) {
   const scene = currentScene();
   const output = scene.outputs[layout.format];
+  const camera = output.mode === 'camera';
   layout.mode.value = output.mode;
-  layout.quality.value = output.quality;
+  layout.cameraHint.hidden = !camera;
+  layout.quality.value = camera ? '720' : output.quality;
   const locked = outputRunning(layout) || !output.enabled;
-  for (const input of [layout.mode, layout.quality]) input.disabled = locked;
+  layout.mode.disabled = locked;
+  layout.quality.disabled = locked || camera;
   layout.element.dataset.present = output.enabled || Boolean(layout.program);
   layout.element.querySelector('.config').hidden = !output.enabled;
   streamDestinations.render(layout, output, locked);
@@ -411,11 +414,13 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   const layout = { format, title, element, canvas, overlay, screen, frame, pasteboard, destinations: element.querySelector('.destination'),
     pasteboardContext: pasteboard.getContext('2d'), context: canvas.getContext('2d', { alpha: false }) };
   for (const input of element.querySelectorAll('[data-field]')) layout[input.dataset.field] = input;
+  layout.cameraHint = element.querySelector('.camera-hint');
+  if (format === 'vertical') layout.mode.add(new Option('Cámara virtual (OBS)', 'camera'));
   layout.mode.value = format === 'horizontal' ? 'record' : 'off';
   layout.mode.addEventListener('change', () => {
     const output = currentScene().outputs[format];
     output.mode = layout.mode.value;
-    streamDestinations.render(layout, output, Boolean(layout.session) || !output.enabled);
+    syncOutput(layout, true);
     updateOutputButtons();
     queueSave();
   });
@@ -1383,6 +1388,7 @@ async function beginOutput(layout, starting) {
   let recorder;
   let output;
   const mode = layout.mode.value;
+  const camera = mode === 'camera';
   const settings = currentScene().outputs[layout.format];
   if (!visibleVideo(layout)) {
     throw new Error('Agrega o conecta una fuente de video visible.');
@@ -1399,9 +1405,10 @@ async function beginOutput(layout, starting) {
       stream = layout.canvas.captureStream(30);
       [videoTrack] = stream.getVideoTracks();
     }
-    stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
-    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: layout.quality.value === '1080' ? 14_000_000 : 7_000_000 });
-    output = await request('output', 'POST', { format: layout.format, quality: Number(layout.quality.value), record: ['record', 'both'].includes(mode),
+    if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
+    recorder = new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType,
+      videoBitsPerSecond: layout.quality.value === '1080' ? 14_000_000 : 7_000_000 });
+    output = await request('output', 'POST', { format: layout.format, quality: Number(layout.quality.value), record: ['record', 'both'].includes(mode), camera,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
     const session = { ...output, mode, recorder, stream, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
@@ -1456,7 +1463,8 @@ async function endOutput(layout) {
     const result = await request(`output/${session.id}/stop`, 'POST');
     if (session.error || result.state !== 'finished') throw new Error(session.error || result.message || 'Salida interrumpida.');
     const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
-    const completion = result.file ? `Guardado: ${result.file}` : 'Transmisión finalizada.';
+    const completion = result.file ? `Guardado: ${result.file}` :
+      session.mode === 'camera' ? 'Cámara virtual detenida.' : 'Transmisión finalizada.';
     outputStatus(layout, failed.length ? `${completion} · Fallaron: ${failed.join(', ')}.` : completion, failed.length ? 'failed' : '');
   } catch (error) {
     outputStatus(layout, error.message, 'failed');
@@ -1544,7 +1552,7 @@ setInterval(() => {
       if (result.state === 'active') {
         const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
         const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
-          { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo' }[session.mode];
+          { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
         outputStatus(layout, failed.length ? `${active} · Fallaron: ${failed.join(', ')}.` : active, failed.length ? 'failed' : 'active');
       } else if (result.state === 'failed') {
         session.error = result.message;

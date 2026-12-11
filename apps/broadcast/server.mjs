@@ -10,6 +10,7 @@ import { createHotkeys } from './hotkeys.mjs';
 import { transformDestination } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
+import { hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -112,8 +113,8 @@ async function start(req) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, record, target, targets = target ? [target] : [], platforms } = config ?? {};
-  if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean') {
+  const { format, quality, record, camera = false, target, targets = target ? [target] : [], platforms } = config ?? {};
+  if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean' || typeof camera !== 'boolean') {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
   if (!Array.isArray(targets) || targets.length > 8 || targets.some(url => typeof url !== 'string' || !url || url.length > 3100) ||
@@ -121,14 +122,17 @@ async function start(req) {
   const destinations = targets.map(rtmp);
   const providers = destinations.map((_, index) => streamPlatform(Array.isArray(platforms) ? platforms[index] : undefined));
   if (new Set(destinations).size !== destinations.length) throw new RequestError(400, 'Hay dos destinos configurados con la misma URL y clave.');
-  if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
+  if (camera) {
+    if (format !== 'vertical' || record || destinations.length) throw new RequestError(400, 'La cámara virtual usa una salida vertical dedicada.');
+    if (!hasVirtualCamera()) throw new RequestError(503, 'No encontré OBS Virtual Camera registrada en Windows.');
+  } else if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
   if ([...sessions.values()].some(session => session.format === format && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
-  const [width, height] = sizes[format][quality];
+  const [width, height] = sizes[format][camera ? 720 : quality];
   const kick = providers.includes('kick');
   const bitrate = quality === 1080 ? (kick ? '6000k' : '5500k') : '3500k';
   const id = randomUUID();
@@ -142,11 +146,95 @@ async function start(req) {
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
-  log.record('output_requested', { format, count: destinations.length, encoder, quality });
-  const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin',
-    '-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0?',
-    '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30', '-pix_fmt', 'yuv420p',
-    '-g', '60'];
+  log.record(camera ? 'camera_requested' : 'output_requested', {
+    format, count: destinations.length, encoder: camera ? undefined : encoder, quality: camera ? 720 : quality
+  });
+  const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
+  if (camera) args.push('-probesize', '32768', '-analyzeduration', '0');
+  args.push('-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0',
+    '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30');
+  if (camera) {
+    args.push('-an', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
+  } else {
+    args.push('-map', '0:a:0?', '-pix_fmt', 'yuv420p', '-g', '60');
+    configureH264(args, { bitrate, kick, destinations, record, path });
+  }
+  const child = spawn(ffmpeg, args, { stdio: ['pipe', camera ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
+  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
+    targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
+  const bridge = camera ? openVirtualCamera(width, height, () => {
+    if (session.state !== 'starting') return;
+    session.state = 'active';
+    log.record('camera_active', { format });
+  }) : null;
+  let decoderClosed = false;
+  if (bridge) {
+    child.stdout.pipe(bridge.child.stdin);
+    void bridge.closed.then(code => {
+      if (!decoderClosed && (code !== 0 || !session.closing)) child.kill();
+    });
+  }
+  const reported = new Set();
+  sessions.set(id, session);
+  child.stdin.on('error', () => {});
+  child.stderr.setEncoding('utf8');
+  let progress = '';
+  child.stderr.on('data', data => {
+    const lines = (progress + data).split(/[\r\n]+/);
+    progress = lines.pop().slice(-1600);
+    for (const line of lines) {
+      const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
+      if (stat) session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
+      if (!camera && session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) {
+        session.state = 'active';
+        log.record('output_active', { format });
+      }
+      const reason = classifyOutputError(line);
+      if (reason && !reported.has(reason)) {
+        reported.add(reason);
+        log.record(reason, { format, platform: providers.length === 1 ? providers[0] : undefined });
+      }
+      const failed = /Slave muxer #(\d+) failed/i.exec(line);
+      if (!failed) continue;
+      const index = Number(failed[1]) - Number(record);
+      if (index >= 0 && index < destinations.length && !session.failedTargets.has(index)) {
+        session.failedTargets.add(index);
+        log.record('target_failed', { format, platform: providers[index], target: index + 1 });
+      }
+    }
+  });
+  child.once('exit', () => { decoderClosed = true; });
+  session.closed = new Promise(done => {
+    child.once('close', async code => {
+      decoderClosed = true;
+      const cameraExit = bridge ? await bridge.finish() : 0;
+      session.active = false;
+      session.targets = [];
+      session.last = Date.now();
+      session.state = code === 0 && cameraExit === 0 && session.closing ? 'finished' : 'failed';
+      if (session.state === 'failed') session.message = camera ? 'Se interrumpió OBS Virtual Camera.' :
+        'La salida se interrumpió. Revisa el destino RTMP, la conexión o el espacio en disco.';
+      log.record(session.state === 'finished' ? 'output_finished' : 'output_failed', {
+        format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped
+      });
+      done();
+    });
+  });
+  const spawned = new Promise((ok, fail) => {
+    child.once('error', () => fail(new RequestError(503, 'No pude iniciar FFmpeg.')));
+    child.once('spawn', ok);
+  });
+  try {
+    await Promise.all([spawned, bridge?.ready]);
+  } catch (error) {
+    child.kill();
+    await session.closed;
+    throw error;
+  }
+  return summary(session);
+}
+
+function configureH264(args, { bitrate, kick, destinations, record, path }) {
   if (nvenc) {
     args.push('-c:v', 'h264_nvenc', '-preset', 'p4');
     if (destinations.length) {
@@ -173,56 +261,6 @@ async function start(req) {
   } else {
     args.push('-f', 'flv', destinations[0]);
   }
-  const child = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
-  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
-    targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
-  const reported = new Set();
-  sessions.set(id, session);
-  child.stdin.on('error', () => {});
-  child.stderr.setEncoding('utf8');
-  let progress = '';
-  child.stderr.on('data', data => {
-    const lines = (progress + data).split(/[\r\n]+/);
-    progress = lines.pop().slice(-1600);
-    for (const line of lines) {
-      const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
-      if (stat) session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
-      if (session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) {
-        session.state = 'active';
-        log.record('output_active', { format });
-      }
-      const reason = classifyOutputError(line);
-      if (reason && !reported.has(reason)) {
-        reported.add(reason);
-        log.record(reason, { format, platform: providers.length === 1 ? providers[0] : undefined });
-      }
-      const failed = /Slave muxer #(\d+) failed/i.exec(line);
-      if (!failed) continue;
-      const index = Number(failed[1]) - Number(record);
-      if (index >= 0 && index < destinations.length && !session.failedTargets.has(index)) {
-        session.failedTargets.add(index);
-        log.record('target_failed', { format, platform: providers[index], target: index + 1 });
-      }
-    }
-  });
-  session.closed = new Promise(done => {
-    child.once('close', code => {
-      session.active = false;
-      session.targets = [];
-      session.last = Date.now();
-      session.state = code === 0 && session.closing ? 'finished' : 'failed';
-      if (session.state === 'failed') session.message = 'La salida se interrumpió. Revisa el destino RTMP, la conexión o el espacio en disco.';
-      log.record(session.state === 'finished' ? 'output_finished' : 'output_failed', {
-        format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped
-      });
-      done();
-    });
-  });
-  await new Promise((ok, fail) => {
-    child.once('error', () => fail(new RequestError(503, 'No pude iniciar FFmpeg.')));
-    child.once('spawn', ok);
-  });
-  return summary(session);
 }
 
 async function stop(session) {
