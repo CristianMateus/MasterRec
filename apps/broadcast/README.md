@@ -16,15 +16,23 @@ Al cambiar de escena con salidas activas, Broadcast actualiza los formatos que e
 
 El contorno claro delimita lo que sale al directo. La zona rayada permite ver, seleccionar y dimensionar las partes de una fuente que sobresalen. Arrastra el cuerpo para moverla y los tiradores para cambiar el tamaño. Mantén **Alt** al arrastrar un tirador para recortar ese borde. Si arrastras desde el cuerpo con **Alt**, se recorta el borde más cercano al punto inicial. Usa **Ctrl + rueda** para ampliar o alejar la vista, el botón central para desplazarla y **Centrar vista** para recuperar el encuadre de edición.
 
+Al mover una fuente, verás las distancias desde el contenido visible a los bordes y su desplazamiento del centro. Las medidas usan píxeles de la salida activa de ese lienzo. La guía se ilumina al ajustar un borde o el centro. Sigue arrastrando para soltar el ajuste.
+
 Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las entradas físicas que Windows siga detectando y que ya tengan permiso en el navegador. **Avatar Capture** se conecta directamente cuando Avatar Studio está abierto con una versión compatible. Para una captura de pantalla, una ventana normal o la salida de B-roll, pulsa **Conectar fuente** y confirma el permiso de Chromium. La fila te avisa cuando una señal está pendiente. Para tu primera prueba, graba ambos formatos a 720p y revisa video y audio antes de emitir.
 
 ## Mezclador y soundboard
 
-- El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. El micrófono principal se activa al abrir Broadcast si el navegador tiene permiso, y puedes desactivarlo desde la barra superior. Los archivos de imagen solo aportan video. Los archivos de audio y video nuevos, la capturadora y las entradas físicas también se oyen por defecto en tus audífonos cuando están en la mezcla. El botón **Audífonos** cambia la escucha local sin cambiar qué sale al directo. El retorno de tu micrófono principal y el de las capturas de pantalla o ventana empiezan desactivados.
-- Si dos capas usan la misma entrada física, Broadcast la mezcla una sola vez por formato y una sola vez en audífonos. El selector de pantalla solicita audio de la ventana o pestaña elegida para evitar recapturar la mezcla completa del equipo.
-- En **Soundboard**, añade un audio y ajusta volumen y bucle. **Reproducir** incorpora el sonido a la mezcla y a tus audífonos. **Escuchar en privado** solo lo envía a la salida de audio local. El botón **Audífonos** del soundboard controla la escucha de los efectos que se disparan al aire.
+- El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. El micrófono principal se activa al abrir Broadcast si el navegador tiene permiso, y puedes desactivarlo desde la barra superior. Los archivos de audio y video nuevos, la capturadora y las entradas físicas se oyen por defecto en el computador cuando están en la mezcla. El icono de altavoz controla la escucha local. El retorno del micrófono principal y de las capturas de pantalla o ventana empieza desactivado.
+- Si dos capas usan la misma entrada física, Broadcast la mezcla una sola vez por formato y una sola vez en la salida de audio local. El selector de pantalla solicita audio de la ventana o pestaña elegida para evitar recapturar la mezcla completa del equipo.
+- En **Soundboard**, añade un audio y ajusta volumen y bucle. **Reproducir** incorpora el sonido a la mezcla y al computador. **Escuchar en privado** solo lo envía a la salida de audio local. El icono de altavoz del soundboard controla la escucha de los efectos que se disparan al aire.
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
+
+## Kick y registro de salidas
+
+Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. A 1080p30 envía H.264 CBR a 6 Mbps con fotogramas clave cada dos segundos. Broadcast usa NVIDIA NVENC si FFmpeg puede codificar con la GPU y x264 por CPU como alternativa. Si eliges solo **Grabar**, el codificador prioriza la calidad de la grabación. **Grabar y transmitir** guarda la misma codificación que se envía al directo.
+
+Abre **Ver registro** para ver errores de validación o conexión, el codificador y los conteos de fotogramas por salida. Broadcast escribe en `logs/broadcast.log` y rota a `logs/broadcast.previous.log`. El registro guarda categorías de diagnóstico y omite claves, direcciones y mensajes sin filtrar de FFmpeg. Puedes cambiar la carpeta con `MASTERREC_LOGS`.
 
 ## Dependencias
 

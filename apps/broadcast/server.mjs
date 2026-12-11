@@ -9,6 +9,7 @@ import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
 import { transformDestination } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
+import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -19,9 +20,14 @@ const windows = new Map();
 let closeAfter;
 const token = randomUUID();
 const recordings = resolve(process.env.MASTERREC_RECORDINGS || join(root, 'recordings'));
+const log = createBroadcastLog(resolve(process.env.MASTERREC_LOGS || join(root, 'logs')));
 const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
 const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 'ffmpeg');
 const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
+const nvenc = available && spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=1920x1080:rate=30',
+  '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-'],
+  { windowsHide: true, timeout: 5000 }).status === 0;
+const encoder = nvenc ? 'NVIDIA NVENC' : 'x264 (CPU)';
 const sessions = new Map();
 const hotkeys = createHotkeys();
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
@@ -66,8 +72,30 @@ function rtmp(value) {
     if (!['rtmp:', 'rtmps:'].includes(url.protocol) || !url.hostname || url.hash || url.username || url.password || url.pathname.split('/').filter(Boolean).length < 2) throw new Error();
     return url.href;
   } catch {
-    throw new RequestError(400, 'Usa una URL RTMP o RTMPS completa, incluida la clave de transmisión.');
+    throw new RequestError(400, 'Usa una URL RTMP o RTMPS con la ruta de publicación y la clave de transmisión.');
   }
+}
+
+function joinDestination(server, key, platform) {
+  let url;
+  try {
+    url = new URL(server);
+    if (typeof server !== 'string' || /[\s\x00-\x1f]/.test(server) || !['rtmp:', 'rtmps:'].includes(url.protocol) ||
+      !url.hostname || url.hash || url.search || url.username || url.password) throw new Error();
+  } catch {
+    throw new RequestError(400, 'Escribe la URL del servidor RTMP o RTMPS sin la clave.');
+  }
+  const streamKey = typeof key === 'string' ? key.trim().replace(/^\/+/, '') : '';
+  if (!streamKey) throw new RequestError(400, 'Escribe la clave de transmisión.');
+  if (platform === 'kick') {
+    if (!url.pathname.replace(/\//g, '')) {
+      url.pathname = '/app';
+      log.record('kick_path', { platform, protocol: url.protocol });
+    }
+    if (url.protocol === 'rtmps:' && !url.port) url.port = '443';
+  }
+  const base = url.href.replace(/\/+$/, '');
+  return { address: rtmp(`${base}/${streamKey}`), serverLength: base.length, protocol: url.protocol };
 }
 
 function summary(session) {
@@ -83,13 +111,14 @@ async function start(req) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, record, target, targets = target ? [target] : [] } = config ?? {};
+  const { format, quality, record, target, targets = target ? [target] : [], platforms } = config ?? {};
   if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean') {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
   if (!Array.isArray(targets) || targets.length > 8 || targets.some(url => typeof url !== 'string' || !url || url.length > 3100) ||
     targets.reduce((length, url) => length + url.length, 0) > 12000) throw new RequestError(400, 'Elige hasta ocho destinos RTMP válidos por formato.');
   const destinations = targets.map(rtmp);
+  const providers = destinations.map((_, index) => streamPlatform(Array.isArray(platforms) ? platforms[index] : undefined));
   if (new Set(destinations).size !== destinations.length) throw new RequestError(400, 'Hay dos destinos configurados con la misma URL y clave.');
   if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
   if ([...sessions.values()].some(session => session.format === format && session.active)) {
@@ -99,7 +128,8 @@ async function start(req) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
   const [width, height] = sizes[format][quality];
-  const bitrate = quality === 1080 ? '5500k' : '3500k';
+  const kick = providers.includes('kick');
+  const bitrate = quality === 1080 ? (kick ? '6000k' : '5500k') : '3500k';
   const id = randomUUID();
   const file = record ? `${new Date().toISOString().replace(/[:.]/g, '-')}-${format}-${id.slice(0, 8)}.mkv` : null;
   const path = file ? join(recordings, file) : null;
@@ -111,12 +141,25 @@ async function start(req) {
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
+  log.record('output_requested', { format, count: destinations.length, encoder, quality });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin',
     '-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0?',
     '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30', '-pix_fmt', 'yuv420p',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '60', '-keyint_min', '60',
-    '-sc_threshold', '0', '-b:v', bitrate, '-maxrate', bitrate, '-bufsize', bitrate,
-    '-c:a', 'aac', '-b:a', '128k', '-ar', '48000'];
+    '-g', '60'];
+  if (nvenc) {
+    args.push('-c:v', 'h264_nvenc', '-preset', 'p4');
+    if (destinations.length) {
+      args.push('-tune', 'll', '-zerolatency', '1', '-bf', '0', '-rc', 'cbr', '-b:v', bitrate, '-maxrate', bitrate,
+        '-bufsize', bitrate, '-strict_gop', '1');
+      if (kick) args.push('-cbr_padding', '1');
+    } else args.push('-rc', 'constqp', '-qp', '20');
+  } else {
+    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-keyint_min', '60', '-sc_threshold', '0');
+    if (destinations.length) args.push('-b:v', bitrate, '-maxrate', bitrate, '-bufsize', bitrate);
+    else args.push('-crf', '20');
+    if (kick) args.push('-minrate', bitrate, '-x264-params', 'nal-hrd=cbr');
+  }
+  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000');
   if (destinations.length > 1 || (record && destinations.length)) {
     const outputs = destinations.map(url => `[f=flv:onfail=ignore:use_fifo=1]${url}`);
     if (record) {
@@ -131,20 +174,34 @@ async function start(req) {
   }
   const child = spawn(ffmpeg, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
   const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
-    targets: destinations, failedTargets: new Set() };
+    targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
+  const reported = new Set();
   sessions.set(id, session);
   child.stdin.on('error', () => {});
   child.stderr.setEncoding('utf8');
   let progress = '';
   child.stderr.on('data', data => {
     const lines = (progress + data).split(/[\r\n]+/);
-    progress = lines.pop().slice(-200);
+    progress = lines.pop().slice(-1600);
     for (const line of lines) {
-      if (session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) session.state = 'active';
+      const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
+      if (stat) session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
+      if (session.state === 'starting' && /^frame=\s*[1-9]\d*/.test(line)) {
+        session.state = 'active';
+        log.record('output_active', { format });
+      }
+      const reason = classifyOutputError(line);
+      if (reason && !reported.has(reason)) {
+        reported.add(reason);
+        log.record(reason, { format, platform: providers.length === 1 ? providers[0] : undefined });
+      }
       const failed = /Slave muxer #(\d+) failed/i.exec(line);
       if (!failed) continue;
       const index = Number(failed[1]) - Number(record);
-      if (index >= 0 && index < destinations.length) session.failedTargets.add(index);
+      if (index >= 0 && index < destinations.length && !session.failedTargets.has(index)) {
+        session.failedTargets.add(index);
+        log.record('target_failed', { format, platform: providers[index], target: index + 1 });
+      }
     }
   });
   session.closed = new Promise(done => {
@@ -154,6 +211,9 @@ async function start(req) {
       session.last = Date.now();
       session.state = code === 0 && session.closing ? 'finished' : 'failed';
       if (session.state === 'failed') session.message = 'La salida se interrumpió. Revisa el destino RTMP, la conexión o el espacio en disco.';
+      log.record(session.state === 'finished' ? 'output_finished' : 'output_failed', {
+        format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped
+      });
       done();
     });
   });
@@ -192,7 +252,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
-    if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings, canLaunchApps: process.platform === 'win32' });
+    if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, encoder, recordings, canLaunchApps: process.platform === 'win32' });
+    if (req.method === 'GET' && route === '/api/logs') return json(res, 200, await log.read());
     if (desktop && req.method === 'POST' && route === '/api/desktop') {
       const { id, open } = JSON.parse((await body(req, 256)).toString());
       if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || typeof open !== 'boolean') throw new RequestError(400, 'Ventana inválida.');
@@ -210,9 +271,23 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && avatarAnswer) return json(res, 200, await getAvatarAnswer(Number(avatarAnswer[1]), avatarAnswer[2]));
     const destination = /^\/api\/destination\/(protect|unprotect)$/.exec(route);
     if (req.method === 'POST' && destination) {
-      const { value } = JSON.parse((await body(req, 8192)).toString());
-      const input = destination[1] === 'protect' ? rtmp(value) : value;
-      return json(res, 200, { value: await transformDestination(destination[1], input) });
+      const { value, server, key, platform: label } = JSON.parse((await body(req, 8192)).toString());
+      const platform = streamPlatform(label);
+      let details;
+      try {
+        if (destination[1] === 'protect') details = server !== undefined ? joinDestination(server, key, platform) : { address: rtmp(value) };
+      } catch (error) {
+        log.record('destination_invalid', { platform });
+        throw error;
+      }
+      try {
+        const result = await transformDestination(destination[1], details ? details.address : value);
+        if (details) log.record('destination_saved', { platform, protocol: details.protocol });
+        return json(res, 200, { value: result, serverLength: details?.serverLength });
+      } catch (error) {
+        log.record('destination_storage', { platform });
+        throw error;
+      }
     }
     if (req.method === 'POST' && route === '/api/hotkeys') {
       const config = JSON.parse((await body(req, 16384)).toString());
@@ -224,7 +299,10 @@ const server = createServer(async (req, res) => {
     }
     const app = /^\/api\/apps\/([a-z-]+)\/open$/.exec(route);
     if (req.method === 'POST' && app) return json(res, 200, await launchApp(app[1]));
-    if (req.method === 'POST' && route === '/api/output') return json(res, 201, await start(req));
+    if (req.method === 'POST' && route === '/api/output') {
+      try { return json(res, 201, await start(req)); }
+      catch (error) { log.record('output_invalid'); throw error; }
+    }
     const match = /^\/api\/output\/([a-f0-9-]{36})(?:\/(chunk|stop))?$/.exec(route);
     const session = match && sessions.get(match[1]);
     if (!session) throw new RequestError(404, 'Salida inexistente.');
@@ -267,6 +345,7 @@ async function shutdown() {
   shuttingDown = true;
   server.close();
   await Promise.all([hotkeys.stop(), ...[...sessions.values()].map(stop)]);
+  await log.flush();
   process.exit(0);
 }
 
@@ -289,6 +368,7 @@ server.on('error', error => {
   process.exitCode = 1;
 });
 server.listen(port, '127.0.0.1', () => {
+  log.record('startup', { encoder: available ? encoder : undefined });
   console.log(`MasterRec Broadcast: ${origin}`);
   if (desktop) {
     const installRoots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);

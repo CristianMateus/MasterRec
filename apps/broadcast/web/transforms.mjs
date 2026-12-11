@@ -97,3 +97,18 @@ export function nearestEdge(rect, x, y, display) {
     ['n', Math.abs(y - rect.y) * dy], ['s', Math.abs(y - rect.y - rect.h) * dy]];
   return distances.reduce((best, edge) => edge[1] < best[1] ? edge : best)[0];
 }
+
+function snapAxis(start, size, pixels, held) {
+  const matches = [{ guide: 0, shift: -start }, { guide: 50, shift: 50 - start - size / 2 },
+    { guide: 100, shift: 100 - start - size }];
+  const within = (match, threshold) => Math.abs(match.shift) * pixels / 100 <= threshold;
+  const previous = matches.find(match => match.guide === held);
+  if (previous && within(previous, 13)) return previous;
+  const closest = matches.reduce((best, match) => Math.abs(match.shift) < Math.abs(best.shift) ? match : best);
+  return within(closest, 7) ? closest : { guide: null, shift: 0 };
+}
+
+export function snapPlacement(rect, bounds, held) {
+  return { x: snapAxis(rect.x, rect.w, bounds.width, held?.x.guide),
+    y: snapAxis(rect.y, rect.h, bounds.height, held?.y.guide) };
+}

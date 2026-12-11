@@ -1,0 +1,82 @@
+import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+const messages = {
+  startup: 'Broadcast inició.',
+  kick_path: 'Destino Kick completado con la ruta /app.',
+  destination_saved: 'Destino validado y guardado.',
+  destination_invalid: 'El destino fue rechazado antes de conectar. Revisa el servidor y la clave.',
+  destination_storage: 'Windows no pudo guardar o recuperar el destino cifrado.',
+  output_requested: 'Se solicitó iniciar una salida.',
+  output_invalid: 'No se pudo preparar la salida con los ajustes indicados.',
+  output_active: 'El codificador empezó a enviar fotogramas.',
+  output_finished: 'La salida terminó.',
+  output_failed: 'La salida terminó con un error.',
+  target_failed: 'Falló un destino de la salida.',
+  dns: 'No se pudo resolver el nombre del servidor.',
+  tls: 'Falló la negociación o verificación TLS.',
+  authorization: 'El servidor rechazó la autorización. Revisa la clave.',
+  connection: 'La conexión se rechazó, se interrumpió o agotó su tiempo de espera.',
+  protocol: 'El servidor RTMP rechazó la publicación o cerró la conexión.',
+  encoding: 'FFmpeg no pudo preparar el video, el audio o el archivo de salida.'
+};
+
+export function streamPlatform(value) {
+  return ['youtube', 'twitch', 'kick', 'tiktok', 'facebook', 'custom'].includes(value) ? value : 'custom';
+}
+
+export function classifyOutputError(line) {
+  if (/failed to resolve|name or service not known|getaddrinfo|could not resolve|no such host/i.test(line)) return 'dns';
+  if (/SSL routine|TLS (?:alert|handshake|error)|certificate (?:verification|verify|has expired)|schannel|error in the pull function/i.test(line)) return 'tls';
+  if (/NetStream\.Publish\.BadName|invalid (?:stream )?key|authentication failed|not authori[sz]ed|unauthori[sz]ed|access denied|publish denied/i.test(line)) return 'authorization';
+  if (/connection (?:refused|reset|timed out|aborted|to .+ failed)|network is unreachable|broken pipe|operation timed out|forcibly closed/i.test(line)) return 'connection';
+  if (/server error|failed to read RTMP packet|RTMP_Connect|cannot open connection|end of file/i.test(line)) return 'protocol';
+  if (/error (?:initializing|opening) (?:encoder|output stream)|unsupported codec|no space left/i.test(line)) return 'encoding';
+  return null;
+}
+
+export function createBroadcastLog(directory) {
+  const file = join(directory, 'broadcast.log');
+  let pending = Promise.resolve();
+  let available = true;
+  let size;
+  function record(event, { format, platform, target, count, protocol, encoder, quality, frames, duplicate, dropped } = {}) {
+    if (!Object.hasOwn(messages, event)) return;
+    const tags = [
+      ['horizontal', 'vertical'].includes(format) ? format : null,
+      platform ? streamPlatform(platform) : null,
+      Number.isInteger(target) && target >= 1 && target <= 8 ? `destino ${target}` : null,
+      Number.isInteger(count) && count >= 0 && count <= 8 ? `${count} destinos` : null,
+      ['rtmp:', 'rtmps:'].includes(protocol) ? protocol.slice(0, -1).toUpperCase() : null,
+      ['NVIDIA NVENC', 'x264 (CPU)'].includes(encoder) ? encoder : null,
+      [720, 1080].includes(quality) ? `${quality}p30` : null,
+      Number.isSafeInteger(frames) && frames >= 0 ? `${frames} fotogramas` : null,
+      Number.isSafeInteger(duplicate) && duplicate >= 0 ? `${duplicate} duplicados` : null,
+      Number.isSafeInteger(dropped) && dropped >= 0 ? `${dropped} descartados` : null
+    ].filter(Boolean);
+    // Only known messages and allowlisted tags reach disk. FFmpeg stderr and URLs stay out of the log.
+    const line = `${new Date().toISOString()} ${tags.length ? `[${tags.join(', ')}] ` : ''}${messages[event]}\n`;
+    pending = pending.then(async () => {
+      if (size === undefined) {
+        await mkdir(dirname(file), { recursive: true });
+        size = await stat(file).then(info => info.size, error => { if (error.code === 'ENOENT') return 0; throw error; });
+      }
+      if (size >= 512 * 1024) {
+        await rename(file, join(directory, 'broadcast.previous.log'));
+        size = 0;
+      }
+      await appendFile(file, line, 'utf8');
+      size += Buffer.byteLength(line);
+      available = true;
+    }).catch(() => { available = false; size = undefined; });
+  }
+
+  async function read() {
+    await pending;
+    if (!available) return { file, content: 'No se pudo escribir el registro local.' };
+    const content = await readFile(file, 'utf8').catch(() => 'Todavía no hay entradas.');
+    return { file, content: content.trimEnd().split('\n').slice(-150).join('\n') };
+  }
+
+  return { record, read, flush: () => pending };
+}

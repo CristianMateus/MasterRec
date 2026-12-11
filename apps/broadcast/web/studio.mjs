@@ -2,7 +2,7 @@ import { addMedia, loadMedia, loadProject, saveProject } from './project-store.m
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
-import { emptyCrop, nearestEdge, resetCrop, resizeBox, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
+import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
 
 const $ = selector => document.querySelector(selector);
 const token = $('meta[name="masterrec-token"]').content;
@@ -64,6 +64,28 @@ function feedback(message, error = false) {
   $('#feedback').textContent = message;
   $('#feedback').dataset.error = error;
 }
+
+async function refreshBroadcastLog() {
+  const button = $('#broadcast-log-refresh');
+  const content = $('#broadcast-log-content');
+  button.disabled = true;
+  try {
+    const result = await request('logs');
+    $('#broadcast-log-file').textContent = result.file;
+    content.textContent = result.content;
+    content.scrollTop = content.scrollHeight;
+  } catch {
+    content.textContent = 'No se pudo leer el registro local.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('#broadcast-log').addEventListener('click', () => {
+  $('#broadcast-log-dialog').showModal();
+  void refreshBroadcastLog();
+});
+$('#broadcast-log-refresh').addEventListener('click', () => void refreshBroadcastLog());
 
 for (const button of appButtons) {
   button.addEventListener('click', async () => {
@@ -206,8 +228,8 @@ function clearSelection() {
   renderSources();
 }
 
-document.addEventListener('pointerdown', event => {
-  if (event.button === 0 && !event.target.closest('.screen, .sources, dialog')) clearSelection();
+document.addEventListener('click', event => {
+  if (event.button === 0 && !event.composedPath().some(node => node instanceof Element && node.matches('.screen, .sources, dialog'))) clearSelection();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) clearSelection();
@@ -219,6 +241,11 @@ window.addEventListener('blur', () => setAlt(false));
 
 function editingView(layout) {
   const { canvas, screen, frame, overlay } = layout;
+  const guides = frame.querySelector('.alignment-guides');
+  const [verticalGuide, horizontalGuide] = guides.children;
+  const measure = screen.querySelector('.alignment-measure');
+  const pixels = (value, size) => Math.round(value * size / 100) || 0;
+  const delta = value => value > 0 ? `+${value}` : value;
   let drag;
   let view = { scale: 1, x: 0, y: 0 };
   const applyView = () => {
@@ -299,14 +326,35 @@ function editingView(layout) {
     } else if (drag.kind === 'resize') {
       resizeBox(box, original, handle, dx, dy);
     } else {
-      box.x = original.x + dx;
-      box.y = original.y + dy;
+      const visible = placement?.visible ?? original;
+      const rect = { ...visible, x: visible.x + dx, y: visible.y + dy };
+      const snap = snapPlacement(rect, bounds, drag.snap);
+      drag.snap = snap;
+      box.x = original.x + dx + snap.x.shift;
+      box.y = original.y + dy + snap.y.shift;
+      rect.x += snap.x.shift;
+      rect.y += snap.y.shift;
+      verticalGuide.style.left = `${snap.x.guide ?? 50}%`;
+      horizontalGuide.style.top = `${snap.y.guide ?? 50}%`;
+      verticalGuide.dataset.snapped = snap.x.guide !== null;
+      horizontalGuide.dataset.snapped = snap.y.guide !== null;
+      const left = pixels(rect.x, canvas.width);
+      const right = pixels(100 - rect.x - rect.w, canvas.width);
+      const top = pixels(rect.y, canvas.height);
+      const bottom = pixels(100 - rect.y - rect.h, canvas.height);
+      const centerX = delta(pixels(rect.x + rect.w / 2 - 50, canvas.width));
+      const centerY = delta(pixels(rect.y + rect.h / 2 - 50, canvas.height));
+      measure.textContent = `Izq. ${left} · Der. ${right} · Arr. ${top} · Ab. ${bottom} px\nCentro X ${centerX} · Y ${centerY} px`;
+      guides.hidden = false;
+      measure.hidden = false;
     }
     renderLayer();
   });
   screen.addEventListener('lostpointercapture', () => {
     const edited = drag?.kind;
     drag = null;
+    guides.hidden = true;
+    measure.hidden = true;
     layout.trimming = false;
     delete screen.dataset.panning;
     paintOverlay(layout);
@@ -872,19 +920,21 @@ function renderMixer() {
     meter.value = 0;
     meter.setAttribute('aria-label', `Nivel de ${source.name}`);
     source.meterElement = meter;
-    const headphones = document.createElement('button');
-    headphones.type = 'button';
-    headphones.textContent = 'Audífonos';
-    headphones.setAttribute('aria-label', `Escuchar ${source.name} en audífonos`);
+    const speaker = document.createElement('button');
+    speaker.type = 'button';
+    speaker.className = 'speaker';
+    speaker.title = 'Si activas esto, también podrás escucharlo en tu computador.';
+    speaker.append($('#speaker-icon').content.cloneNode(true));
+    speaker.setAttribute('aria-label', `Escuchar ${source.name} en el computador`);
     const monitoring = () => monitorEnabled(source.kind, source.monitor);
-    headphones.setAttribute('aria-pressed', monitoring());
-    headphones.addEventListener('click', () => {
+    speaker.setAttribute('aria-pressed', monitoring());
+    speaker.addEventListener('click', () => {
       source.monitor = !monitoring();
       applyVolume();
-      headphones.setAttribute('aria-pressed', source.monitor);
+      speaker.setAttribute('aria-pressed', source.monitor);
       queueSave();
     });
-    row.append(name, meter, volume, mute, headphones);
+    row.append(name, meter, volume, mute, speaker);
     if (source.kind === 'audio' || source.kind === 'video') {
       const play = document.createElement('button');
       play.type = 'button';
@@ -1246,8 +1296,21 @@ $('#scene-form').addEventListener('submit', async event => {
   await switchScene(id);
 });
 
-// Keep producing compositor frames while focus is on a game or another capture window.
-setInterval(() => layouts.forEach(draw), 1000 / 30);
+// Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
+const framePeriod = 1000 / 30;
+let nextFrame = performance.now() + framePeriod;
+function drawFrame() {
+  layouts.forEach(layout => {
+    if (!layout.session && !isPresent(layout.format)) return;
+    draw(layout);
+    layout.session?.requestFrame?.();
+  });
+  const now = performance.now();
+  nextFrame += framePeriod;
+  if (nextFrame <= now) nextFrame += Math.ceil((now - nextFrame) / framePeriod) * framePeriod;
+  setTimeout(drawFrame, Math.max(1, nextFrame - now));
+}
+setTimeout(drawFrame, framePeriod);
 
 async function beginOutput(layout) {
   let stream;
@@ -1261,12 +1324,20 @@ async function beginOutput(layout) {
   try {
     const destinations = ['stream', 'both'].includes(mode) ? await streamDestinations.resolve(settings.destinations) : [];
     draw(layout);
-    stream = layout.canvas.captureStream(30);
+    stream = layout.canvas.captureStream(0);
+    let [videoTrack] = stream.getVideoTracks();
+    if (typeof videoTrack.requestFrame !== 'function') {
+      videoTrack.stop();
+      stream = layout.canvas.captureStream(30);
+      [videoTrack] = stream.getVideoTracks();
+    }
     stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
-    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: layout.quality.value === '1080' ? 7_000_000 : 4_000_000 });
+    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: layout.quality.value === '1080' ? 14_000_000 : 7_000_000 });
     output = await request('output', 'POST', { format: layout.format, quality: Number(layout.quality.value), record: ['record', 'both'].includes(mode),
-      targets: destinations.map(destination => destination.url) });
-    const session = { ...output, mode, recorder, stream, names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
+      targets: destinations.map(destination => destination.url),
+      platforms: destinations.map(destination => destination.platform) });
+    const session = { ...output, mode, recorder, stream, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
+      names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
     layout.session = session;
     session.stopped = new Promise(done => recorder.addEventListener('stop', done, { once: true }));
     recorder.addEventListener('dataavailable', ({ data }) => {
@@ -1288,7 +1359,7 @@ async function beginOutput(layout) {
       session.error = event.error?.message || 'Falló la captura de la composición.';
       void endOutput(layout);
     });
-    recorder.start(750);
+    recorder.start(300);
     for (const input of [layout.mode, layout.quality]) input.disabled = true;
     streamDestinations.render(layout, settings, true);
     layout.stop.hidden = false;
@@ -1425,7 +1496,7 @@ try {
     'Estos accesos requieren Windows.' : 'Broadcast sigue usando un servidor anterior. Cierra la consola de Broadcast y vuelve a abrir Start Broadcast.cmd.';
   $('#recordings').textContent = `Grabaciones: ${info.recordings}`;
   engineReady = info.available && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mimeType);
-  $('#engine').textContent = !info.available ? 'FFmpeg no disponible' : engineReady ? 'FFmpeg listo' : 'Abre Broadcast en Chrome o Edge';
+  $('#engine').textContent = !info.available ? 'FFmpeg no disponible' : engineReady ? (info.encoder ?? 'FFmpeg listo') : 'Abre Broadcast en Chrome o Edge';
 } catch (error) {
   $('#engine').textContent = 'Servidor no disponible';
   $('#app-status').textContent = 'No pude comprobar los accesos. Recarga Broadcast para restablecer la sesión.';

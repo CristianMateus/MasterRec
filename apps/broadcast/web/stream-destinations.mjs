@@ -109,16 +109,10 @@ export function createStreamDestinations({ request, changed, remove }) {
       let serverLength = previous?.serverLength ?? 0;
       let secret = previous?.secret;
       if (key) {
-        let server;
-        try {
-          const url = new URL(input);
-          if (!['rtmp:', 'rtmps:'].includes(url.protocol) || !url.hostname || url.hash || url.search || url.username || url.password) throw new Error();
-          server = url.href.replace(/\/+$/, '');
-        } catch { throw new Error('Escribe la URL del servidor RTMP o RTMPS sin la clave.'); }
-        const { value } = await request('destination/protect', 'POST', { value: `${server}/${key.replace(/^\/+/, '')}` });
+        const { value, serverLength: length } = await request('destination/protect', 'POST', { server: input, key, platform });
         if (version !== editorVersion) return;
         secret = value;
-        serverLength = server.length;
+        serverLength = length;
       } else if (!previous || input !== originalServer) throw new Error('Escribe la clave de transmisión para guardar este servidor.');
       const id = previous?.id ?? crypto.randomUUID();
       entries.set(id, { id, name, platform, serverLength, secret });
@@ -180,7 +174,7 @@ export function createStreamDestinations({ request, changed, remove }) {
       return Promise.all(selected.map(async entry => {
         try {
           const { value } = await request('destination/unprotect', 'POST', { value: entry.secret });
-          return { url: value, name: entry.name };
+          return { url: value, name: entry.name, platform: entry.platform };
         } catch { throw new Error(`No se pudo recuperar la clave de «${entry.name}». Revísala en Destinos de transmisión.`); }
       }));
     }

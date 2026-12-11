@@ -16,7 +16,8 @@ export function createSoundboard({ request, getAudio, library, save }) {
   const buffers = new Map();
   const status = $('#sound-status');
   const arm = $('#sound-arm');
-  const headphones = $('#sound-monitor');
+  const speaker = $('#sound-monitor');
+  speaker.append($('#speaker-icon').content.cloneNode(true));
   let slots = [];
   let monitor = true;
   let enabled = true;
@@ -129,7 +130,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
           const outcome = await play(slot);
           if (outcome === 'stopped') status.textContent = `Atajo ${label(slot.binding)} · Detenido: ${slot.name}.`;
           if (outcome === 'playing') {
-            const detail = slot.volume === 0 ? ' El volumen está en cero.' : !monitor ? ' La escucha en audífonos está apagada.' : '';
+            const detail = slot.volume === 0 ? ' El volumen está en cero.' : !monitor ? ' La escucha en el computador está apagada.' : '';
             status.textContent = `Atajo ${label(slot.binding)} · Reproduciendo: ${slot.name}.${detail}`;
           }
         });
@@ -264,10 +265,10 @@ export function createSoundboard({ request, getAudio, library, save }) {
     preview = null;
     render();
   });
-  headphones.addEventListener('click', () => {
+  speaker.addEventListener('click', () => {
     monitor = !monitor;
     if (monitorGain) monitorGain.gain.value = Number(monitor);
-    headphones.setAttribute('aria-pressed', monitor);
+    speaker.setAttribute('aria-pressed', monitor);
     save();
   });
   return {
@@ -276,7 +277,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       slots = Array.isArray(stored) ? stored : stored?.slots ?? [];
       monitor = stored?.monitor ?? true;
       enabled = stored?.enabled ?? true;
-      headphones.setAttribute('aria-pressed', monitor);
+      speaker.setAttribute('aria-pressed', monitor);
       render();
       sync();
     }

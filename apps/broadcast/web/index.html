@@ -10,6 +10,7 @@
   <script type="module" src="/studio.mjs"></script>
 </head>
 <body>
+  <template id="speaker-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="speaker-off" d="m3 3 18 18"/></svg></template>
   <header class="top">
     <div><span class="brand">MasterRec</span><h1>Broadcast</h1></div>
     <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button><button type="button" class="primary" id="start" disabled>Iniciar salidas</button></div>
@@ -30,6 +31,7 @@
       <button type="button" id="copy-scene">Duplicar</button>
       <button type="button" id="rename-scene">Configurar escena</button>
       <button type="button" id="stream-destinations">Destinos de transmisión</button>
+      <button type="button" id="broadcast-log">Ver registro</button>
     </section>
     <div class="editor-column">
     <section class="panel previews" aria-label="Vistas previas">
@@ -37,7 +39,15 @@
         <section class="preview">
           <header class="row"><h2></h2><div class="actions"><span class="ratio"></span><button class="reset-view" type="button">Centrar vista</button></div></header>
           <p class="program-status" hidden></p>
-          <div class="screen"><canvas class="pasteboard" aria-hidden="true"></canvas><div class="canvas-frame"><canvas class="program-canvas" aria-label="Vista previa"></canvas><div class="transform" hidden aria-hidden="true"></div></div></div>
+          <div class="screen">
+            <canvas class="pasteboard" aria-hidden="true"></canvas>
+            <div class="canvas-frame">
+              <canvas class="program-canvas" aria-label="Vista previa"></canvas>
+              <div class="alignment-guides" hidden aria-hidden="true"><span></span><span></span></div>
+              <div class="transform" hidden aria-hidden="true"></div>
+            </div>
+            <output class="alignment-measure" hidden aria-live="off"></output>
+          </div>
           <div class="config">
             <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
             <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
@@ -85,7 +95,7 @@
     </aside>
     <section class="panel audio-panel" aria-labelledby="sound-title">
       <div class="row"><h2 id="sound-title">Soundboard</h2><button type="button" id="add-sound">+ Añadir sonido</button></div>
-      <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button><button type="button" id="sound-monitor" aria-label="Escuchar soundboard en audífonos" aria-pressed="true">Audífonos</button></div>
+      <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button><button type="button" id="sound-monitor" class="speaker" aria-label="Escuchar soundboard en el computador" aria-pressed="true" title="Si activas esto, también podrás escucharlo en tu computador."></button></div>
       <input type="file" id="sound-file" accept="audio/*" hidden>
       <p id="sound-status" role="status"></p>
       <div id="sound-slots"></div>
@@ -120,6 +130,12 @@
       <div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button type="submit" class="primary">Guardar destino</button></div>
     </form>
     <p id="destination-status" role="status"></p>
+  </dialog>
+  <dialog id="broadcast-log-dialog" aria-labelledby="broadcast-log-title">
+    <form method="dialog" class="row"><h2 id="broadcast-log-title">Registro de Broadcast</h2><button value="close">Cerrar</button></form>
+    <p id="broadcast-log-file"></p>
+    <pre id="broadcast-log-content" tabindex="0" role="region" aria-label="Entradas del registro"></pre>
+    <button type="button" id="broadcast-log-refresh">Actualizar</button>
   </dialog>
   <dialog id="source-dialog">
     <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>

@@ -15,6 +15,10 @@ button, select, input:not([type="checkbox"]) { color: inherit; background: #202b
 button { cursor: pointer; }
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { opacity: .52; cursor: default; }
+.speaker { display: inline-grid; place-items: center; }
+.speaker svg { width: 17px; height: 17px; }
+.speaker[aria-pressed="true"] { color: var(--accent); }
+.speaker[aria-pressed="true"] .speaker-off { display: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 [hidden] { display: none !important; }
 h1, h2, p { margin: 0; }
@@ -49,6 +53,14 @@ main { max-width: 1520px; margin: auto; padding: clamp(14px, 3vw, 30px); display
 .pasteboard { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .48; }
 .reset-view { min-height: 29px; font-size: .76rem; padding: 3px 7px; }
 .editor-help { grid-column: 1 / -1; color: var(--muted); font-size: .77rem; }
+.alignment-guides { position: absolute; inset: 0; pointer-events: none; }
+.alignment-guides span { position: absolute; opacity: .65; }
+.alignment-guides span:first-child { top: 0; bottom: 0; border-left: 1px dashed #fff; }
+.alignment-guides span:last-child { left: 0; right: 0; border-top: 1px dashed #fff; }
+.alignment-guides span[data-snapped="true"] { border-color: #ffd177; border-style: solid; opacity: 1; filter: drop-shadow(0 0 2px #111); }
+.alignment-measure { position: absolute; bottom: 6px; left: 6px; max-width: calc(100% - 12px); padding: 4px 6px;
+  color: #fff; background: #101414ee; border: 1px solid var(--line); border-radius: 5px;
+  font: .72rem/1.35 ui-monospace, monospace; white-space: pre-line; pointer-events: none; }
 .transform { position: absolute; outline: 1px solid var(--accent); pointer-events: none; }
 .transform[data-crop="true"] { outline: 2px dashed #f8b86b; }
 .transform span { position: absolute; width: 12px; height: 12px; border: 1px solid #10231b; background: var(--accent); pointer-events: auto; }
@@ -106,6 +118,10 @@ dialog { color: inherit; background: var(--surface); border: 1px solid var(--lin
 dialog::backdrop { background: #000a; }
 dialog[open], #scene-form { display: grid; gap: 12px; }
 dialog form button { margin-left: auto; }
+#broadcast-log-dialog { width: min(740px, calc(100% - 28px)); }
+#broadcast-log-file { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+#broadcast-log-content { min-height: 7rem; max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 0; padding: 10px; background: #0b1010; border: 1px solid var(--line); border-radius: 7px; }
 fieldset { border: 1px solid var(--line); border-radius: 7px; }
 #scene-error:empty { display: none; }
 .audio-panel { display: grid; gap: 12px; }
