@@ -23,6 +23,7 @@ button:disabled { opacity: .52; cursor: default; }
 [hidden] { display: none !important; }
 h1, h2, p { margin: 0; }
 .top { position: sticky; top: 0; z-index: 2; background: #101416; min-height: 80px; padding: 16px clamp(18px, 4vw, 54px); display: flex; justify-content: space-between; align-items: center; gap: 14px; border-bottom: 1px solid var(--line); }
+.top-actions, .output-actions { flex-wrap: wrap; justify-content: flex-end; }
 .brand { color: var(--accent); font-size: .78rem; font-weight: 700; letter-spacing: .1em; }
 h1 { font-size: clamp(1.45rem, 3vw, 2.1rem); line-height: 1; }
 h2 { font-size: 1rem; }
@@ -112,6 +113,8 @@ button[aria-pressed="true"] { border-color: var(--accent); }
 .bottom { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #recordings { overflow-wrap: anywhere; }
 .primary { background: var(--accent); border-color: var(--accent); color: #10231b; font-weight: 700; }
+.output-actions button[data-stopping] { background: #402523; border-color: #ba6a61; color: #ffe5e0; }
+.output-actions button[aria-disabled="true"] { cursor: default; }
 .output-status[data-state="active"] { color: var(--accent); }
 .output-status[data-state="failed"], #feedback[data-error="true"] { color: #ffaaa1; }
 dialog { color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; width: min(500px, calc(100% - 28px)); padding: 18px; }
@@ -142,5 +145,6 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 @media (max-width: 460px) {
   .previews { grid-template-columns: 1fr; }
   .screen { height: 260px; }
-  .top .actions { align-items: end; flex-direction: column; }
+  .top-actions { align-items: end; }
+  .output-actions { display: grid; gap: 5px; }
 }

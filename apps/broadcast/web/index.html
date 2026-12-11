@@ -13,7 +13,15 @@
   <template id="speaker-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="speaker-off" d="m3 3 18 18"/></svg></template>
   <header class="top">
     <div><span class="brand">MasterRec</span><h1>Broadcast</h1></div>
-    <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button><button type="button" class="primary" id="start" disabled>Iniciar salidas</button></div>
+    <div class="actions top-actions">
+      <span id="engine" role="status">Comprobando FFmpeg…</span>
+      <button id="mic" type="button" aria-pressed="false">Activar micrófono</button>
+      <div class="actions output-actions" role="group" aria-label="Controles de salida">
+        <button type="button" class="primary" data-output="both" disabled>Iniciar ambas salidas</button>
+        <button type="button" data-output="horizontal" disabled>Iniciar salida horizontal</button>
+        <button type="button" data-output="vertical" disabled>Iniciar salida vertical</button>
+      </div>
+    </div>
   </header>
   <main>
     <section class="panel app-launcher" aria-labelledby="apps-title">

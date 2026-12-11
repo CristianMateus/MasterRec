@@ -45,7 +45,8 @@ let mix;
 let microphone;
 let microphoneEnabled = true;
 let engineReady = false;
-let changingOutputs = false;
+const outputButtons = document.querySelectorAll('[data-output]');
+const sceneControls = ['#scenes', '#new-scene', '#copy-scene', '#rename-scene', '#open-sources'].map($);
 
 async function request(path, method = 'GET', body) {
   const headers = { 'x-masterrec-token': token };
@@ -106,9 +107,40 @@ for (const button of appButtons) {
   });
 }
 
-function updateStart() {
-  $('#start').disabled = !engineReady || changingOutputs || !sources.some(isVisual) ||
-    ![...layouts.values()].some(layout => isPresent(layout.format) && !layout.session && layout.mode.value !== 'off');
+const outputRunning = layout => Boolean(layout.starting || layout.session);
+const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.session?.stopping);
+const outputsStarting = () => [...layouts.values()].some(layout => layout.starting);
+const visibleVideo = layout => ordered(layout.format).some(source =>
+  source.boxes[layout.format].visible && (source.kind === 'text' || (isVisual(source) && source.media)));
+
+function canStartOutput(layout) {
+  return engineReady && !switchingScene && isPresent(layout.format) && layout.mode.value !== 'off' && visibleVideo(layout);
+}
+
+function outputAction(button) {
+  const both = button.dataset.output === 'both';
+  const outputs = both ? [...layouts.values()] : [layouts.get(button.dataset.output)];
+  const stopping = outputs.every(outputRunning);
+  const start = stopping ? [] : outputs.filter(layout => !outputRunning(layout));
+  const stop = stopping ? outputs.filter(layout => !outputStopping(layout)) : [];
+  const enabled = stopping ? stop.length > 0 : !outputs.some(outputStopping) && start.every(canStartOutput);
+  const label = both ? 'ambas salidas' : `salida ${outputs[0].title.toLowerCase()}`;
+  return { start, stop, enabled, stopping, text: `${stopping ? enabled ? 'Detener' : 'Deteniendo' : 'Iniciar'} ${label}` };
+}
+
+function updateOutputButtons() {
+  for (const button of outputButtons) {
+    const { enabled, stopping, text } = outputAction(button);
+    if (button.textContent !== text) button.textContent = text;
+    button.toggleAttribute('data-stopping', stopping);
+    button.disabled = !stopping && !enabled;
+    button.setAttribute('aria-disabled', !enabled);
+  }
+}
+
+function updateSceneControls() {
+  const starting = outputsStarting();
+  for (const control of sceneControls) control.disabled = switchingScene || (starting && control.id !== 'open-sources');
 }
 
 function outputStatus(layout, label, state = '') {
@@ -134,10 +166,10 @@ const streamDestinations = createStreamDestinations({ request,
   changed(updateLists = true) {
     if (updateLists && currentScene()) layouts.forEach(layout => {
       const output = currentScene().outputs[layout.format];
-      streamDestinations.render(layout, output, changingOutputs || Boolean(layout.session) || !output.enabled);
+      streamDestinations.render(layout, output, outputRunning(layout) || !output.enabled);
     });
     queueSave();
-    updateStart();
+    updateOutputButtons();
   },
   remove(id) {
     for (const scene of scenes.values()) for (const output of Object.values(scene.outputs)) {
@@ -151,7 +183,7 @@ function syncOutput(layout, preserveStatus = false) {
   const output = scene.outputs[layout.format];
   layout.mode.value = output.mode;
   layout.quality.value = output.quality;
-  const locked = changingOutputs || Boolean(layout.session) || !output.enabled;
+  const locked = outputRunning(layout) || !output.enabled;
   for (const input of [layout.mode, layout.quality]) input.disabled = locked;
   layout.element.dataset.present = output.enabled || Boolean(layout.program);
   layout.element.querySelector('.config').hidden = !output.enabled;
@@ -380,7 +412,7 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     const output = currentScene().outputs[format];
     output.mode = layout.mode.value;
     streamDestinations.render(layout, output, Boolean(layout.session) || !output.enabled);
-    updateStart();
+    updateOutputButtons();
     queueSave();
   });
   layout.resize = () => {
@@ -397,7 +429,7 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   });
   layout.resize();
   layout.stop = element.querySelector('.stop');
-  layout.stop.addEventListener('click', () => void endOutput(layout));
+  layout.stop.addEventListener('click', () => stopOutput(layout));
   layouts.set(format, layout);
   $('.previews').insertBefore(element, $('.editor-help'));
   editingView(layout);
@@ -414,7 +446,7 @@ function prepareAudio() {
   }
 }
 
-function ensureAudio() {
+async function ensureAudio() {
   prepareAudio();
   return audio.resume();
 }
@@ -706,6 +738,17 @@ function videoConstraints(id) {
   return { ...deviceConstraints(id), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
 }
 
+async function getPhysicalMedia(options, videoLabel) {
+  if (!options.video || !/\bUSB2 Video\b/i.test(videoLabel ?? '')) return navigator.mediaDevices.getUserMedia(options);
+  try {
+    return await navigator.mediaDevices.getUserMedia({ ...options, video: { ...options.video, width: { exact: 1920 },
+      height: { exact: 1080 }, frameRate: { min: 29.97, ideal: 30, max: 30 }, resizeMode: { exact: 'none' } } });
+  } catch (error) {
+    if (error.name !== 'OverconstrainedError') throw error;
+    return navigator.mediaDevices.getUserMedia(options);
+  }
+}
+
 function audioConstraints(id) {
   return { ...deviceConstraints(id), echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 }
@@ -737,10 +780,10 @@ async function restorePhysical(source) {
   const options = { video: Boolean(video && !videoTrack) && videoConstraints(video), audio: Boolean(input && !audioTrack) && audioConstraints(input) };
   let stream;
   try {
-    stream = options.video || options.audio ? await navigator.mediaDevices.getUserMedia(options) : new MediaStream();
+    stream = options.video || options.audio ? await getPhysicalMedia(options, source.devices.videoinput?.label) : new MediaStream();
   } catch (error) {
     if (!video || !options.audio) throw error;
-    stream = options.video ? await navigator.mediaDevices.getUserMedia({ video: options.video }) : new MediaStream();
+    stream = options.video ? await getPhysicalMedia({ video: options.video }, source.devices.videoinput?.label) : new MediaStream();
   }
   if (videoTrack) stream.addTrack(videoTrack.clone());
   if (audioTrack) stream.addTrack(audioTrack.clone());
@@ -791,7 +834,7 @@ $('#device-connect').addEventListener('click', async () => {
       video: kind === 'device' && !keepVideo && videoConstraints(video),
       audio: input !== 'none' && !keepAudio && audioConstraints(input)
     };
-    const stream = options.video || options.audio ? await navigator.mediaDevices.getUserMedia(options) : new MediaStream();
+    const stream = options.video || options.audio ? await getPhysicalMedia(options, currentDevice('#video-device', video).label) : new MediaStream();
     if (keepVideo) stream.addTrack(oldVideo.clone());
     if (keepAudio) stream.addTrack(oldAudio.clone());
     const source = previous || { kind, level: 100, audible: true, name: kind === 'device' ? 'Captura PS5' : currentDevice('#audio-device', input).label };
@@ -1012,10 +1055,15 @@ function renderSources() {
       if (dragged && dragged !== source) reorder(dragged, ordered(format).indexOf(source), format);
     });
     row.append(button, eye);
-    if ((captureNames[source.kind] && !source.stream) || (source.asset && !source.media) || (source.kind === 'device' && source.stream && !source.meter)) {
+    const videoTrack = source.kind === 'device' && source.stream?.getVideoTracks()[0];
+    if (videoTrack || (captureNames[source.kind] && !source.stream) || (source.asset && !source.media)) {
       const note = document.createElement('span');
       note.className = 'source-note';
-      note.textContent = source.stream ? 'Sin audio' : source.asset ? 'Archivo no disponible' : 'Pendiente de conexión';
+      if (videoTrack) {
+        const { width, height, frameRate } = videoTrack.getSettings();
+        note.textContent = width && height ? `Entrada ${width} × ${height}${frameRate ? ` · ${Math.round(frameRate)} fps negociados` : ''}` : 'Entrada de video conectada';
+        if (!source.meter) note.textContent += ' · Sin audio';
+      } else note.textContent = source.asset ? 'Archivo no disponible' : 'Pendiente de conexión';
       row.append(note);
     }
     return row;
@@ -1023,7 +1071,7 @@ function renderSources() {
   if (!sources.length) panel.textContent = 'Añade una fuente para empezar.';
   renderLayer();
   renderMixer();
-  updateStart();
+  updateOutputButtons();
 }
 
 const selectedBox = () => selected?.boxes[$('#edit-format').value];
@@ -1206,7 +1254,7 @@ function renderScenes() {
 }
 
 async function switchScene(id) {
-  if (!scenes.has(id) || switchingScene || changingOutputs) return;
+  if (!scenes.has(id) || switchingScene || outputsStarting()) return;
   const previous = currentScene();
   const scene = scenes.get(id);
   if (previous) {
@@ -1214,8 +1262,8 @@ async function switchScene(id) {
     updatePrograms(previous, scene.outputs);
   }
   switchingScene = true;
-  const controls = ['#scenes', '#new-scene', '#copy-scene', '#rename-scene', '#open-sources'].map($);
-  controls.forEach(button => { button.disabled = true; });
+  updateSceneControls();
+  updateOutputButtons();
   try {
     const next = scene.layers.map(data => {
       const source = liveSources.get(data.id) ?? {};
@@ -1243,7 +1291,8 @@ async function switchScene(id) {
     renderSources();
   } finally {
     switchingScene = false;
-    controls.forEach(button => { button.disabled = false; });
+    updateSceneControls();
+    updateOutputButtons();
     queueSave();
   }
 }
@@ -1312,17 +1361,18 @@ function drawFrame() {
 }
 setTimeout(drawFrame, framePeriod);
 
-async function beginOutput(layout) {
+async function beginOutput(layout, starting) {
   let stream;
   let recorder;
   let output;
   const mode = layout.mode.value;
   const settings = currentScene().outputs[layout.format];
-  if (!ordered(layout.format).some(source => source.boxes[layout.format].visible && (source.kind === 'text' || (isVisual(source) && source.media)))) {
+  if (!visibleVideo(layout)) {
     throw new Error('Agrega o conecta una fuente de video visible.');
   }
   try {
     const destinations = ['stream', 'both'].includes(mode) ? await streamDestinations.resolve(settings.destinations) : [];
+    if (starting.cancelled) return;
     draw(layout);
     stream = layout.canvas.captureStream(0);
     let [videoTrack] = stream.getVideoTracks();
@@ -1379,6 +1429,7 @@ async function endOutput(layout) {
   session.stopping = true;
   layout.stop.disabled = true;
   outputStatus(layout, 'Finalizando…');
+  updateOutputButtons();
   try {
     if (session.recorder.state !== 'inactive') session.recorder.stop();
     await session.stopped;
@@ -1398,43 +1449,71 @@ async function endOutput(layout) {
     layout.stop.disabled = false;
     syncOutput(layout, true);
     applyVolume();
-    updateStart();
+    updateOutputButtons();
   }
 }
 
-$('#start').addEventListener('click', async () => {
-  if (changingOutputs) return;
-  changingOutputs = true;
-  updateStart();
-  const sceneControls = ['#scenes', '#new-scene', '#copy-scene', '#rename-scene'].map($);
-  sceneControls.forEach(control => { control.disabled = true; });
-  layouts.forEach(layout => syncOutput(layout, true));
+function stopOutput(layout) {
+  if (outputStopping(layout)) return;
+  if (layout.starting) {
+    layout.starting.cancelled = true;
+    outputStatus(layout, 'Cancelando inicio…');
+    updateOutputButtons();
+  } else void endOutput(layout);
+}
+
+function startOutputs(outputs) {
   feedback('');
-  try {
-    const requested = new Set();
-    for (const layout of layouts.values()) {
-      const settings = currentScene().outputs[layout.format];
-      if (!settings.enabled || layout.session || !['stream', 'both'].includes(settings.mode)) continue;
-      for (const id of settings.destinations) {
-        if (requested.has(id)) throw new Error('Para sacar ambos formatos a la misma plataforma, selecciona un destino con una clave diferente en cada formato.');
-        requested.add(id);
+  const requested = new Set();
+  for (const layout of outputs) {
+    const settings = currentScene().outputs[layout.format];
+    if (!['stream', 'both'].includes(settings.mode)) continue;
+    for (const id of settings.destinations) {
+      if (requested.has(id)) {
+        feedback('Para sacar ambos formatos a la misma plataforma, selecciona un destino con una clave diferente en cada formato.', true);
+        return;
       }
+      requested.add(id);
     }
-    await ensureAudio();
-    for (const layout of layouts.values()) {
-      if (!isPresent(layout.format) || layout.session || layout.mode.value === 'off') continue;
-      try { await beginOutput(layout); }
-      catch (error) { outputStatus(layout, error.message, 'failed'); }
-    }
-  } catch (error) {
-    feedback(error.message, true);
-  } finally {
-    changingOutputs = false;
-    sceneControls.forEach(control => { control.disabled = false; });
-    layouts.forEach(layout => syncOutput(layout, true));
-    updateStart();
   }
-});
+  for (const layout of outputs) {
+    layout.starting = { cancelled: false };
+    syncOutput(layout, true);
+    outputStatus(layout, 'Iniciando…');
+  }
+  updateSceneControls();
+  updateOutputButtons();
+  const audioReady = ensureAudio();
+  for (const layout of outputs) void startFormat(layout, audioReady);
+}
+
+async function startFormat(layout, audioReady) {
+  const starting = layout.starting;
+  try {
+    await audioReady;
+    if (!starting.cancelled) await beginOutput(layout, starting);
+  } catch (error) {
+    if (!starting.cancelled) outputStatus(layout, error.message, 'failed');
+  } finally {
+    layout.starting = null;
+    if (starting.cancelled) {
+      if (layout.session) void endOutput(layout);
+      else outputStatus(layout, 'Inicio cancelado.');
+    }
+    syncOutput(layout, true);
+    updateSceneControls();
+    updateOutputButtons();
+  }
+}
+
+for (const button of outputButtons) {
+  button.addEventListener('click', () => {
+    const action = outputAction(button);
+    if (!action.enabled) return;
+    if (action.stopping) action.stop.forEach(stopOutput);
+    else startOutputs(action.start);
+  });
+}
 
 setInterval(() => {
   for (const layout of layouts.values()) {
@@ -1459,7 +1538,7 @@ setInterval(() => {
 window.addEventListener('beforeunload', event => {
   clearTimeout(saveTimer);
   saveNow();
-  if ([...layouts.values()].some(layout => layout.session)) event.preventDefault();
+  if ([...layouts.values()].some(outputRunning)) event.preventDefault();
 });
 window.addEventListener('pagehide', saveNow);
 
@@ -1502,4 +1581,4 @@ try {
   $('#app-status').textContent = 'No pude comprobar los accesos. Recarga Broadcast para restablecer la sesión.';
   feedback(error.message, true);
 }
-updateStart();
+updateOutputButtons();
