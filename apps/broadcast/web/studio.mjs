@@ -2,6 +2,7 @@ import { addMedia, loadMedia, loadProject, saveProject } from './project-store.m
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
+import { createChatWidget } from './chat-widget.mjs';
 import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -111,7 +112,7 @@ const outputRunning = layout => Boolean(layout.starting || layout.session);
 const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.session?.stopping);
 const outputsStarting = () => [...layouts.values()].some(layout => layout.starting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
-  source.boxes[layout.format].visible && (source.kind === 'text' || (isVisual(source) && source.media)));
+  source.boxes[layout.format].visible && (['text', 'chat'].includes(source.kind) || (isVisual(source) && source.media)));
 
 function canStartOutput(layout) {
   return engineReady && !switchingScene && isPresent(layout.format) && layout.mode.value !== 'off' && visibleVideo(layout);
@@ -219,7 +220,8 @@ function snapshot() {
 function saveNow() {
   if (!restored || switchingScene || !sceneId) return;
   scenes.get(sceneId).layers = snapshot();
-  void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(), microphoneEnabled })
+  void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
+    chat: chatWidget.serialize(), microphoneEnabled })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -235,13 +237,15 @@ async function getAudio() {
 }
 
 const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
+const chatWidget = createChatWidget({ request, changed: queueSave });
+$('#chat-configure').addEventListener('click', () => chatWidget.open());
 
 function paintOverlay(layout) {
   const box = selected?.boxes[layout.format];
   const overlay = layout.overlay;
   overlay.hidden = !isPresent(layout.format) || !box?.visible || box.included === false || !isVisual(selected) || $('#edit-format').value !== layout.format;
   if (overlay.hidden) return;
-  const trimming = selected.text === undefined && (cropMode || altHeld || layout.trimming);
+  const trimming = selected.text === undefined && selected.kind !== 'chat' && (cropMode || altHeld || layout.trimming);
   const rect = trimming ? sourcePlacement(box, layout.canvas, selected.media)?.visible ?? box : box;
   Object.assign(overlay.style, { left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%` });
   overlay.dataset.crop = trimming;
@@ -482,7 +486,8 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
   source.level ??= 100;
   source.audible ??= source.kind === 'device' || source.kind === 'audioinput' || source.kind === 'audio';
   source.boxes ??= Object.fromEntries([...layouts.keys()].map(key => {
-    const box = source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
+    const box = source.kind === 'chat' ? (key === 'horizontal' ? { x: 66, y: 46, w: 31, h: 49 } : { x: 8, y: 60, w: 84, h: 32 }) :
+      source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
     return [key, { ...box, visible: true, fit: 'contain', crop: emptyCrop(), order: (ordered(key).at(-1)?.boxes[key].order ?? -1) + 1 }];
   }));
@@ -624,6 +629,11 @@ for (const button of document.querySelectorAll('[data-add]')) {
     const formats = addFormats();
     $('#source-dialog').close();
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
+    if (kind === 'chat') {
+      addSource({ kind, name: 'Chat combinado' }, formats);
+      if (!chatWidget.serialize()) chatWidget.open();
+      return;
+    }
     if (kind === 'avatar') {
       const source = { kind, name: captureNames[kind] };
       addSource(source, formats);
@@ -1091,8 +1101,10 @@ function renderLayer() {
   $('#layer-scope').value = [...layouts.keys()].every(format => included(selected, format)) ? 'both' :
     [...layouts.keys()].find(format => included(selected, format));
   $('#text-label').hidden = selected.text === undefined;
+  $('#chat-source-options').hidden = selected.kind !== 'chat';
+  $('#fit-label').hidden = selected.kind === 'chat';
   $('#text-value').value = selected.text ?? '';
-  $('#crop-mode').disabled = selected.text !== undefined || !isVisual(selected);
+  $('#crop-mode').disabled = selected.text !== undefined || selected.kind === 'chat' || !isVisual(selected);
   $('#crop-mode').setAttribute('aria-pressed', cropMode);
   $('#crop-values').hidden = !cropMode;
   $('#reset-crop').disabled = !Object.values(box.crop).some(Boolean);
@@ -1172,11 +1184,15 @@ for (const [id, delta] of [['raise', 1], ['lower', -1]]) $(`#${id}`).addEventLis
   reorder(selected, ordered(format).indexOf(selected) + delta, format);
 });
 
-function drawLayer(context, canvas, source, box, text) {
+function drawLayer(context, canvas, source, box, text, chat) {
   const x = box.x * canvas.width / 100;
   const y = box.y * canvas.height / 100;
   const w = box.w * canvas.width / 100;
   const h = box.h * canvas.height / 100;
+  if (source.kind === 'chat') {
+    chatWidget.draw(context, x, y, w, h, chat);
+    return;
+  }
   if (text !== undefined) {
     context.fillStyle = '#173e33';
     context.fillRect(x, y, w, h);
@@ -1206,7 +1222,7 @@ function drawLayer(context, canvas, source, box, text) {
   context.restore();
 }
 
-function drawPasteboard(layout, layers) {
+function drawPasteboard(layout, layers, chat) {
   const { canvas, pasteboard, pasteboardContext: context } = layout;
   if (!layers.length) {
     if (layout.pasteboardDrawn) context.clearRect(0, 0, pasteboard.width, pasteboard.height);
@@ -1225,7 +1241,7 @@ function drawPasteboard(layout, layers) {
   context.clearRect(0, 0, pasteboard.width, pasteboard.height);
   context.save();
   context.setTransform(...layout.pasteboardPosition);
-  for (const { source, box, text } of layers) drawLayer(context, canvas, source, box, text);
+  for (const { source, box, text } of layers) drawLayer(context, canvas, source, box, text, chat);
   context.restore();
   layout.pasteboardDrawn = true;
 }
@@ -1237,16 +1253,17 @@ function draw(layout) {
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
   const overflow = [];
+  const chat = { preview: !outputRunning(layout), twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
     if (!box.visible || !isVisual(source)) continue;
-    drawLayer(context, canvas, source, box, layer.text);
+    drawLayer(context, canvas, source, box, layer.text, chat);
     if (editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
       overflow.push({ source, box, text: layer.text });
     }
   }
-  drawPasteboard(layout, overflow);
+  drawPasteboard(layout, overflow, chat);
 }
 
 function renderScenes() {
@@ -1373,6 +1390,7 @@ async function beginOutput(layout, starting) {
   try {
     const destinations = ['stream', 'both'].includes(mode) ? await streamDestinations.resolve(settings.destinations) : [];
     if (starting.cancelled) return;
+    starting.twitchChat = destinations.some(destination => destination.platform === 'twitch');
     draw(layout);
     stream = layout.canvas.captureStream(0);
     let [videoTrack] = stream.getVideoTracks();
@@ -1387,6 +1405,7 @@ async function beginOutput(layout, starting) {
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
     const session = { ...output, mode, recorder, stream, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
+      twitchChat: starting.twitchChat,
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
     layout.session = session;
     session.stopped = new Promise(done => recorder.addEventListener('stop', done, { once: true }));
@@ -1554,6 +1573,7 @@ try {
   }
   streamDestinations.restore(project?.destinations);
   streamDestinations.migrate(scenes.values());
+  void chatWidget.restore(project?.chat);
   soundboard.restore(project?.sounds);
   restored = true;
 } catch (error) {

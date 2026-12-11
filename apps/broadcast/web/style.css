@@ -125,6 +125,11 @@ dialog form button { margin-left: auto; }
 #broadcast-log-file { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 #broadcast-log-content { min-height: 7rem; max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   margin: 0; padding: 10px; background: #0b1010; border: 1px solid var(--line); border-radius: 7px; }
+#chat-form, #chat-source-options { display: grid; gap: 8px; }
+#chat-dialog .actions { flex-wrap: wrap; }
+#chat-dialog p, #chat-source-status { color: var(--muted); font-size: .84rem; }
+#chat-dialog a { color: var(--accent); }
+#chat-demo[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 fieldset { border: 1px solid var(--line); border-radius: 7px; }
 #scene-error:empty { display: none; }
 .audio-panel { display: grid; gap: 12px; }

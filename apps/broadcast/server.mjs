@@ -35,6 +35,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
   '/transforms.mjs': ['transforms.mjs', 'text/javascript'],
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
+  '/chat-widget.mjs': ['chat-widget.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
@@ -239,7 +240,7 @@ async function stop(session) {
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' wss://io.socialstream.ninja; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
   try {
     if (req.headers.host !== host) throw new RequestError(403, 'Usa la dirección local de Broadcast.');
     const [route, query = ''] = req.url.split('?');
@@ -269,6 +270,15 @@ const server = createServer(async (req, res) => {
     }
     const avatarAnswer = /^\/api\/avatar-link\/(\d{1,5})\/([a-f0-9-]{36})$/.exec(route);
     if (req.method === 'GET' && avatarAnswer) return json(res, 200, await getAvatarAnswer(Number(avatarAnswer[1]), avatarAnswer[2]));
+    const chat = /^\/api\/chat\/(protect|unprotect)$/.exec(route);
+    if (req.method === 'POST' && chat) {
+      const { value } = JSON.parse((await body(req, 8192)).toString());
+      const valid = input => typeof input === 'string' && /^[A-Za-z0-9_-]{4,100}$/.test(input);
+      if (chat[1] === 'protect' && !valid(value)) throw new RequestError(400, 'ID de sesión de chat inválido.');
+      const result = await transformDestination(chat[1], value);
+      if (chat[1] === 'unprotect' && !valid(result)) throw new RequestError(400, 'Sesión de chat inválida.');
+      return json(res, 200, { value: result });
+    }
     const destination = /^\/api\/destination\/(protect|unprotect)$/.exec(route);
     if (req.method === 'POST' && destination) {
       const { value, server, key, platform: label } = JSON.parse((await body(req, 8192)).toString());

@@ -28,6 +28,14 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
+## Chat combinado
+
+1. Abre tus chats en Social Stream Ninja. En **Global settings and tools → Mechanics - Connections & Integrations**, activa **Enable Dock to use and publish via API server** y **Send chat messages to API server**. Usa el servidor alojado y copia el enlace del Dock.
+2. En Broadcast, elige **+ Añadir fuente → Chat combinado**, selecciona uno o ambos formatos y pega el enlace del Dock o su ID de sesión. **Guardar y conectar** guarda el ID cifrado en Windows. Puedes reutilizar el chat en otras escenas.
+3. Puedes moverlo, redimensionarlo y cambiar su orden o visibilidad como las demás capas. Cada fila muestra el logo de la plataforma al final. **Vista de prueba** muestra ejemplos en el editor. Los mensajes recibidos aparecen en el video y caducan tras 45 segundos.
+
+Si Twitch recibe una salida, el chat de ese formato muestra mensajes de Twitch. Los destinos y la grabación que compartan esa salida ven la misma composición. Puedes mostrar el chat combinado en otro formato que no se envíe a Twitch.
+
 ## Kick y registro de salidas
 
 Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. A 1080p30 envía H.264 CBR a 6 Mbps con fotogramas clave cada dos segundos. Broadcast usa NVIDIA NVENC si FFmpeg puede codificar con la GPU y x264 por CPU como alternativa. Si eliges solo **Grabar**, el codificador prioriza la calidad de la grabación. **Grabar y transmitir** guarda la misma codificación que se envía al directo.

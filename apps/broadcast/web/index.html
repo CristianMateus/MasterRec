@@ -82,13 +82,17 @@
         <label>Nombre<input type="text" id="source-name" maxlength="100"></label>
         <label>Usar fuente en<select id="layer-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
         <label id="text-label" hidden>Texto del widget<input id="text-value" maxlength="140" type="text"></label>
+        <div id="chat-source-options" hidden>
+          <button id="chat-configure" type="button">Configurar chat combinado</button>
+          <p id="chat-source-status" role="status"></p>
+        </div>
         <div class="geometry">
           <label>X (%)<input data-geometry="x" type="number" step="0.1"></label>
           <label>Y (%)<input data-geometry="y" type="number" step="0.1"></label>
           <label>Ancho (%)<input data-geometry="w" type="number" min="1" step="0.1"></label>
           <label>Alto (%)<input data-geometry="h" type="number" min="1" step="0.1"></label>
         </div>
-        <label>Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option></select></label>
+        <label id="fit-label">Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option></select></label>
         <div class="actions"><button type="button" id="crop-mode" aria-pressed="false">Recortar</button><button type="button" id="reset-crop">Restablecer recorte</button></div>
         <div class="geometry" id="crop-values" hidden>
           <label>Izquierda (%)<input data-crop="left" type="number" min="0" max="99" step="0.1"></label>
@@ -145,6 +149,22 @@
     <pre id="broadcast-log-content" tabindex="0" role="region" aria-label="Entradas del registro"></pre>
     <button type="button" id="broadcast-log-refresh">Actualizar</button>
   </dialog>
+  <dialog id="chat-dialog" aria-labelledby="chat-title">
+    <form method="dialog" class="row"><h2 id="chat-title">Chat combinado</h2><button value="close">Cerrar</button></form>
+    <form id="chat-form">
+      <label>Enlace del Dock o ID de sesión de Social Stream Ninja
+        <input id="chat-session" type="password" maxlength="2048" spellcheck="false" autocomplete="off" required>
+      </label>
+      <p>En Social Stream Ninja, activa el acceso del Dock y el envío de mensajes mediante el servidor API. Abre allí los chats de tus plataformas.</p>
+      <p><a href="https://socialstream.ninja/docs/local-websocket-server-guide" target="_blank" rel="noopener noreferrer">Guía de conexión de Social Stream Ninja</a></p>
+      <div class="actions">
+        <button id="chat-disconnect" type="button">Desconectar</button>
+        <button id="chat-demo" type="button" aria-pressed="false">Vista de prueba</button>
+        <button id="chat-apply" class="primary" type="submit">Guardar y conectar</button>
+      </div>
+    </form>
+    <p id="chat-status" role="status"></p>
+  </dialog>
   <dialog id="source-dialog">
     <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>
     <label>Añadir a<select id="source-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
@@ -156,6 +176,7 @@
       <button type="button" data-add="broll">Salida B-roll</button>
       <button type="button" data-add="media">Archivo de imagen, video o audio</button>
       <button type="button" data-add="text">Texto</button>
+      <button type="button" data-add="chat">Chat combinado</button>
     </div>
     <input type="file" id="media" accept="video/*,image/*,audio/*" hidden>
     <label>Archivo guardado<select id="media-library"></select></label>
