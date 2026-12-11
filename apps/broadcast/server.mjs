@@ -37,6 +37,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/transforms.mjs': ['transforms.mjs', 'text/javascript'],
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
   '/chat-widget.mjs': ['chat-widget.mjs', 'text/javascript'],
+  '/camera-frames.mjs': ['camera-frames.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
@@ -101,11 +102,12 @@ function joinDestination(server, key, platform) {
 }
 
 function summary(session) {
-  return { id: session.id, state: session.state, file: session.file, message: session.message, failedTargets: [...session.failedTargets] };
+  return { id: session.id, state: session.state, file: session.file, message: session.message,
+    fps: session.cameraH264 && Date.now() - session.last > 2000 ? 0 : session.fps,
+    failedTargets: [...session.failedTargets] };
 }
 
 async function start(req) {
-  if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
   let config;
   try {
     config = JSON.parse((await body(req, 32768)).toString());
@@ -113,10 +115,12 @@ async function start(req) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, record, camera = false, target, targets = target ? [target] : [], platforms } = config ?? {};
-  if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean' || typeof camera !== 'boolean') {
+  const { format, quality, record, camera = false, cameraH264 = false, target, targets = target ? [target] : [], platforms } = config ?? {};
+  if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) || typeof record !== 'boolean' ||
+    typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera)) {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
+  if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
   if (!Array.isArray(targets) || targets.length > 8 || targets.some(url => typeof url !== 'string' || !url || url.length > 3100) ||
     targets.reduce((length, url) => length + url.length, 0) > 12000) throw new RequestError(400, 'Elige hasta ocho destinos RTMP válidos por formato.');
   const destinations = targets.map(rtmp);
@@ -151,7 +155,8 @@ async function start(req) {
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
   if (camera) args.push('-probesize', '32768', '-analyzeduration', '0');
-  args.push('-protocol_whitelist', 'pipe', '-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0',
+  if (cameraH264) args.push('-r', '30', '-threads', '2', '-flags', 'low_delay');
+  args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : 'webm', '-i', 'pipe:0', '-map', '0:v:0',
     '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`, '-r', '30');
   if (camera) {
     args.push('-an', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
@@ -160,12 +165,12 @@ async function start(req) {
     configureH264(args, { bitrate, kick, destinations, record, path });
   }
   const child = spawn(ffmpeg, args, { stdio: ['pipe', camera ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
-  const session = { id, format, camera, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
+  const session = { id, format, camera, cameraH264, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
     targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
   const bridge = camera ? openVirtualCamera(width, height, () => {
     if (session.state !== 'starting') return;
     session.state = 'active';
-    log.record('camera_active', { format });
+    log.record(cameraH264 ? 'camera_h264' : 'camera_active', { format });
   }) : null;
   let decoderClosed = false;
   if (bridge) {
@@ -367,6 +372,16 @@ const server = createServer(async (req, res) => {
         await new Promise((ok, fail) => session.child.stdin.write(chunk, error => error ? fail(error) : ok()));
         session.sequence += 1;
         session.last = Date.now();
+        if (session.cameraH264) {
+          const now = performance.now();
+          session.rateStart ??= now;
+          session.rateFrames ??= session.sequence;
+          if (now - session.rateStart >= 2000) {
+            session.fps = Math.round((session.sequence - session.rateFrames) * 1000 / (now - session.rateStart));
+            session.rateStart = now;
+            session.rateFrames = session.sequence;
+          }
+        }
       } finally {
         session.writing = false;
       }

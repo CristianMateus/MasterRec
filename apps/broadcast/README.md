@@ -35,6 +35,8 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 3. En TikTok LIVE Studio, elige **Add source → Camera → OBS Virtual Camera**. Si la fuente ya estaba abierta cuando iniciaste la cámara, vuelve a seleccionarla para que detecte la resolución vertical.
 4. Añade el micrófono y las demás entradas de audio que necesites en LIVE Studio. La cámara virtual transporta video. Inicia la emisión a TikTok desde LIVE Studio.
 
+Cuando el navegador admite WebCodecs H.264, la cámara usa codificación de baja latencia con preferencia por la GPU y muestra los FPS entregados. Broadcast usa la captura WebM como alternativa en navegadores sin ese codificador.
+
 La cámara puede funcionar junto a las salidas de grabación o transmisión de ambos formatos. Los botones de inicio y detención de esas salidas controlan sus grabaciones y transmisiones.
 
 ## Chat combinado

@@ -3,6 +3,7 @@ import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
 import { createChatWidget } from './chat-widget.mjs';
+import { createCameraEncoder } from './camera-frames.mjs';
 import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -1389,16 +1390,27 @@ $('#scene-form').addEventListener('submit', async event => {
 // Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
 const framePeriod = 1000 / 30;
 let nextFrame = performance.now() + framePeriod;
+let sparePreview = false;
 function drawFrame() {
+  const vertical = layouts.get('vertical');
+  const horizontal = layouts.get('horizontal');
+  const prioritizeVertical = Boolean(vertical.cameraSession?.fastCamera && !hasProgramOutput(horizontal));
+  sparePreview = !sparePreview;
   layouts.forEach(layout => {
     if (!hasProgramOutput(layout) && !isPresent(layout.format)) return;
+    if (prioritizeVertical && layout === horizontal && sparePreview) return;
     draw(layout);
     layout.session?.requestFrame?.();
     const camera = layout.cameraSession;
-    if (camera) {
+    if (camera && !camera.stopping) {
       const { width, height } = camera.context.canvas;
       camera.context.drawImage(layout.canvas, 0, 0, width, height);
-      camera.requestFrame?.();
+      if (camera.fastCamera) {
+        if (camera.queued < 512 * 1024) {
+          try { camera.fastCamera.encode(camera.context.canvas); }
+          catch (error) { failOutput(layout, camera, error.message, true); }
+        }
+      } else camera.requestFrame?.();
     }
   });
   const now = performance.now();
@@ -1408,11 +1420,29 @@ function drawFrame() {
 }
 setTimeout(drawFrame, framePeriod);
 
+function failOutput(layout, session, error, camera) {
+  session.error = error || 'Falló la captura de la composición.';
+  void endOutput(layout, camera);
+}
+
+function sendOutputChunk(layout, session, data, camera) {
+  if (!data.size || session.error) return;
+  session.queued += data.size;
+  if (session.queued > 24 * 1024 * 1024) {
+    failOutput(layout, session, 'La salida dejó de aceptar video a tiempo.', camera);
+    return;
+  }
+  session.sending = session.sending.then(async () => {
+    if (!session.error) await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', data);
+  }).catch(error => failOutput(layout, session, error.message, camera)).finally(() => { session.queued -= data.size; });
+}
+
 async function beginOutput(layout, starting, camera = false) {
   let stream;
   let recorder;
   let output;
   let context;
+  let fastCamera;
   const mode = camera ? 'camera' : layout.mode.value;
   const slot = camera ? 'cameraSession' : 'session';
   const settings = currentScene().outputs[layout.format];
@@ -1431,6 +1461,30 @@ async function beginOutput(layout, starting, camera = false) {
       canvas.height = 1280;
       context = canvas.getContext('2d', { alpha: false });
       context.drawImage(layout.canvas, 0, 0, canvas.width, canvas.height);
+      const createEncoder = await createCameraEncoder();
+      if (starting.cancelled) return;
+      if (createEncoder) {
+        let session;
+        let startupError;
+        try {
+          fastCamera = createEncoder(chunk => {
+            if (!session) return;
+            const bytes = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(bytes);
+            sendOutputChunk(layout, session, new Blob([bytes]), true);
+          }, error => {
+            if (session) failOutput(layout, session, error.message, true);
+            else startupError = error;
+          });
+        } catch { fastCamera = null; }
+        if (fastCamera) {
+          output = await request('output', 'POST', { format: layout.format, quality: 720, record: false, camera: true, cameraH264: true });
+          if (startupError) throw startupError;
+          session = { ...output, mode, context, fastCamera, names: [], queued: 0, sequence: 0, sending: Promise.resolve() };
+          layout[slot] = session;
+          return;
+        }
+      }
     }
     stream = canvas.captureStream(0);
     let [videoTrack] = stream.getVideoTracks();
@@ -1451,25 +1505,8 @@ async function beginOutput(layout, starting, camera = false) {
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
     layout[slot] = session;
     session.stopped = new Promise(done => recorder.addEventListener('stop', done, { once: true }));
-    recorder.addEventListener('dataavailable', ({ data }) => {
-      if (!data.size || session.error) return;
-      session.queued += data.size;
-      if (session.queued > 24 * 1024 * 1024) {
-        session.error = 'La salida dejó de aceptar video a tiempo.';
-        void endOutput(layout, camera);
-        return;
-      }
-      session.sending = session.sending.then(async () => {
-        if (!session.error) await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', data);
-      }).catch(error => {
-        session.error = error.message;
-        void endOutput(layout, camera);
-      }).finally(() => { session.queued -= data.size; });
-    });
-    recorder.addEventListener('error', event => {
-      session.error = event.error?.message || 'Falló la captura de la composición.';
-      void endOutput(layout, camera);
-    });
+    recorder.addEventListener('dataavailable', ({ data }) => sendOutputChunk(layout, session, data, camera));
+    recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
     recorder.start(300);
     if (!camera) {
       for (const input of [layout.mode, layout.quality]) input.disabled = true;
@@ -1477,6 +1514,7 @@ async function beginOutput(layout, starting, camera = false) {
       layout.stop.hidden = false;
     }
   } catch (error) {
+    fastCamera?.close();
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());
     if (output) await request(`output/${output.id}/stop`, 'POST').catch(() => {});
@@ -1494,8 +1532,9 @@ async function endOutput(layout, camera = false) {
   outputStatus(layout, camera ? 'Deteniendo cámara…' : 'Finalizando…', '', camera);
   updateOutputButtons();
   try {
-    if (session.recorder.state !== 'inactive') session.recorder.stop();
+    if (session.recorder && session.recorder.state !== 'inactive') session.recorder.stop();
     await session.stopped;
+    await session.fastCamera?.flush().catch(error => { session.error = error.message; });
     await session.sending;
     const result = await request(`output/${session.id}/stop`, 'POST');
     if (session.error || result.state !== 'finished') throw new Error(session.error || result.message || 'Salida interrumpida.');
@@ -1506,7 +1545,8 @@ async function endOutput(layout, camera = false) {
   } catch (error) {
     outputStatus(layout, error.message, 'failed', camera);
   } finally {
-    session.stream.getTracks().forEach(track => track.stop());
+    session.stream?.getTracks().forEach(track => track.stop());
+    session.fastCamera?.close();
     layout[slot] = null;
     if (!hasProgramOutput(layout)) layout.program = null;
     if (!camera) {
@@ -1604,7 +1644,8 @@ function pollOutput(layout, camera = false) {
       const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
-      outputStatus(layout, failed.length ? `${active} · Fallaron: ${failed.join(', ')}.` : active, failed.length ? 'failed' : 'active', camera);
+      const label = session.fastCamera && Number.isFinite(result.fps) ? `${active} · ${result.fps} fps entregados` : active;
+      outputStatus(layout, failed.length ? `${label} · Fallaron: ${failed.join(', ')}.` : label, failed.length ? 'failed' : 'active', camera);
     } else if (result.state === 'failed') {
       session.error = result.message;
       void endOutput(layout, camera);

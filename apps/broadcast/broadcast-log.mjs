@@ -12,6 +12,7 @@ const messages = {
   output_active: 'El codificador empezó a enviar fotogramas.',
   camera_requested: 'Se solicitó iniciar OBS Virtual Camera.',
   camera_active: 'OBS Virtual Camera empezó a recibir fotogramas.',
+  camera_h264: 'OBS Virtual Camera empezó a recibir fotogramas H.264 de baja latencia.',
   output_finished: 'La salida terminó.',
   output_failed: 'La salida terminó con un error.',
   target_failed: 'Falló un destino de la salida.',
