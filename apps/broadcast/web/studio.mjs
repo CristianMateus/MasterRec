@@ -1,6 +1,7 @@
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
+import { emptyCrop, nearestEdge, resetCrop, resizeBox, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
 
 const $ = selector => document.querySelector(selector);
 const token = $('meta[name="masterrec-token"]').content;
@@ -36,6 +37,7 @@ let saveTimer;
 let restored = false;
 let switchingScene = false;
 let cropMode = false;
+let altHeld = false;
 let deviceRequest;
 let selected;
 let audio;
@@ -96,7 +98,6 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(value, max));
 }
 
-const emptyCrop = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
 const ordered = format => [...sources].sort((a, b) => a.boxes[format].order - b.boxes[format].order);
 const defaultOutputs = () => ({ horizontal: { enabled: true, mode: 'record', quality: '720' }, vertical: { enabled: true, mode: 'off', quality: '720' } });
 const currentScene = () => scenes.get(sceneId);
@@ -174,13 +175,117 @@ function paintOverlay(layout) {
   const overlay = layout.overlay;
   overlay.hidden = !isPresent(layout.format) || !box?.visible || !isVisual(selected) || $('#edit-format').value !== layout.format;
   if (overlay.hidden) return;
-  Object.assign(overlay.style, { left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` });
-  overlay.dataset.crop = cropMode;
+  const trimming = selected.text === undefined && (cropMode || altHeld || layout.trimming);
+  const rect = trimming ? sourcePlacement(box, layout.canvas, selected.media)?.visible ?? box : box;
+  Object.assign(overlay.style, { left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%` });
+  overlay.dataset.crop = trimming;
 }
 
-function cropEdge(box, edge, value) {
-  const other = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[edge];
-  box.crop[edge] = clamp(value, 0, 95 - box.crop[other]);
+function setAlt(active) {
+  if (altHeld === active) return;
+  altHeld = active;
+  layouts.forEach(paintOverlay);
+}
+
+window.addEventListener('keydown', event => { if (event.key === 'Alt') setAlt(true); });
+window.addEventListener('keyup', event => { if (event.key === 'Alt') setAlt(false); });
+window.addEventListener('blur', () => setAlt(false));
+
+function editingView(layout) {
+  const { canvas, screen, frame, overlay } = layout;
+  let drag;
+  let view = { scale: 1, x: 0, y: 0 };
+  const applyView = () => {
+    frame.style.setProperty('--view-zoom', view.scale);
+    frame.style.setProperty('--view-x', `${view.x}px`);
+    frame.style.setProperty('--view-y', `${view.y}px`);
+    layout.pasteboardPosition = null;
+  };
+  layout.element.querySelector('.reset-view').addEventListener('click', () => {
+    view = { scale: 1, x: 0, y: 0 };
+    applyView();
+  });
+  const resizeObserver = new ResizeObserver(() => { layout.pasteboardPosition = null; });
+  resizeObserver.observe(screen);
+  screen.addEventListener('wheel', event => {
+    if (!event.ctrlKey || drag) return;
+    event.preventDefault();
+    const next = clamp(view.scale * Math.exp(-event.deltaY * .0018), .27, 3);
+    const bounds = screen.getBoundingClientRect();
+    const x = event.clientX - bounds.left - bounds.width / 2;
+    const y = event.clientY - bounds.top - bounds.height / 2;
+    const scale = next / view.scale;
+    view = { scale: next, x: x + (view.x - x) * scale, y: y + (view.y - y) * scale };
+    applyView();
+  }, { passive: false });
+
+  for (const handle of ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']) {
+    const grip = document.createElement('span');
+    grip.dataset.handle = handle;
+    overlay.append(grip);
+  }
+  screen.addEventListener('pointerdown', event => {
+    if (drag || ![0, 1].includes(event.button) || !isPresent(layout.format)) return;
+    if (event.button === 1) {
+      event.preventDefault();
+      drag = { pan: true, x: event.clientX - view.x, y: event.clientY - view.y };
+      screen.dataset.panning = 'true';
+      screen.setPointerCapture(event.pointerId);
+      return;
+    }
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * 100 / bounds.width;
+    const y = (event.clientY - bounds.top) * 100 / bounds.height;
+    const handle = event.target.dataset.handle;
+    const source = handle ? selected : ordered(layout.format).findLast(item => {
+      const box = item.boxes[layout.format];
+      if (!box.visible || !isVisual(item)) return false;
+      const rect = sourcePlacement(box, canvas, item.media)?.visible ?? box;
+      return x >= rect.x && y >= rect.y && x <= rect.x + rect.w && y <= rect.y + rect.h;
+    });
+    if (!source) return;
+    selected = source;
+    $('#edit-format').value = layout.format;
+    const box = source.boxes[layout.format];
+    const original = structuredClone(box);
+    drag = { box, original, x, y, handle, bounds, crop: event.altKey || cropMode, placement: sourcePlacement(original, canvas, source.media) };
+    screen.setPointerCapture(event.pointerId);
+    renderSources();
+  });
+  screen.addEventListener('pointermove', event => {
+    if (!drag) return;
+    if (drag.pan) {
+      view.x = event.clientX - drag.x;
+      view.y = event.clientY - drag.y;
+      applyView();
+      return;
+    }
+    const { box, original, bounds, placement, x, y, handle } = drag;
+    const dx = (event.clientX - bounds.left) * 100 / bounds.width - x;
+    const dy = (event.clientY - bounds.top) * 100 / bounds.height - y;
+    if (drag.kind === undefined) {
+      if (Math.hypot(dx * bounds.width / 100, dy * bounds.height / 100) < 2) return;
+      drag.kind = placement && (drag.crop || event.altKey) ? 'crop' : handle ? 'resize' : 'move';
+      layout.trimming = drag.kind === 'crop';
+    }
+    if (drag.kind === 'crop') {
+      trimByDrag(box, placement, handle ?? nearestEdge(placement.visible, x, y, bounds), dx, dy);
+    } else if (drag.kind === 'resize') {
+      resizeBox(box, original, handle, dx, dy);
+    } else {
+      box.x = original.x + dx;
+      box.y = original.y + dy;
+    }
+    renderLayer();
+  });
+  screen.addEventListener('lostpointercapture', () => {
+    const edited = drag?.kind;
+    drag = null;
+    layout.trimming = false;
+    delete screen.dataset.panning;
+    paintOverlay(layout);
+    if (edited) queueSave();
+  });
 }
 
 for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['vertical', 'Vertical', '9:16']]) {
@@ -188,9 +293,13 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   element.dataset.format = format;
   element.querySelector('h2').textContent = title;
   element.querySelector('.ratio').textContent = ratio;
-  const canvas = element.querySelector('canvas');
+  const canvas = element.querySelector('.program-canvas');
   const overlay = element.querySelector('.transform');
-  const layout = { format, title, element, canvas, overlay, context: canvas.getContext('2d', { alpha: false }) };
+  const screen = element.querySelector('.screen');
+  const frame = element.querySelector('.canvas-frame');
+  const pasteboard = element.querySelector('.pasteboard');
+  const layout = { format, title, element, canvas, overlay, screen, frame, pasteboard,
+    pasteboardContext: pasteboard.getContext('2d'), context: canvas.getContext('2d', { alpha: false }) };
   for (const input of element.querySelectorAll('[data-field]')) layout[input.dataset.field] = input;
   layout.mode.value = format === 'horizontal' ? 'record' : 'off';
   layout.mode.addEventListener('change', () => {
@@ -204,6 +313,7 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     const longSide = shortSide === 720 ? 1280 : 1920;
     canvas.width = format === 'horizontal' ? longSide : shortSide;
     canvas.height = format === 'horizontal' ? shortSide : longSide;
+    layout.pasteboardPosition = null;
   };
   layout.quality.addEventListener('change', () => {
     currentScene().outputs[format].quality = layout.quality.value;
@@ -228,59 +338,8 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   layout.stop = element.querySelector('.stop');
   layout.stop.addEventListener('click', () => void endOutput(layout));
   layouts.set(format, layout);
-  $('.previews').append(element);
-
-  let drag;
-  const frame = element.querySelector('.canvas-frame');
-  for (const handle of ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']) {
-    const grip = document.createElement('span');
-    grip.dataset.handle = handle;
-    overlay.append(grip);
-  }
-  frame.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !isPresent(format)) return;
-    const bounds = canvas.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) * 100 / bounds.width;
-    const y = (event.clientY - bounds.top) * 100 / bounds.height;
-    const handle = event.target.dataset.handle;
-    const source = handle ? selected : ordered(format).findLast(item => {
-      const box = item.boxes[format];
-      return item.kind !== 'audioinput' && item.kind !== 'audio' && box.visible && x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.h;
-    });
-    if (!source) return;
-    selected = source;
-    $('#edit-format').value = format;
-    const box = source.boxes[format];
-    drag = { box, original: structuredClone(box), x, y, handle, crop: (event.altKey || cropMode) && source.text === undefined };
-    frame.setPointerCapture(event.pointerId);
-    renderSources();
-  });
-  frame.addEventListener('pointermove', event => {
-    if (!drag) return;
-    const bounds = canvas.getBoundingClientRect();
-    const dx = (event.clientX - bounds.left) * 100 / bounds.width - drag.x;
-    const dy = (event.clientY - bounds.top) * 100 / bounds.height - drag.y;
-    const { box, original, handle } = drag;
-    if (!handle) {
-      box.x = clamp(original.x + dx, 0, 100 - box.w);
-      box.y = clamp(original.y + dy, 0, 100 - box.h);
-    } else if (drag.crop) {
-      box.crop = { ...original.crop };
-      if (handle.includes('w')) cropEdge(box, 'left', original.crop.left + 100 * dx / original.w);
-      if (handle.includes('e')) cropEdge(box, 'right', original.crop.right - 100 * dx / original.w);
-      if (handle.includes('n')) cropEdge(box, 'top', original.crop.top + 100 * dy / original.h);
-      if (handle.includes('s')) cropEdge(box, 'bottom', original.crop.bottom - 100 * dy / original.h);
-    } else {
-      const right = original.x + original.w;
-      const bottom = original.y + original.h;
-      box.x = handle.includes('w') ? clamp(original.x + dx, 0, right - 5) : original.x;
-      box.y = handle.includes('n') ? clamp(original.y + dy, 0, bottom - 5) : original.y;
-      box.w = handle.includes('e') ? clamp(original.w + dx, 5, 100 - box.x) : right - box.x;
-      box.h = handle.includes('s') ? clamp(original.h + dy, 5, 100 - box.y) : bottom - box.y;
-    }
-    renderLayer();
-  });
-  frame.addEventListener('lostpointercapture', () => { drag = null; queueSave(); });
+  $('.previews').insertBefore(element, $('.editor-help'));
+  editingView(layout);
 }
 
 function prepareAudio() {
@@ -895,8 +954,9 @@ function renderLayer() {
   layouts.forEach(paintOverlay);
   if (!selected) return;
   const box = selectedBox();
-  for (const input of geometry) input.value = Math.round(box[input.dataset.geometry]);
-  for (const input of cropInputs) input.value = Math.round(box.crop[input.dataset.crop]);
+  const precise = value => Math.round(value * 10) / 10;
+  for (const input of geometry) input.value = precise(box[input.dataset.geometry]);
+  for (const input of cropInputs) input.value = precise(box.crop[input.dataset.crop]);
   $('#fit').value = box.fit;
   $('#source-name').value = selected.name;
   $('#text-label').hidden = selected.text === undefined;
@@ -919,20 +979,37 @@ $('#edit-format').addEventListener('change', renderSources);
 for (const input of geometry) input.addEventListener('change', () => {
   const box = selectedBox();
   const { geometry: key } = input.dataset;
-  if (input.value.length && Number.isFinite(input.valueAsNumber)) box[key] = clamp(input.valueAsNumber, Number(input.min), 100);
-  box.x = clamp(box.x, 0, 100 - box.w);
-  box.y = clamp(box.y, 0, 100 - box.h);
+  if (input.value.length && Number.isFinite(input.valueAsNumber)) {
+    if (key === 'w' || key === 'h') {
+      box[key] = clamp(input.valueAsNumber, Number(input.min), 10000);
+      delete box.content;
+    } else box[key] = clamp(input.valueAsNumber, -10000, 10000);
+  }
   renderLayer();
   queueSave();
 });
 for (const input of cropInputs) input.addEventListener('change', () => {
-  if (Number.isFinite(input.valueAsNumber)) cropEdge(selectedBox(), input.dataset.crop, input.valueAsNumber);
+  const box = selectedBox();
+  const canvas = layouts.get($('#edit-format').value).canvas;
+  if (Number.isFinite(input.valueAsNumber)) trimByValue(box, sourcePlacement(box, canvas, selected.media), input.dataset.crop, input.valueAsNumber);
   renderLayer();
   queueSave();
 });
 $('#crop-mode').addEventListener('click', () => { cropMode = !cropMode; renderLayer(); });
-$('#reset-crop').addEventListener('click', () => { selectedBox().crop = emptyCrop(); renderLayer(); queueSave(); });
-$('#fit').addEventListener('change', event => { selectedBox().fit = event.target.value; queueSave(); });
+$('#reset-crop').addEventListener('click', () => {
+  const box = selectedBox();
+  const canvas = layouts.get($('#edit-format').value).canvas;
+  resetCrop(box, sourcePlacement(box, canvas, selected.media));
+  renderLayer();
+  queueSave();
+});
+$('#fit').addEventListener('change', event => {
+  const box = selectedBox();
+  box.fit = event.target.value;
+  delete box.content;
+  renderLayer();
+  queueSave();
+});
 $('#text-value').addEventListener('input', event => { selected.text = event.target.value; queueSave(); });
 $('#source-name').addEventListener('change', event => { selected.name = event.target.value.trim() || selected.name; renderSources(); queueSave(); });
 $('#reconnect-source').addEventListener('click', async () => {
@@ -949,46 +1026,81 @@ for (const [id, delta] of [['raise', 1], ['lower', -1]]) $(`#${id}`).addEventLis
   reorder(selected, ordered(format).indexOf(selected) + delta, format);
 });
 
+function drawLayer(context, canvas, source, box, text) {
+  const x = box.x * canvas.width / 100;
+  const y = box.y * canvas.height / 100;
+  const w = box.w * canvas.width / 100;
+  const h = box.h * canvas.height / 100;
+  if (text !== undefined) {
+    context.fillStyle = '#173e33';
+    context.fillRect(x, y, w, h);
+    context.font = `700 ${Math.min(h * .42, w / 12)}px system-ui`;
+    context.fillStyle = '#f2fff8';
+    context.textBaseline = 'middle';
+    context.fillText(text, x + w * .04, y + h / 2, w * .92);
+    return;
+  }
+  const media = source.media;
+  const placement = sourcePlacement(box, canvas, media);
+  if (!placement || (media instanceof HTMLVideoElement && media.readyState < 2)) return;
+  const width = media.videoWidth || media.naturalWidth;
+  const height = media.videoHeight || media.naturalHeight;
+  const crop = box.crop;
+  const sx = width * crop.left / 100;
+  const sy = height * crop.top / 100;
+  const sw = width * (100 - crop.left - crop.right) / 100;
+  const sh = height * (100 - crop.top - crop.bottom) / 100;
+  const { area } = placement;
+  context.save();
+  context.beginPath();
+  context.rect(x, y, w, h);
+  context.clip();
+  context.drawImage(media, sx, sy, sw, sh, area.x * canvas.width / 100, area.y * canvas.height / 100,
+    area.w * canvas.width / 100, area.h * canvas.height / 100);
+  context.restore();
+}
+
+function drawPasteboard(layout, layers) {
+  const { canvas, pasteboard, pasteboardContext: context } = layout;
+  if (!layers.length) {
+    if (layout.pasteboardDrawn) context.clearRect(0, 0, pasteboard.width, pasteboard.height);
+    layout.pasteboardDrawn = false;
+    return;
+  }
+  if (!layout.pasteboardPosition) {
+    const area = pasteboard.getBoundingClientRect();
+    const frame = canvas.getBoundingClientRect();
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    pasteboard.width = Math.max(1, Math.round(area.width * ratio));
+    pasteboard.height = Math.max(1, Math.round(area.height * ratio));
+    layout.pasteboardPosition = [frame.width * ratio / canvas.width, 0, 0, frame.height * ratio / canvas.height,
+      (frame.left - area.left) * ratio, (frame.top - area.top) * ratio];
+  }
+  context.clearRect(0, 0, pasteboard.width, pasteboard.height);
+  context.save();
+  context.setTransform(...layout.pasteboardPosition);
+  for (const { source, box, text } of layers) drawLayer(context, canvas, source, box, text);
+  context.restore();
+  layout.pasteboardDrawn = true;
+}
+
 function draw(layout) {
   const { canvas, context, format } = layout;
   context.fillStyle = '#0b1010';
   context.fillRect(0, 0, canvas.width, canvas.height);
-  const layers = layout.program?.layers ?? (isPresent(format) ? ordered(format) : []);
+  const editing = isPresent(format) && !layout.program;
+  const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
+  const overflow = [];
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
     if (!box.visible || !isVisual(source)) continue;
-    const x = box.x * canvas.width / 100;
-    const y = box.y * canvas.height / 100;
-    const w = box.w * canvas.width / 100;
-    const h = box.h * canvas.height / 100;
-    if (layer.text !== undefined) {
-      context.fillStyle = '#173e33';
-      context.fillRect(x, y, w, h);
-      context.font = `700 ${Math.min(h * .42, w / 12)}px system-ui`;
-      context.fillStyle = '#f2fff8';
-      context.textBaseline = 'middle';
-      context.fillText(layer.text, x + w * .04, y + h / 2, w * .92);
-      continue;
+    drawLayer(context, canvas, source, box, layer.text);
+    if (editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
+      overflow.push({ source, box, text: layer.text });
     }
-    const media = source.media;
-    if (!media) continue;
-    const width = media.videoWidth || media.naturalWidth;
-    const height = media.videoHeight || media.naturalHeight;
-    if (!(width && height) || (media instanceof HTMLVideoElement && media.readyState < 2)) continue;
-    const crop = box.crop;
-    const sx = width * crop.left / 100;
-    const sy = height * crop.top / 100;
-    const sw = width * (100 - crop.left - crop.right) / 100;
-    const sh = height * (100 - crop.top - crop.bottom) / 100;
-    const scale = (box.fit === 'cover' ? Math.max : Math.min)(w / sw, h / sh);
-    context.save();
-    context.beginPath();
-    context.rect(x, y, w, h);
-    context.clip();
-    context.drawImage(media, sx, sy, sw, sh, x + (w - sw * scale) / 2, y + (h - sh * scale) / 2, sw * scale, sh * scale);
-    context.restore();
   }
+  drawPasteboard(layout, overflow);
 }
 
 function renderScenes() {

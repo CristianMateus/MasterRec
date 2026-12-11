@@ -12,6 +12,10 @@ App local de transmisión para Windows. Chromium compone dos lienzos independien
 
 Al cambiar de escena con salidas activas, Broadcast actualiza los formatos que existan en la escena seleccionada. Una salida cuyo formato no existe en esa escena conserva su programa anterior. La calidad y el destino de una salida activa se mantienen hasta detenerla, y los ajustes guardados se aplican al siguiente arranque. El micrófono principal y el soundboard se oyen en ambas salidas. Las demás entradas siguen la escena que está en programa para cada formato.
 
+### Editar fuera del cuadro
+
+El contorno claro delimita lo que sale al directo. La zona rayada permite ver, seleccionar y dimensionar las partes de una fuente que sobresalen. Arrastra el cuerpo para moverla y los tiradores para cambiar el tamaño. Mantén **Alt** al arrastrar un tirador para recortar ese borde. Si arrastras desde el cuerpo con **Alt**, se recorta el borde más cercano al punto inicial. Usa **Ctrl + rueda** para ampliar o alejar la vista, el botón central para desplazarla y **Centrar vista** para recuperar el encuadre de edición.
+
 Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las entradas físicas que Windows siga detectando y que ya tengan permiso en el navegador. **Avatar Capture** se conecta directamente cuando Avatar Studio está abierto con una versión compatible. Para una captura de pantalla, una ventana normal o la salida de B-roll, pulsa **Conectar fuente** y confirma el permiso de Chromium. La fila te avisa cuando una señal está pendiente. Para tu primera prueba, graba ambos formatos a 720p y revisa video y audio antes de emitir.
 
 ## Mezclador y soundboard

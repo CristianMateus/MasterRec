@@ -1,0 +1,99 @@
+export const emptyCrop = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+
+const geometry = ({ x, y, w, h }) => ({ x, y, w, h });
+const limit = (value, min, max) => Math.max(min, Math.min(value, max));
+const minimumCropSize = 1;
+
+function cropped(raw, crop) {
+  return {
+    x: raw.x + raw.w * crop.left / 100,
+    y: raw.y + raw.h * crop.top / 100,
+    w: raw.w * (100 - crop.left - crop.right) / 100,
+    h: raw.h * (100 - crop.top - crop.bottom) / 100
+  };
+}
+
+export function sourcePlacement(box, canvas, media) {
+  if (!media) return null;
+  const width = media.videoWidth || media.naturalWidth;
+  const height = media.videoHeight || media.naturalHeight;
+  if (!(width && height)) return null;
+  let raw;
+  if (box.content) {
+    raw = { x: box.x + box.content.x * box.w, y: box.y + box.content.y * box.h,
+      w: box.content.w * box.w, h: box.content.h * box.h };
+  } else {
+    const crop = box.crop;
+    const sx = canvas.width / 100;
+    const sy = canvas.height / 100;
+    const remainingWidth = (100 - crop.left - crop.right) / 100;
+    const remainingHeight = (100 - crop.top - crop.bottom) / 100;
+    const scale = (box.fit === 'cover' ? Math.max : Math.min)(box.w * sx / (width * remainingWidth), box.h * sy / (height * remainingHeight));
+    const w = width * scale / sx;
+    const h = height * scale / sy;
+    raw = { x: box.x + (box.w - w * remainingWidth) / 2 - w * crop.left / 100,
+      y: box.y + (box.h - h * remainingHeight) / 2 - h * crop.top / 100, w, h };
+  }
+  const area = cropped(raw, box.crop);
+  const x = Math.max(area.x, box.x);
+  const y = Math.max(area.y, box.y);
+  const visible = { x, y, w: Math.max(0, Math.min(area.x + area.w, box.x + box.w) - x),
+    h: Math.max(0, Math.min(area.y + area.h, box.y + box.h) - y) };
+  return { raw, area, visible };
+}
+
+function setCrop(box, raw, crop) {
+  const frame = cropped(raw, crop);
+  Object.assign(box, frame, { crop, content: { x: (raw.x - frame.x) / frame.w, y: (raw.y - frame.y) / frame.h,
+    w: raw.w / frame.w, h: raw.h / frame.h } });
+}
+
+export function trimByDrag(box, placement, handle, dx, dy) {
+  const { raw, visible } = placement;
+  const minW = Math.min(visible.w, raw.w * minimumCropSize / 100);
+  const minH = Math.min(visible.h, raw.h * minimumCropSize / 100);
+  const startRight = visible.x + visible.w;
+  const startBottom = visible.y + visible.h;
+  const left = handle.includes('w') ? limit(visible.x + dx, raw.x, startRight - minW) : visible.x;
+  const right = handle.includes('e') ? limit(startRight + dx, left + minW, raw.x + raw.w) : startRight;
+  const top = handle.includes('n') ? limit(visible.y + dy, raw.y, startBottom - minH) : visible.y;
+  const bottom = handle.includes('s') ? limit(startBottom + dy, top + minH, raw.y + raw.h) : startBottom;
+  if (right - left <= 0 || bottom - top <= 0) return;
+  setCrop(box, raw, {
+    left: Math.max(0, (left - raw.x) * 100 / raw.w), right: Math.max(0, (raw.x + raw.w - right) * 100 / raw.w),
+    top: Math.max(0, (top - raw.y) * 100 / raw.h), bottom: Math.max(0, (raw.y + raw.h - bottom) * 100 / raw.h)
+  });
+}
+
+export function trimByValue(box, placement, edge, amount) {
+  const other = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[edge];
+  const crop = { ...box.crop, [edge]: limit(amount, 0, 100 - minimumCropSize - box.crop[other]) };
+  if (placement) setCrop(box, placement.raw, crop);
+  else box.crop = crop;
+}
+
+export function resetCrop(box, placement) {
+  if (box.content && placement) Object.assign(box, geometry(placement.raw));
+  delete box.content;
+  box.crop = emptyCrop();
+}
+
+export function resizeBox(box, start, handle, dx, dy) {
+  const right = start.x + start.w;
+  const bottom = start.y + start.h;
+  const minW = Math.min(1, start.w);
+  const minH = Math.min(1, start.h);
+  box.x = handle.includes('w') ? Math.min(start.x + dx, right - minW) : start.x;
+  box.y = handle.includes('n') ? Math.min(start.y + dy, bottom - minH) : start.y;
+  box.w = handle.includes('e') ? Math.max(start.w + dx, minW) : right - box.x;
+  box.h = handle.includes('s') ? Math.max(start.h + dy, minH) : bottom - box.y;
+  delete box.content;
+}
+
+export function nearestEdge(rect, x, y, display) {
+  const dx = display.width / 100;
+  const dy = display.height / 100;
+  const distances = [['w', Math.abs(x - rect.x) * dx], ['e', Math.abs(x - rect.x - rect.w) * dx],
+    ['n', Math.abs(y - rect.y) * dy], ['s', Math.abs(y - rect.y - rect.h) * dy]];
+  return distances.reduce((best, edge) => edge[1] < best[1] ? edge : best)[0];
+}
