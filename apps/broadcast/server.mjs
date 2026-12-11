@@ -6,6 +6,8 @@ import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchApp } from './launch-app.mjs';
+import { createHotkeys } from './hotkeys.mjs';
+import { transformDestination } from './destinations.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -17,9 +19,14 @@ const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
 const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 'ffmpeg');
 const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
 const sessions = new Map();
+const hotkeys = createHotkeys();
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
+  '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
+// Keep the UI and its API on the same version while an older server is still running.
+const frontend = new Map(await Promise.all(Object.entries(assets).filter(([, [, mime]]) => mime.startsWith('text/'))
+  .map(async ([route, [file]]) => [route, await readFile(join(root, 'web', file), 'utf8')])));
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -152,13 +159,27 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && Object.hasOwn(assets, route)) {
       const [file, mime] = assets[route];
       const text = mime.startsWith('text/');
-      const value = await readFile(join(root, 'web', file), text ? 'utf8' : undefined);
+      const value = text ? frontend.get(route) : await readFile(join(root, 'web', file));
       res.writeHead(200, { 'Content-Type': text ? `${mime}; charset=utf-8` : mime });
       res.end(route === '/' ? value.replace('__MASTERREC_TOKEN__', token) : value);
       return;
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
     if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, recordings, canLaunchApps: process.platform === 'win32' });
+    const destination = /^\/api\/destination\/(protect|unprotect)$/.exec(route);
+    if (req.method === 'POST' && destination) {
+      const { value } = JSON.parse((await body(req, 8192)).toString());
+      const input = destination[1] === 'protect' ? rtmp(value) : value;
+      return json(res, 200, { value: await transformDestination(destination[1], input) });
+    }
+    if (req.method === 'POST' && route === '/api/hotkeys') {
+      const config = JSON.parse((await body(req, 16384)).toString());
+      return json(res, 200, await hotkeys.configure(config));
+    }
+    if (req.method === 'GET' && route === '/api/hotkeys') {
+      const params = new URLSearchParams(query);
+      return json(res, 200, hotkeys.poll(params.get('client'), Number(params.get('after')) || 0));
+    }
     const app = /^\/api\/apps\/([a-z-]+)\/open$/.exec(route);
     if (req.method === 'POST' && app) return json(res, 200, await launchApp(app[1]));
     if (req.method === 'POST' && route === '/api/output') return json(res, 201, await start(req));
@@ -200,7 +221,7 @@ setInterval(() => {
 
 async function shutdown() {
   server.close();
-  await Promise.all([...sessions.values()].map(stop));
+  await Promise.all([hotkeys.stop(), ...[...sessions.values()].map(stop)]);
   process.exit(0);
 }
 

@@ -12,7 +12,7 @@
 <body>
   <header class="top">
     <div><span class="brand">MasterRec</span><h1>Broadcast</h1></div>
-    <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button></div>
+    <div class="actions"><span id="engine" role="status">Comprobando FFmpeg…</span><button id="mic" type="button" aria-pressed="false">Activar micrófono</button><button type="button" class="primary" id="start" disabled>Iniciar salidas</button></div>
   </header>
   <main>
     <section class="panel app-launcher" aria-labelledby="apps-title">
@@ -24,11 +24,19 @@
       </div>
       <p id="app-status" role="status">Comprobando los accesos…</p>
     </section>
+    <section class="panel scene-bar" aria-label="Escenas">
+      <label>Escena<select id="scenes" aria-label="Escena"></select></label>
+      <button type="button" id="new-scene">Nueva</button>
+      <button type="button" id="copy-scene">Duplicar</button>
+      <button type="button" id="rename-scene">Configurar escena</button>
+    </section>
+    <div class="editor-column">
     <section class="panel previews" aria-label="Vistas previas">
       <template id="preview-template">
         <section class="preview">
           <header class="row"><h2></h2><span class="ratio"></span></header>
-          <div class="screen"><canvas aria-label="Vista previa"></canvas></div>
+          <p class="program-status" hidden></p>
+          <div class="screen"><div class="canvas-frame"><canvas aria-label="Vista previa"></canvas><div class="transform" hidden aria-hidden="true"></div></div></div>
           <div class="config">
             <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
             <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
@@ -38,20 +46,18 @@
         </section>
       </template>
     </section>
+    <section class="panel audio-panel" aria-labelledby="mixer-title">
+      <h2 id="mixer-title">Mezclador</h2>
+      <div id="mixer"></div>
+    </section>
+    </div>
+    <div class="editor-column">
     <aside class="panel sources">
-      <h2>Fuentes</h2>
-      <div class="add-sources">
-        <button type="button" data-add="screen">Pantalla o ventana</button>
-        <button type="button" data-add="avatar">Avatar Capture</button>
-        <button type="button" data-add="broll">Salida B-roll</button>
-        <button type="button" data-add="media">Imagen o video</button>
-        <button type="button" data-add="text">Texto</button>
-        <input type="file" id="media" accept="video/*,image/*" hidden>
-      </div>
-      <p id="source-help">Para Avatar y B-roll, abre primero la salida de cada app y elige su ventana o pestaña en el selector.</p>
+      <div class="row"><h2>Fuentes</h2><button type="button" id="open-sources">+ Añadir fuente</button></div>
+      <label>Composición de fuentes<select id="edit-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
       <div id="sources" aria-label="Capas de arriba a abajo"></div>
       <form id="layer" hidden>
-        <label>Composición<select id="edit-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+        <label>Nombre<input type="text" id="source-name" maxlength="100"></label>
         <label id="text-label" hidden>Texto del widget<input id="text-value" maxlength="140" type="text"></label>
         <div class="geometry">
           <label>X (%)<input data-geometry="x" type="number" min="0" max="100" step="1"></label>
@@ -60,15 +66,77 @@
           <label>Alto (%)<input data-geometry="h" type="number" min="5" max="100" step="1"></label>
         </div>
         <label>Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option></select></label>
-        <label class="check"><input type="checkbox" id="layer-visible"> Visible en esta composición</label>
-        <label class="check" id="audio-label" hidden><input type="checkbox" id="layer-audio"> Incluir audio de esta fuente</label>
-        <div class="actions"><button type="button" id="raise">Subir capa</button><button type="button" id="remove">Quitar fuente</button></div>
+        <div class="actions"><button type="button" id="crop-mode" aria-pressed="false">Recortar</button><button type="button" id="reset-crop">Restablecer recorte</button></div>
+        <div class="geometry" id="crop-values" hidden>
+          <label>Izquierda (%)<input data-crop="left" type="number" min="0" max="95" step="1"></label>
+          <label>Derecha (%)<input data-crop="right" type="number" min="0" max="95" step="1"></label>
+          <label>Arriba (%)<input data-crop="top" type="number" min="0" max="95" step="1"></label>
+          <label>Abajo (%)<input data-crop="bottom" type="number" min="0" max="95" step="1"></label>
+        </div>
+        <button type="button" id="reconnect-source" hidden>Conectar fuente</button>
+        <div class="actions"><button type="button" id="raise">Subir</button><button type="button" id="lower">Bajar</button><button type="button" id="remove">Quitar</button></div>
       </form>
     </aside>
+    <section class="panel audio-panel" aria-labelledby="sound-title">
+      <div class="row"><h2 id="sound-title">Soundboard</h2><button type="button" id="add-sound">+ Añadir sonido</button></div>
+      <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button></div>
+      <input type="file" id="sound-file" accept="audio/*" hidden>
+      <p id="sound-status" role="status"></p>
+      <div id="sound-slots"></div>
+      <template id="sound-template">
+        <div class="sound-slot">
+          <label>Nombre<input type="text" data-sound="name" maxlength="100"></label>
+          <label>Volumen<input type="range" data-sound="volume" min="0" max="100"></label>
+          <label class="check"><input type="checkbox" data-sound="loop"> Bucle</label>
+          <div class="actions">
+            <button type="button" data-sound="key">Asignar atajo</button>
+            <button type="button" data-sound="play">Reproducir</button>
+            <button type="button" data-sound="preview">Escuchar en privado</button>
+            <button type="button" data-sound="remove">Quitar</button>
+          </div>
+        </div>
+      </template>
+    </section>
+    </div>
     <footer class="panel bottom">
       <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
-      <button type="button" class="primary" id="start" disabled>Iniciar salidas</button>
     </footer>
   </main>
+  <dialog id="source-dialog">
+    <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>
+    <div class="add-sources">
+      <button type="button" data-add="device">Dispositivo de captura de video</button>
+      <button type="button" data-add="audioinput">Entrada de audio</button>
+      <button type="button" data-add="screen">Pantalla o ventana</button>
+      <button type="button" data-add="avatar">Avatar Capture</button>
+      <button type="button" data-add="broll">Salida B-roll</button>
+      <button type="button" data-add="media">Archivo de imagen, video o audio</button>
+      <button type="button" data-add="text">Texto</button>
+    </div>
+    <input type="file" id="media" accept="video/*,image/*,audio/*" hidden>
+    <label>Archivo guardado<select id="media-library"></select></label>
+    <button type="button" id="reuse-media">Añadir desde la biblioteca</button>
+    <label>Fuente de otra escena<select id="source-library"></select></label>
+    <button type="button" id="reuse-source">Añadir fuente existente</button>
+  </dialog>
+  <dialog id="device-dialog">
+    <form method="dialog" class="row"><h2 id="device-title">Captura</h2><button value="close">Cerrar</button></form>
+    <label id="video-device-label">Dispositivo de video<select id="video-device"></select></label>
+    <label>Dispositivo de audio<select id="audio-device"></select></label>
+    <p id="device-status" role="status"></p>
+    <div class="actions"><button type="button" id="device-permission">Dar permiso para listar</button><button type="button" id="device-connect" class="primary">Conectar</button></div>
+  </dialog>
+  <dialog id="scene-dialog">
+    <form id="scene-form">
+      <h2 id="scene-dialog-title">Escena</h2>
+      <label>Nombre<input id="scene-name" required maxlength="70"></label>
+      <fieldset><legend>Formatos de esta escena</legend>
+        <label class="check"><input type="checkbox" id="scene-horizontal"> Horizontal · 16:9</label>
+        <label class="check"><input type="checkbox" id="scene-vertical"> Vertical · 9:16</label>
+      </fieldset>
+      <p id="scene-error" role="status"></p>
+      <div class="actions"><button type="button" id="scene-cancel">Cancelar</button><button type="submit" class="primary">Guardar escena</button></div>
+    </form>
+  </dialog>
 </body>
 </html>
