@@ -31,11 +31,11 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 ## Cámara virtual vertical para TikTok LIVE Studio
 
 1. Asegúrate de que Windows tenga instalada **OBS Virtual Camera** con OBS Studio. Si OBS tiene la cámara activada, detenla allí primero.
-2. En MasterRec, elige **Vertical → Salida → Cámara virtual (OBS)** e inicia la salida vertical. Espera a que aparezca **OBS Virtual Camera activa**. La cámara entrega 720 × 1280 a 30 fps. Puedes iniciar la salida horizontal a Kick de forma independiente.
+2. En MasterRec, pulsa el icono de cámara bajo **Salida** y **Calidad** en la vista **Vertical**. Espera a que aparezca **OBS Virtual Camera activa**. La cámara entrega 720 × 1280 a 30 fps. Pulsa el mismo icono para apagarla.
 3. En TikTok LIVE Studio, elige **Add source → Camera → OBS Virtual Camera**. Si la fuente ya estaba abierta cuando iniciaste la cámara, vuelve a seleccionarla para que detecte la resolución vertical.
 4. Añade el micrófono y las demás entradas de audio que necesites en LIVE Studio. La cámara virtual transporta video. Inicia la emisión a TikTok desde LIVE Studio.
 
-Este modo usa la salida vertical de MasterRec. La salida horizontal sigue disponible para grabar o transmitir. Para grabar o transmitir por RTMP desde el lienzo vertical, detén la cámara y cambia el modo de esa salida.
+La cámara puede funcionar junto a las salidas de grabación o transmisión de ambos formatos. Los botones de inicio y detención de esas salidas controlan sus grabaciones y transmisiones.
 
 ## Chat combinado
 

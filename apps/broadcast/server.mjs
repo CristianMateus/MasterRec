@@ -126,7 +126,7 @@ async function start(req) {
     if (format !== 'vertical' || record || destinations.length) throw new RequestError(400, 'La cámara virtual usa una salida vertical dedicada.');
     if (!hasVirtualCamera()) throw new RequestError(503, 'No encontré OBS Virtual Camera registrada en Windows.');
   } else if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
-  if ([...sessions.values()].some(session => session.format === format && session.active)) {
+  if ([...sessions.values()].some(session => session.format === format && session.camera === camera && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
@@ -140,7 +140,7 @@ async function start(req) {
   const path = file ? join(recordings, file) : null;
   if (record) await mkdir(recordings, { recursive: true });
   // Recheck after mkdir so two simultaneous requests cannot claim the same format.
-  if ([...sessions.values()].some(session => session.format === format && session.active)) {
+  if ([...sessions.values()].some(session => session.format === format && session.camera === camera && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
@@ -160,7 +160,7 @@ async function start(req) {
     configureH264(args, { bitrate, kick, destinations, record, path });
   }
   const child = spawn(ffmpeg, args, { stdio: ['pipe', camera ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
-  const session = { id, format, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
+  const session = { id, format, camera, child, file, active: true, state: 'starting', last: Date.now(), sequence: 0,
     targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0 };
   const bridge = camera ? openVirtualCamera(width, height, () => {
     if (session.state !== 'starting') return;

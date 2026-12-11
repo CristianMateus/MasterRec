@@ -76,7 +76,12 @@ main { max-width: 1520px; margin: auto; padding: clamp(14px, 3vw, 30px); display
 [data-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
 .config, .geometry, .add-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .config { align-content: start; }
-.camera-hint { grid-column: 1 / -1; color: var(--muted); font-size: .84rem; }
+.virtual-camera { display: inline-grid; place-items: center; }
+.virtual-camera svg { width: 19px; height: 19px; }
+.virtual-camera[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.camera-status { font-size: .83rem; color: var(--muted); }
+.camera-status[data-state="active"] { color: var(--accent); }
+.camera-status[data-state="failed"] { color: #ffaaa1; }
 .destination { grid-column: 1 / -1; min-width: 0; display: grid; gap: 7px; }
 .destination legend, #destination-status { color: var(--muted); font-size: .84rem; }
 .destination-toggles, #destination-library, #stream-destination-form { display: grid; gap: 8px; }

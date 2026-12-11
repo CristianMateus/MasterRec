@@ -110,12 +110,18 @@ for (const button of appButtons) {
 
 const outputRunning = layout => Boolean(layout.starting || layout.session);
 const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.session?.stopping);
-const outputsStarting = () => [...layouts.values()].some(layout => layout.starting);
+const cameraRunning = layout => Boolean(layout.cameraStarting || layout.cameraSession);
+const hasProgramOutput = layout => Boolean(layout.session || layout.cameraSession);
+const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
   source.boxes[layout.format].visible && (['text', 'chat'].includes(source.kind) || (isVisual(source) && source.media)));
 
 function canStartOutput(layout) {
-  return engineReady && !switchingScene && isPresent(layout.format) && layout.mode.value !== 'off' && visibleVideo(layout);
+  return canStartVideo(layout) && layout.mode.value !== 'off';
+}
+
+function canStartVideo(layout) {
+  return engineReady && !switchingScene && isPresent(layout.format) && visibleVideo(layout);
 }
 
 function outputAction(button) {
@@ -137,6 +143,15 @@ function updateOutputButtons() {
     button.disabled = !stopping && !enabled;
     button.setAttribute('aria-disabled', !enabled);
   }
+  const vertical = layouts.get('vertical');
+  if (!vertical) return;
+  const active = cameraRunning(vertical);
+  const stopping = vertical.cameraStarting?.cancelled || vertical.cameraSession?.stopping;
+  const label = active ? 'Detener cámara virtual' : 'Activar cámara virtual';
+  vertical.cameraButton.setAttribute('aria-pressed', active);
+  vertical.cameraButton.setAttribute('aria-label', label);
+  vertical.cameraButton.title = label;
+  vertical.cameraButton.disabled = Boolean(stopping) || (!active && !canStartVideo(vertical));
 }
 
 function updateSceneControls() {
@@ -144,9 +159,9 @@ function updateSceneControls() {
   for (const control of sceneControls) control.disabled = switchingScene || (starting && control.id !== 'open-sources');
 }
 
-function outputStatus(layout, label, state = '') {
-  const element = layout.element.querySelector('.output-status');
-  element.textContent = label;
+function outputStatus(layout, label, state = '', camera = false) {
+  const element = layout.element.querySelector(camera ? '.camera-status' : '.output-status');
+  if (element.textContent !== label) element.textContent = label;
   element.dataset.state = state;
 }
 
@@ -182,13 +197,11 @@ const streamDestinations = createStreamDestinations({ request,
 function syncOutput(layout, preserveStatus = false) {
   const scene = currentScene();
   const output = scene.outputs[layout.format];
-  const camera = output.mode === 'camera';
   layout.mode.value = output.mode;
-  layout.cameraHint.hidden = !camera;
-  layout.quality.value = camera ? '720' : output.quality;
+  layout.quality.value = output.quality;
   const locked = outputRunning(layout) || !output.enabled;
   layout.mode.disabled = locked;
-  layout.quality.disabled = locked || camera;
+  layout.quality.disabled = locked;
   layout.element.dataset.present = output.enabled || Boolean(layout.program);
   layout.element.querySelector('.config').hidden = !output.enabled;
   streamDestinations.render(layout, output, locked);
@@ -414,8 +427,11 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   const layout = { format, title, element, canvas, overlay, screen, frame, pasteboard, destinations: element.querySelector('.destination'),
     pasteboardContext: pasteboard.getContext('2d'), context: canvas.getContext('2d', { alpha: false }) };
   for (const input of element.querySelectorAll('[data-field]')) layout[input.dataset.field] = input;
-  layout.cameraHint = element.querySelector('.camera-hint');
-  if (format === 'vertical') layout.mode.add(new Option('Cámara virtual (OBS)', 'camera'));
+  layout.cameraButton = element.querySelector('.virtual-camera');
+  if (format === 'vertical') {
+    element.querySelector('.camera-controls').hidden = false;
+    layout.cameraButton.addEventListener('click', () => toggleCamera(layout));
+  }
   layout.mode.value = format === 'horizontal' ? 'record' : 'off';
   layout.mode.addEventListener('change', () => {
     const output = currentScene().outputs[format];
@@ -427,8 +443,11 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   layout.resize = () => {
     const shortSide = Number(layout.quality.value);
     const longSide = shortSide === 720 ? 1280 : 1920;
-    canvas.width = format === 'horizontal' ? longSide : shortSide;
-    canvas.height = format === 'horizontal' ? shortSide : longSide;
+    const width = format === 'horizontal' ? longSide : shortSide;
+    const height = format === 'horizontal' ? shortSide : longSide;
+    if (canvas.width === width && canvas.height === height) return;
+    canvas.width = width;
+    canvas.height = height;
     layout.pasteboardPosition = null;
   };
   layout.quality.addEventListener('change', () => {
@@ -1258,7 +1277,7 @@ function draw(layout) {
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
   const overflow = [];
-  const chat = { preview: !outputRunning(layout), twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
+  const chat = { preview: !outputRunning(layout) && !cameraRunning(layout), twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
@@ -1321,7 +1340,7 @@ async function switchScene(id) {
 
 function updatePrograms(previous, outputs) {
   layouts.forEach(layout => {
-    if (outputs[layout.format].enabled || !layout.session) layout.program = null;
+    if (outputs[layout.format].enabled || !hasProgramOutput(layout)) layout.program = null;
     else if (previous.outputs[layout.format].enabled) holdProgram(layout, previous);
   });
 }
@@ -1372,9 +1391,15 @@ const framePeriod = 1000 / 30;
 let nextFrame = performance.now() + framePeriod;
 function drawFrame() {
   layouts.forEach(layout => {
-    if (!layout.session && !isPresent(layout.format)) return;
+    if (!hasProgramOutput(layout) && !isPresent(layout.format)) return;
     draw(layout);
     layout.session?.requestFrame?.();
+    const camera = layout.cameraSession;
+    if (camera) {
+      const { width, height } = camera.context.canvas;
+      camera.context.drawImage(layout.canvas, 0, 0, width, height);
+      camera.requestFrame?.();
+    }
   });
   const now = performance.now();
   nextFrame += framePeriod;
@@ -1383,12 +1408,13 @@ function drawFrame() {
 }
 setTimeout(drawFrame, framePeriod);
 
-async function beginOutput(layout, starting) {
+async function beginOutput(layout, starting, camera = false) {
   let stream;
   let recorder;
   let output;
-  const mode = layout.mode.value;
-  const camera = mode === 'camera';
+  let context;
+  const mode = camera ? 'camera' : layout.mode.value;
+  const slot = camera ? 'cameraSession' : 'session';
   const settings = currentScene().outputs[layout.format];
   if (!visibleVideo(layout)) {
     throw new Error('Agrega o conecta una fuente de video visible.');
@@ -1398,63 +1424,74 @@ async function beginOutput(layout, starting) {
     if (starting.cancelled) return;
     starting.twitchChat = destinations.some(destination => destination.platform === 'twitch');
     draw(layout);
-    stream = layout.canvas.captureStream(0);
+    let canvas = layout.canvas;
+    if (camera) {
+      canvas = document.createElement('canvas');
+      canvas.width = 720;
+      canvas.height = 1280;
+      context = canvas.getContext('2d', { alpha: false });
+      context.drawImage(layout.canvas, 0, 0, canvas.width, canvas.height);
+    }
+    stream = canvas.captureStream(0);
     let [videoTrack] = stream.getVideoTracks();
     if (typeof videoTrack.requestFrame !== 'function') {
       videoTrack.stop();
-      stream = layout.canvas.captureStream(30);
+      stream = canvas.captureStream(30);
       [videoTrack] = stream.getVideoTracks();
     }
     if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
+    const quality = camera ? 720 : Number(layout.quality.value);
     recorder = new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType,
-      videoBitsPerSecond: layout.quality.value === '1080' ? 14_000_000 : 7_000_000 });
-    output = await request('output', 'POST', { format: layout.format, quality: Number(layout.quality.value), record: ['record', 'both'].includes(mode), camera,
+      videoBitsPerSecond: quality === 1080 ? 14_000_000 : 7_000_000 });
+    output = await request('output', 'POST', { format: layout.format, quality, record: ['record', 'both'].includes(mode), camera,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
-    const session = { ...output, mode, recorder, stream, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
+    const session = { ...output, mode, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
       twitchChat: starting.twitchChat,
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
-    layout.session = session;
+    layout[slot] = session;
     session.stopped = new Promise(done => recorder.addEventListener('stop', done, { once: true }));
     recorder.addEventListener('dataavailable', ({ data }) => {
       if (!data.size || session.error) return;
       session.queued += data.size;
       if (session.queued > 24 * 1024 * 1024) {
         session.error = 'La salida dejó de aceptar video a tiempo.';
-        void endOutput(layout);
+        void endOutput(layout, camera);
         return;
       }
       session.sending = session.sending.then(async () => {
         if (!session.error) await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', data);
       }).catch(error => {
         session.error = error.message;
-        void endOutput(layout);
+        void endOutput(layout, camera);
       }).finally(() => { session.queued -= data.size; });
     });
     recorder.addEventListener('error', event => {
       session.error = event.error?.message || 'Falló la captura de la composición.';
-      void endOutput(layout);
+      void endOutput(layout, camera);
     });
     recorder.start(300);
-    for (const input of [layout.mode, layout.quality]) input.disabled = true;
-    streamDestinations.render(layout, settings, true);
-    layout.stop.hidden = false;
-    outputStatus(layout, 'Iniciando…');
+    if (!camera) {
+      for (const input of [layout.mode, layout.quality]) input.disabled = true;
+      streamDestinations.render(layout, settings, true);
+      layout.stop.hidden = false;
+    }
   } catch (error) {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());
     if (output) await request(`output/${output.id}/stop`, 'POST').catch(() => {});
-    layout.session = null;
+    layout[slot] = null;
     throw error;
   }
 }
 
-async function endOutput(layout) {
-  const session = layout.session;
+async function endOutput(layout, camera = false) {
+  const slot = camera ? 'cameraSession' : 'session';
+  const session = layout[slot];
   if (!session || session.stopping) return;
   session.stopping = true;
-  layout.stop.disabled = true;
-  outputStatus(layout, 'Finalizando…');
+  if (!camera) layout.stop.disabled = true;
+  outputStatus(layout, camera ? 'Deteniendo cámara…' : 'Finalizando…', '', camera);
   updateOutputButtons();
   try {
     if (session.recorder.state !== 'inactive') session.recorder.stop();
@@ -1465,28 +1502,41 @@ async function endOutput(layout) {
     const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
     const completion = result.file ? `Guardado: ${result.file}` :
       session.mode === 'camera' ? 'Cámara virtual detenida.' : 'Transmisión finalizada.';
-    outputStatus(layout, failed.length ? `${completion} · Fallaron: ${failed.join(', ')}.` : completion, failed.length ? 'failed' : '');
+    outputStatus(layout, failed.length ? `${completion} · Fallaron: ${failed.join(', ')}.` : completion, failed.length ? 'failed' : '', camera);
   } catch (error) {
-    outputStatus(layout, error.message, 'failed');
+    outputStatus(layout, error.message, 'failed', camera);
   } finally {
     session.stream.getTracks().forEach(track => track.stop());
-    layout.session = null;
-    layout.program = null;
-    layout.stop.hidden = true;
-    layout.stop.disabled = false;
+    layout[slot] = null;
+    if (!hasProgramOutput(layout)) layout.program = null;
+    if (!camera) {
+      layout.stop.hidden = true;
+      layout.stop.disabled = false;
+    }
     syncOutput(layout, true);
     applyVolume();
     updateOutputButtons();
   }
 }
 
-function stopOutput(layout) {
-  if (outputStopping(layout)) return;
-  if (layout.starting) {
-    layout.starting.cancelled = true;
-    outputStatus(layout, 'Cancelando inicio…');
+function stopOutput(layout, camera = false) {
+  const starting = camera ? layout.cameraStarting : layout.starting;
+  if (starting) {
+    if (starting.cancelled) return;
+    starting.cancelled = true;
+    outputStatus(layout, 'Cancelando inicio…', '', camera);
     updateOutputButtons();
-  } else void endOutput(layout);
+  } else void endOutput(layout, camera);
+}
+
+function toggleCamera(layout) {
+  if (cameraRunning(layout)) return stopOutput(layout, true);
+  if (!canStartVideo(layout)) return;
+  layout.cameraStarting = { cancelled: false };
+  outputStatus(layout, 'Iniciando cámara…', '', true);
+  updateSceneControls();
+  updateOutputButtons();
+  void startFormat(layout, undefined, true);
 }
 
 function startOutputs(outputs) {
@@ -1514,18 +1564,19 @@ function startOutputs(outputs) {
   for (const layout of outputs) void startFormat(layout, audioReady);
 }
 
-async function startFormat(layout, audioReady) {
-  const starting = layout.starting;
+async function startFormat(layout, audioReady, camera = false) {
+  const slot = camera ? 'cameraStarting' : 'starting';
+  const starting = layout[slot];
   try {
     await audioReady;
-    if (!starting.cancelled) await beginOutput(layout, starting);
+    if (!starting.cancelled) await beginOutput(layout, starting, camera);
   } catch (error) {
-    if (!starting.cancelled) outputStatus(layout, error.message, 'failed');
+    if (!starting.cancelled) outputStatus(layout, error.message, 'failed', camera);
   } finally {
-    layout.starting = null;
+    layout[slot] = null;
     if (starting.cancelled) {
-      if (layout.session) void endOutput(layout);
-      else outputStatus(layout, 'Inicio cancelado.');
+      if (camera ? layout.cameraSession : layout.session) void endOutput(layout, camera);
+      else outputStatus(layout, 'Inicio cancelado.', '', camera);
     }
     syncOutput(layout, true);
     updateSceneControls();
@@ -1537,35 +1588,39 @@ for (const button of outputButtons) {
   button.addEventListener('click', () => {
     const action = outputAction(button);
     if (!action.enabled) return;
-    if (action.stopping) action.stop.forEach(stopOutput);
+    if (action.stopping) action.stop.forEach(layout => stopOutput(layout));
     else startOutputs(action.start);
   });
 }
 
+function pollOutput(layout, camera = false) {
+  const slot = camera ? 'cameraSession' : 'session';
+  const session = layout[slot];
+  if (!session || session.stopping || session.polling) return;
+  session.polling = true;
+  void request(`output/${session.id}`).then(result => {
+    if (layout[slot] !== session || session.stopping) return;
+    if (result.state === 'active') {
+      const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
+      const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
+        { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
+      outputStatus(layout, failed.length ? `${active} · Fallaron: ${failed.join(', ')}.` : active, failed.length ? 'failed' : 'active', camera);
+    } else if (result.state === 'failed') {
+      session.error = result.message;
+      void endOutput(layout, camera);
+    }
+  }).catch(() => {}).finally(() => { session.polling = false; });
+}
+
 setInterval(() => {
-  for (const layout of layouts.values()) {
-    const session = layout.session;
-    if (!session || session.stopping || session.polling) continue;
-    session.polling = true;
-    void request(`output/${session.id}`).then(result => {
-      if (layout.session !== session || session.stopping) return;
-      if (result.state === 'active') {
-        const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
-        const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
-          { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
-        outputStatus(layout, failed.length ? `${active} · Fallaron: ${failed.join(', ')}.` : active, failed.length ? 'failed' : 'active');
-      } else if (result.state === 'failed') {
-        session.error = result.message;
-        void endOutput(layout);
-      }
-    }).catch(() => {}).finally(() => { session.polling = false; });
-  }
+  for (const layout of layouts.values()) pollOutput(layout);
+  pollOutput(layouts.get('vertical'), true);
 }, 1800);
 
 window.addEventListener('beforeunload', event => {
   clearTimeout(saveTimer);
   saveNow();
-  if ([...layouts.values()].some(outputRunning)) event.preventDefault();
+  if ([...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout))) event.preventDefault();
 });
 window.addEventListener('pagehide', saveNow);
 
@@ -1577,6 +1632,7 @@ try {
   for (const asset of media) library.set(asset.id, asset);
   for (const scene of project?.scenes ?? []) {
     scene.outputs ??= defaultOutputs();
+    if (scene.outputs.vertical?.mode === 'camera') scene.outputs.vertical.mode = 'off';
     scenes.set(scene.id, scene);
   }
   streamDestinations.restore(project?.destinations);
