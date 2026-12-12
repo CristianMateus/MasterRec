@@ -29,8 +29,8 @@ export function sourcePlacement(box, canvas, media) {
     const remainingWidth = (100 - crop.left - crop.right) / 100;
     const remainingHeight = (100 - crop.top - crop.bottom) / 100;
     const scale = (box.fit === 'cover' ? Math.max : Math.min)(box.w * sx / (width * remainingWidth), box.h * sy / (height * remainingHeight));
-    const w = width * scale / sx;
-    const h = height * scale / sy;
+    const w = box.fit === 'stretch' ? box.w / remainingWidth : width * scale / sx;
+    const h = box.fit === 'stretch' ? box.h / remainingHeight : height * scale / sy;
     raw = { x: box.x + (box.w - w * remainingWidth) / 2 - w * crop.left / 100,
       y: box.y + (box.h - h * remainingHeight) / 2 - h * crop.top / 100, w, h };
   }
@@ -78,7 +78,7 @@ export function resetCrop(box, placement) {
   box.crop = emptyCrop();
 }
 
-export function resizeBox(box, start, handle, dx, dy) {
+export function resizeBox(box, start, handle, dx, dy, stretchPlacement) {
   const right = start.x + start.w;
   const bottom = start.y + start.h;
   const minW = Math.min(1, start.w);
@@ -87,7 +87,14 @@ export function resizeBox(box, start, handle, dx, dy) {
   box.y = handle.includes('n') ? Math.min(start.y + dy, bottom - minH) : start.y;
   box.w = handle.includes('e') ? Math.max(start.w + dx, minW) : right - box.x;
   box.h = handle.includes('s') ? Math.max(start.h + dy, minH) : bottom - box.y;
-  delete box.content;
+  box.fit = stretchPlacement ? 'stretch' : start.fit;
+  if (stretchPlacement) {
+    const { raw } = stretchPlacement;
+    box.content = { x: (raw.x - start.x) / start.w, y: (raw.y - start.y) / start.h,
+      w: raw.w / start.w, h: raw.h / start.h };
+  } else if (start.fit === 'stretch' && start.content) {
+    box.content = start.content;
+  } else delete box.content;
 }
 
 export function nearestEdge(rect, x, y, display) {

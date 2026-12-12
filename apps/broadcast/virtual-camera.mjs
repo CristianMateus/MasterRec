@@ -12,9 +12,10 @@ export function hasVirtualCamera() {
   ], { stdio: 'ignore', windowsHide: true, timeout: 3000 }).status === 0;
 }
 
-export function openVirtualCamera(width, height, { live, report }) {
+export function openVirtualCamera(width, height, { live, report, buffered }) {
   const child = spawn(powershell, [
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Width', String(width), '-Height', String(height)
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Width', String(width), '-Height', String(height),
+    ...(buffered ? ['-Buffered'] : [])
   ], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   child.stdin.on('error', () => {});
   const closed = new Promise(done => child.once('close', done));

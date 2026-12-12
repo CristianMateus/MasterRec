@@ -84,6 +84,7 @@ canvas { display: block; width: 100%; height: auto; }
 .widget-controls textarea { resize: vertical; }
 .widget-controls .buttons { align-items: center; margin-top: 8px; }
 .widget-controls output { font-variant-numeric: tabular-nums; }
+#widget-television-status { margin: 8px 0 0; font-size: .9rem; }
 .widget-position { display: grid; gap: 7px; }
 .widget-position label { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: center; margin: 0; }
 .widget-position input { width: 100%; margin: 0; }

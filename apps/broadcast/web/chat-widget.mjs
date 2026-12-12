@@ -22,6 +22,8 @@ const examples = [
 const aliases = { youtubeshorts: 'youtube', youtubeapi: 'youtube', twitchapi: 'twitch', kickapi: 'kick', tiktoklive: 'tiktok', twitter: 'x' };
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+export const platformIcon = type => Object.hasOwn(icons, type) ? icons[type] : ['#b9d0cb', null];
+
 function cleanText(value, limit, markup = false) {
   if (typeof value !== 'string') return '';
   const text = markup ? value.slice(0, 8000).replace(/<[^>]*>/g, '').replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, code) => {
@@ -51,17 +53,25 @@ function readMessage(data) {
     const content = payload?.action === 'content' ? payload.value : payload;
     const item = payload?.overlayNinja ?? (typeof content === 'string' ? JSON.parse(content) : content);
     const incoming = typeof item?.type === 'string' ? item.type.toLowerCase() : '';
-    if (!/^[a-z0-9_-]{1,32}$/.test(incoming) || item.event || item.hasDonation) return null;
+    if (!/^[a-z0-9_-]{1,32}$/.test(incoming) || item.hasDonation) return null;
     const type = Object.hasOwn(aliases, incoming) ? aliases[incoming] : incoming;
     const name = cleanText(item.chatname, 48);
-    const message = cleanText(item.chatmessage, 250, item.textonly !== true);
-    if (!name || !message) return null;
+    if (!name) return null;
     const id = typeof item.id === 'string' || typeof item.id === 'number' ? `${type}:${String(item.id).slice(0, 120)}` : null;
-    return { type, name, message, id, time: Date.now() };
+    if (item.event) {
+      if (!['kick', 'tiktok'].includes(type) || !['new_follower', 'followed', 'follow'].includes(item.event)) return null;
+      const photo = typeof item.chatimg === 'string' && item.chatimg.length <= 56_000 ? item.chatimg : '';
+      return { type, name, id, photo, follower: true };
+    }
+    const message = cleanText(item.chatmessage, 250, item.textonly !== true);
+    if (!message) return null;
+    const account = item.userid ?? item.userId ?? item.meta?.userId ?? item.username;
+    const voter = typeof account === 'number' ? String(account) : cleanText(account, 120);
+    return { type, name, message, id, voter, time: Date.now() };
   } catch { return null; }
 }
 
-function fitText(context, text, max) {
+export function fitText(context, text, max) {
   if (context.measureText(text).width <= max) return text;
   const chars = Array.from(text);
   let lo = 0;
@@ -83,7 +93,7 @@ function paintRows(context, width, height, messages) {
   if (count < 1) return;
   for (const [index, item] of messages.slice(-count).reverse().entries()) {
     const top = height - row - index * (row + gap);
-    const [color, icon] = Object.hasOwn(icons, item.type) ? icons[item.type] : ['#b9d0cb', null];
+    const [color, icon] = platformIcon(item.type);
     const iconSize = size * .73;
     const badge = size * 1.2;
     const badgeX = width - padding - badge;
@@ -122,7 +132,7 @@ function paintRows(context, width, height, messages) {
   }
 }
 
-export function createChatWidget({ request, changed }) {
+export function createChatWidget({ request, changed, messagesChanged, messageReceived, followerReceived, sessionChanged }) {
   const dialog = $('#chat-dialog');
   const form = $('#chat-form');
   const input = $('#chat-session');
@@ -167,9 +177,17 @@ export function createChatWidget({ request, changed }) {
     client.addEventListener('message', event => {
       if (socket !== client) return;
       const item = readMessage(event.data);
-      if (!item || (item.id && messages.some(message => message.id === item.id))) return;
+      if (!item) return;
+      if (item.follower) {
+        followerReceived(item);
+        report('Recibiendo eventos de Social Stream Ninja.');
+        return;
+      }
+      if (item.id && messages.some(message => message.id === item.id)) return;
       messages.push(item);
+      messageReceived(item);
       if (messages.length > 30) messages.shift();
+      messagesChanged(messages);
       cache.clear();
       report('Recibiendo mensajes de Social Stream Ninja.');
     });
@@ -186,6 +204,8 @@ export function createChatWidget({ request, changed }) {
     disconnect();
     session = value;
     messages = [];
+    sessionChanged();
+    messagesChanged(messages);
     cache.clear();
     delay = 1000;
     if (session) connect();

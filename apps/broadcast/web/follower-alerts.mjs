@@ -1,0 +1,140 @@
+import { fitText, platformIcon } from './chat-widget.mjs';
+
+const width = 640;
+const height = 148;
+const lifetime = 5500;
+const labels = { kick: 'Kick', tiktok: 'TikTok' };
+
+function circle(context, x, y, radius, color) {
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  if (color) {
+    context.fillStyle = color;
+    context.fill();
+  }
+}
+
+function drawAvatar(context, item, accent, photo) {
+  context.save();
+  circle(context, 76, 74, 52, accent);
+  circle(context, 76, 74, 48, '#272b32');
+  context.clip();
+  if (photo) {
+    const side = Math.min(photo.width, photo.height);
+    context.drawImage(photo, (photo.width - side) / 2, (photo.height - side) / 2, side, side, 28, 26, 96, 96);
+  } else if (item.demo) {
+    context.fillStyle = item.type === 'kick' ? '#2c4e3d' : '#544158';
+    context.fillRect(28, 26, 96, 96);
+    circle(context, 76, 122, 33, '#ebe1c9');
+    circle(context, 76, 66, 24, '#222129');
+    circle(context, 76, 72, 18, '#d09a77');
+    context.fillStyle = '#272734';
+    context.fillRect(60, 67, 32, 6);
+  } else {
+    context.font = '700 34px "Segoe UI", sans-serif';
+    context.textAlign = 'center';
+    context.fillStyle = accent;
+    context.fillText(Array.from(item.name).slice(0, 2).join('').toUpperCase(), 76, 74, 76);
+  }
+  context.restore();
+}
+
+function makeCard(item, photo) {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  const [accent, icon] = platformIcon(item.type);
+  context.textBaseline = 'middle';
+  context.fillStyle = '#131418f2';
+  context.beginPath();
+  context.roundRect(16, 16, width - 32, height - 32, 18);
+  context.fill();
+  context.fillStyle = accent;
+  context.beginPath();
+  context.roundRect(142, 109, 462, 3, 1.5);
+  context.fill();
+  drawAvatar(context, item, accent, photo);
+
+  context.fillStyle = '#aeb5be';
+  context.font = '700 18px "Segoe UI", sans-serif';
+  context.fillText(item.demo ? 'PRUEBA · NUEVO SEGUIDOR' : 'NUEVO SEGUIDOR', 142, 46);
+  context.fillStyle = '#f9fafb';
+  context.font = '700 35px "Segoe UI", sans-serif';
+  context.fillText(fitText(context, item.name, 395), 142, 81);
+  context.fillStyle = accent;
+  context.translate(560, 51);
+  context.scale(1.45, 1.45);
+  context.fill(icon);
+  return canvas;
+}
+
+async function loadPhoto(item, request) {
+  const inline = /^data:(image\/(?:png|jpeg|webp|gif|avif));base64,([\w+/=]+)$/i.exec(item.photo);
+  const blob = inline
+    ? new Blob([Uint8Array.from(atob(inline[2]), char => char.charCodeAt(0))], { type: inline[1] })
+    : await request('follower-photo', 'POST', { url: item.photo, platform: item.type });
+  const bitmap = await createImageBitmap(blob);
+  try { item.card = makeCard(item, bitmap); }
+  finally { bitmap.close(); }
+}
+
+export function createFollowerAlerts({ request }) {
+  const select = document.querySelector('#follower-platform');
+  const status = document.querySelector('#follower-status');
+  const queue = [];
+  const seen = new Map();
+  let active;
+  let sample;
+
+  document.querySelector('#follower-test').addEventListener('click', () => {
+    const type = select.value;
+    sample = { type, name: 'Seguidor de prueba', demo: true, start: performance.now() };
+    status.textContent = `Prueba de ${labels[type]} enviada a la vista previa.`;
+  });
+
+  function advance(now) {
+    if (active && now - active.start < lifetime) return active;
+    active = undefined;
+    while (queue.length) {
+      const next = queue.shift();
+      if (now - next.received > 45000) continue;
+      active = { ...next, start: now };
+      break;
+    }
+    return active;
+  }
+
+  return {
+    push(item) {
+      const now = performance.now();
+      while (queue.length && now - queue[0].received > 45000) queue.shift();
+      const key = item.id ?? `${item.type}:${item.name.toLocaleLowerCase()}`;
+      if (seen.get(key) > now || queue.length >= 10) return;
+      if (seen.size >= 160) seen.delete(seen.keys().next().value);
+      seen.set(key, now + 60000);
+      queue.push({ ...item, received: now });
+      status.textContent = `Evento de nuevo seguidor recibido de ${labels[item.type]}.`;
+    },
+    reset() {
+      active = undefined;
+      queue.length = 0;
+      seen.clear();
+    },
+    draw(context, x, y, w, h, { preview }) {
+      const now = performance.now();
+      if (sample && now - sample.start >= lifetime) sample = undefined;
+      const item = preview && sample ? sample : advance(now);
+      if (!item || w <= 0 || h <= 0) return;
+      if (!item.card) {
+        item.card = makeCard(item);
+        if (item.photo) void loadPhoto(item, request).catch(() => {});
+      }
+      const elapsed = now - item.start;
+      const opacity = Math.min(1, elapsed / 220, (lifetime - elapsed) / 300);
+      const scale = Math.min(w / width, h / height);
+      context.save();
+      context.globalAlpha *= opacity;
+      context.drawImage(item.card, x + (w - width * scale) / 2, y + (h - height * scale) / 2, width * scale, height * scale);
+      context.restore();
+    }
+  };
+}

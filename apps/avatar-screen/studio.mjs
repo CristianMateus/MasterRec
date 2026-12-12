@@ -77,6 +77,12 @@ const wheelStatus = element("widget-wheel-status");
 const counterControl = element("widget-counter-control");
 const counterLabel = element("widget-counter-label");
 const counterValue = element("widget-counter-value");
+const televisionControl = element("widget-television-control");
+const televisionSource = element("widget-television-source");
+const televisionShare = element("widget-television-share");
+const televisionChoose = element("widget-television-choose");
+const televisionStop = element("widget-television-stop");
+const televisionStatus = element("widget-television-status");
 
 let detector;
 let handDetector;
@@ -848,8 +854,10 @@ function drawPreviewAndCapture(now) {
   if (backgroundTransition && now - backgroundTransition.startedAt >= backgroundTransition.duration) {
     backgroundTransition = undefined;
   }
+  const share = televisionShares.get(character.value);
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
-    transition: backgroundTransition, ticker, widgets: widgetsByCharacter[character.value]
+    transition: backgroundTransition, ticker, widgets: widgetsByCharacter[character.value],
+    televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
   });
   if (broadcastPublisher.active() && broadcastCanvas) {
     const scale = Math.min(1, 1280 / Math.max(output.canvas.width, output.canvas.height));
@@ -948,6 +956,8 @@ window.addEventListener("pagehide", () => {
   captureWindow?.close();
   actionsWindow?.close();
   stopMic();
+  if (televisionRequest) televisionRequest.cancelled = true;
+  for (const avatar of televisionShares.keys()) stopTelevisionShare(avatar);
 });
 
 fullscreen.addEventListener("click", async () => {
@@ -1737,17 +1747,20 @@ const widgetDefaults = {
   fireplace: { x: 96, y: 50 },
   coffee: { x: 4, y: 95 },
   candle: { x: 96, y: 95 },
-  television: { x: 4, y: 48 },
+  television: { x: 4, y: 48, source: "static" },
   timer: { x: 96, y: 8, seconds: 60 },
   wheel: { x: 93, y: 45, options: "Option 1\nOption 2\nOption 3" },
   counter: { x: 7, y: 24, label: "", count: 0 }
 };
 const widgetNames = {
   text: "Text overlay", ticker: "News ticker", fireplace: "Fireplace",
-  coffee: "Coffee table", candle: "Candle table", carpet: "Carpet", television: "TV static",
+  coffee: "Coffee table", candle: "Candle table", carpet: "Carpet", television: "Television",
   timer: "Countdown timer", wheel: "Spin wheel", counter: "Counter"
 };
 const widgetCards = new Map();
+const televisionShares = new Map();
+const televisionMessages = new Map();
+let televisionRequest;
 let widgetsByCharacter = {};
 try {
   widgetsByCharacter = JSON.parse(localStorage.getItem("avatar-studio-widgets")) ?? {};
@@ -1771,6 +1784,8 @@ function syncWidgetControls() {
   timerControl.hidden = name !== "timer";
   wheelControl.hidden = name !== "wheel";
   counterControl.hidden = name !== "counter";
+  televisionControl.hidden = name !== "television";
+  if (name === "television") televisionSource.value = widget.source;
   widgetText.value = widget.text ?? "";
   timerSeconds.value = String(widget.seconds ?? 60);
   wheelEntries.value = widget.options ?? "";
@@ -1811,6 +1826,11 @@ function undoWidgetAdjustment() {
 function applyWidgetData(changes, name, avatar = character.value) {
   const widgets = widgetsByCharacter[avatar] ??= {};
   widgets[name] = { ...selectedWidget(name, avatar), ...changes };
+  if (name === "television" && (changes.enabled === false || changes.source === "static")) {
+    if (televisionRequest?.avatar === avatar) televisionRequest.cancelled = true;
+    stopTelevisionShare(avatar);
+    televisionMessages.delete(avatar);
+  }
   persistWidgets();
   syncWidgetActionStatus();
 }
@@ -1866,7 +1886,91 @@ function syncWidgetActionStatus() {
     const status = canSpin ? widget.winner ?? "" : "Enter 2 to 10 options";
     setStatusText(wheelStatus, spinning ? "Spinning…" : status);
   }
+  if (editingWidget === "television") syncTelevisionStatus();
 }
+
+function syncTelevisionStatus() {
+  const widget = selectedWidget("television");
+  televisionShare.hidden = widget.source !== "live";
+  if (televisionShare.hidden) return;
+  const share = televisionShares.get(character.value);
+  const supported = typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  televisionChoose.disabled = !widget.enabled || !supported || Boolean(televisionRequest);
+  televisionStop.hidden = !share;
+  setStatusText(televisionChoose, share ? "Change window or screen" : "Choose window or screen");
+  let status = televisionMessages.get(character.value);
+  if (!widget.enabled) status = "Add Television to the scene to share a source.";
+  else if (!supported) status = "Screen sharing is unavailable here. Open Avatar Studio in Edge or Chrome.";
+  else if (televisionRequest?.avatar === character.value) status = "Waiting for the browser’s source picker…";
+  else if (!status && !share) status = "Choose the B-roll output window or a screen.";
+  else if (!status) status = share.track.muted || share.video.readyState < 2
+    ? "Waiting for video from the shared source…"
+    : "Sharing live video.";
+  setStatusText(televisionStatus, status);
+}
+
+function stopTelevisionShare(avatar) {
+  const share = televisionShares.get(avatar);
+  if (!share) return;
+  televisionShares.delete(avatar);
+  share.track.stop();
+  share.video.srcObject = null;
+}
+
+televisionSource.addEventListener("change", () => {
+  updateWidgetData({ source: televisionSource.value }, "television");
+});
+
+televisionChoose.addEventListener("click", async () => {
+  if (televisionChoose.disabled) return;
+  const avatar = character.value;
+  const request = televisionRequest = { avatar };
+  televisionMessages.delete(avatar);
+  syncWidgetActionStatus();
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: "window" }, audio: false, selfBrowserSurface: "exclude"
+    });
+    const [track] = stream.getVideoTracks();
+    if (request.cancelled || track?.readyState !== "live") {
+      for (const streamTrack of stream.getTracks()) streamTrack.stop();
+      if (!request.cancelled) televisionMessages.set(avatar, "The selected source ended. Choose another window or screen.");
+      return;
+    }
+
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    stopTelevisionShare(avatar);
+    const share = { track, video };
+    televisionShares.set(avatar, share);
+    const endShare = (message) => {
+      if (televisionShares.get(avatar) !== share) return;
+      stopTelevisionShare(avatar);
+      televisionMessages.set(avatar, message);
+      syncWidgetActionStatus();
+    };
+    track.addEventListener("ended", () => endShare("Sharing ended. Choose a window or screen to reconnect."), { once: true });
+    video.play().catch(() => endShare("The shared source could not play. Choose a window or screen to retry."));
+  } catch (error) {
+    if (!request.cancelled) televisionMessages.set(avatar, error.name === "NotAllowedError"
+      ? "No new source was shared."
+      : "Could not share that source. Choose a window or screen to retry.");
+  } finally {
+    televisionRequest = undefined;
+    syncWidgetActionStatus();
+  }
+});
+
+televisionStop.addEventListener("click", () => {
+  const avatar = character.value;
+  if (televisionRequest?.avatar === avatar) televisionRequest.cancelled = true;
+  stopTelevisionShare(avatar);
+  televisionMessages.delete(avatar);
+  syncWidgetActionStatus();
+  if (!televisionChoose.disabled) televisionChoose.focus();
+});
 
 timerSeconds.addEventListener("change", () => {
   const seconds = Math.min(5999, Math.max(1, Math.round(timerSeconds.valueAsNumber || 60)));

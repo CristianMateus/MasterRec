@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)] [int] $Width,
-  [Parameter(Mandatory = $true)] [int] $Height
+  [Parameter(Mandatory = $true)] [int] $Height,
+  [switch] $Buffered
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,13 +27,15 @@ public static class MasterRecCamera
     private const int Starting = 1;
     private const int Ready = 2;
     private const int Stopping = 3;
-    private const int BufferDepth = 5;
-    private const int Prefill = 3;
 
     [DllImport("winmm.dll")]
     private static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")]
     private static extern uint timeEndPeriod(uint period);
+    [DllImport("avrt.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
+    [DllImport("avrt.dll")]
+    private static extern bool AvRevertMmThreadCharacteristics(IntPtr task);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateWaitableTimerEx(IntPtr attributes, string name, uint flags, uint access);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -58,7 +61,7 @@ public static class MasterRecCamera
         }
     }
 
-    public static int Run(int width, int height)
+    public static int Run(int width, int height, bool buffered)
     {
         if (width != 720 || height != 1280)
             return 1;
@@ -91,25 +94,33 @@ public static class MasterRecCamera
             Console.WriteLine("READY");
 
             bool preciseTimer = timeBeginPeriod(1) == 0;
+            uint taskIndex = 0;
+            IntPtr captureTask = AvSetMmThreadCharacteristics("Capture", ref taskIndex);
             try
             {
-                PublishFrames(input, queue, frameLength, slotSize);
+                PublishFrames(input, queue, frameLength, slotSize, buffered);
             }
             finally
             {
                 queue.Write(StateOffset, Stopping);
+                if (captureTask != IntPtr.Zero) AvRevertMmThreadCharacteristics(captureTask);
                 if (preciseTimer) timeEndPeriod(1);
             }
         }
         return 0;
     }
 
-    private static void PublishFrames(Stream input, MemoryMappedViewAccessor queue, int frameLength, int slotSize)
+    private static void PublishFrames(Stream input, MemoryMappedViewAccessor queue, int frameLength, int slotSize, bool buffered)
     {
+        // Fragmented MP4 can deliver several captured frames together.
+        int bufferDepth = buffered ? 18 : 5;
+        int prefill = buffered ? 11 : 3;
+        // The view stays open for this loop. Copy each frame in bulk to avoid marshalling every byte.
+        IntPtr view = IntPtr.Add(queue.SafeMemoryMappedViewHandle.DangerousGetHandle(), checked((int)queue.PointerOffset));
         var sync = new object();
-        var pending = new Queue<byte[]>(BufferDepth);
-        var spare = new Queue<byte[]>(BufferDepth + 2);
-        for (int i = 0; i < BufferDepth + 2; i++) spare.Enqueue(new byte[frameLength]);
+        var pending = new Queue<byte[]>(bufferDepth);
+        var spare = new Queue<byte[]>(bufferDepth + 2);
+        for (int i = 0; i < bufferDepth + 2; i++) spare.Enqueue(new byte[frameLength]);
         int dropped = 0;
         using (var finished = new ManualResetEvent(false))
         using (var timer = FrameTimer.Open())
@@ -124,7 +135,7 @@ public static class MasterRecCamera
                     {
                         lock (sync)
                         {
-                            if (pending.Count == BufferDepth)
+                            if (pending.Count == bufferDepth)
                             {
                                 spare.Enqueue(pending.Dequeue());
                                 dropped++;
@@ -149,7 +160,7 @@ public static class MasterRecCamera
             reader.Start();
 
             lock (sync)
-                while (pending.Count < Prefill && !finished.WaitOne(0)) Monitor.Wait(sync);
+                while (pending.Count < prefill && !finished.WaitOne(0)) Monitor.Wait(sync);
 
             // Keep a short buffer so arriving bursts don't replace frames that could still be shown.
             uint sequence = 0;
@@ -179,7 +190,7 @@ public static class MasterRecCamera
                 long nanoseconds = (long)(tick * (1000000000.0 / Stopwatch.Frequency));
                 queue.Write(0, sequence);
                 queue.Write(slot, nanoseconds);
-                queue.WriteArray(slot + FrameHeader, current, 0, frameLength);
+                Marshal.Copy(current, 0, IntPtr.Add(view, slot + FrameHeader), frameLength);
                 Thread.MemoryBarrier();
                 queue.Write(4, sequence);
                 queue.Write(StateOffset, Ready);
@@ -226,7 +237,7 @@ public static class MasterRecCamera
     }
 }
 '@
-  $result = [MasterRecCamera]::Run($Width, $Height)
+  $result = [MasterRecCamera]::Run($Width, $Height, $Buffered.IsPresent)
   if ($result -eq 2) { [Console]::WriteLine('BUSY') }
   exit $result
 } catch {

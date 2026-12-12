@@ -3,9 +3,13 @@ import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
 import { createChatWidget } from './chat-widget.mjs';
+import { createFollowerAlerts } from './follower-alerts.mjs';
+import { createStreamTools, isStreamTool, streamToolLabel } from './stream-tools.mjs';
+import { createTextToSpeech } from './text-to-speech.mjs';
 import { createCameraEncoder } from './camera-frames.mjs';
 import { createBackgroundMusic } from './background-music.mjs';
 import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
+import { drawMediaEffects } from './media-effects.mjs';
 
 const $ = selector => document.querySelector(selector);
 const token = $('meta[name="masterrec-token"]').content;
@@ -31,7 +35,7 @@ const sources = [];
 const appButtons = document.querySelectorAll('[data-launch]');
 const captureNames = { screen: 'Pantalla o ventana', avatar: 'Avatar Capture', broll: 'Salida B-roll', device: 'Dispositivo de video', audioinput: 'Entrada de audio' };
 const mimeType = 'video/webm;codecs=vp8,opus';
-const multistreamMime = 'video/mp4;codecs=avc1,mp4a.40.2';
+const avcCaptureMime = 'video/mp4;codecs=avc1,mp4a.40.2';
 const library = new Map();
 const liveSources = new Map();
 const scenes = new Map();
@@ -52,14 +56,17 @@ let engineReady = false;
 const outputButtons = document.querySelectorAll('[data-output]');
 const sceneControls = ['#scenes', '#new-scene', '#copy-scene', '#rename-scene', '#open-sources'].map($);
 
-async function request(path, method = 'GET', body) {
+async function request(path, method = 'GET', body, signal) {
   const headers = { 'x-masterrec-token': token };
   if (body !== undefined && !(body instanceof Blob)) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
-  const response = await fetch(`/api/${path}`, { method, headers, body, signal: AbortSignal.timeout(20000) });
+  const timeout = AbortSignal.timeout(20000);
+  const response = await fetch(`/api/${path}`, { method, headers, body, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   if (response.status === 204) return;
+  if (response.ok && response.headers.get('content-type') === 'audio/wav') return response.arrayBuffer();
+  if (response.ok && response.headers.get('content-type')?.startsWith('image/')) return response.blob();
   const result = await response.json();
   if (!response.ok) throw new Error(result.message);
   return result;
@@ -114,10 +121,11 @@ for (const button of appButtons) {
 const outputRunning = layout => Boolean(layout.starting || layout.session);
 const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.session?.stopping);
 const cameraRunning = layout => Boolean(layout.cameraStarting || layout.cameraSession);
-const hasProgramOutput = layout => Boolean(layout.session || layout.cameraSession);
+const verticalWindowOpen = layout => Boolean(layout.projector && !layout.projector.window.closed);
+const hasProgramOutput = layout => Boolean(layout.session || layout.cameraSession || verticalWindowOpen(layout));
 const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
-  source.boxes[layout.format].visible && (['text', 'chat'].includes(source.kind) || (isVisual(source) && source.media)));
+  source.boxes[layout.format].visible && (isCanvasWidget(source.kind) || (isVisual(source) && source.media)));
 
 function canStartOutput(layout) {
   return canStartVideo(layout) && layout.mode.value !== 'off';
@@ -139,6 +147,7 @@ function outputAction(button) {
 }
 
 function updateOutputButtons() {
+  $('#follower-test').disabled = [...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout));
   for (const button of outputButtons) {
     const { enabled, stopping, text } = outputAction(button);
     if (button.textContent !== text) button.textContent = text;
@@ -202,9 +211,12 @@ function syncOutput(layout, preserveStatus = false) {
   const output = scene.outputs[layout.format];
   layout.mode.value = output.mode;
   layout.quality.value = output.quality;
+  layout.streamQuality.value = output.streamQuality ?? '';
+  layout.streamQuality.parentElement.hidden = output.mode !== 'both';
   const locked = outputRunning(layout) || !output.enabled;
   layout.mode.disabled = locked;
   layout.quality.disabled = locked;
+  layout.streamQuality.disabled = locked;
   layout.element.dataset.present = output.enabled || Boolean(layout.program);
   layout.element.querySelector('.config').hidden = !output.enabled;
   streamDestinations.render(layout, output, locked);
@@ -218,7 +230,7 @@ function syncOutput(layout, preserveStatus = false) {
 }
 
 function holdProgram(layout, scene) {
-  layout.program = { name: scene.name, layers: ordered(layout.format).map(source => ({ source,
+  layout.program = { scene, name: scene.name, layers: ordered(layout.format).map(source => ({ source,
     box: structuredClone(source.boxes[layout.format]), text: source.text, level: source.level, audible: source.audible,
     monitor: source.monitor })) };
 }
@@ -236,11 +248,73 @@ function snapshot() {
     structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop }));
 }
 
+const layoutHistory = new WeakMap();
+
+function currentHistory() {
+  const scene = currentScene();
+  if (!scene) return;
+  if (!layoutHistory.has(scene)) layoutHistory.set(scene, { undo: [], redo: [] });
+  return layoutHistory.get(scene);
+}
+
+function layoutState() {
+  return sources.map(({ id, name, text, boxes }) => ({ id, name, text, boxes: structuredClone(boxes) }));
+}
+
+function refreshHistory() {
+  const history = currentHistory();
+  const locked = switchingScene || [...layouts.values()].some(layout => layout.editingDrag);
+  $('#undo-layout').disabled = locked || !history?.undo.length;
+  $('#redo-layout').disabled = locked || !history?.redo.length;
+}
+
+function commitLayout(before) {
+  const history = currentHistory();
+  if (!history) return;
+  const originals = new Map(before.map(state => [state.id, state]));
+  const after = layoutState().filter(state => originals.has(state.id) &&
+    JSON.stringify(originals.get(state.id)) !== JSON.stringify(state));
+  if (!after.length) return;
+  history.undo.push({ before: after.map(state => originals.get(state.id)), after });
+  if (history.undo.length > 40) history.undo.shift();
+  history.redo.length = 0;
+  refreshHistory();
+  queueSave();
+}
+
+function editLayout(change) {
+  const before = layoutState();
+  change();
+  commitLayout(before);
+}
+
+function replayLayout(redo) {
+  if ((redo ? $('#redo-layout') : $('#undo-layout')).disabled) return false;
+  const history = currentHistory();
+  const entry = (redo ? history.redo : history.undo).pop();
+  (redo ? history.undo : history.redo).push(entry);
+  const entries = new Map((redo ? entry.after : entry.before).map(state => [state.id, state]));
+  for (const source of sources) {
+    const state = entries.get(source.id);
+    if (!state) continue;
+    source.name = state.name;
+    source.text = state.text;
+    source.boxes = structuredClone(state.boxes);
+  }
+  renderSources();
+  refreshHistory();
+  queueSave();
+  return true;
+}
+
+$('#undo-layout').addEventListener('click', () => replayLayout(false));
+$('#redo-layout').addEventListener('click', () => replayLayout(true));
+
 function saveNow() {
   if (!restored || switchingScene || !sceneId) return;
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
-    chat: chatWidget.serialize(), music: backgroundMusic.serialize(), microphoneEnabled })
+    chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -256,16 +330,27 @@ async function getAudio() {
 }
 
 const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
-const chatWidget = createChatWidget({ request, changed: queueSave });
+const tts = createTextToSpeech({ request, getAudio, save: queueSave });
+const followerAlerts = createFollowerAlerts({ request });
+const streamTools = createStreamTools({ save: queueSave, configureChat: () => chatWidget.open() });
+const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages, messageReceived: streamTools.vote,
+  followerReceived: followerAlerts.push, sessionChanged: followerAlerts.reset });
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
+$('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
+$('#follower-configure').addEventListener('click', () => chatWidget.open());
+$('#open-stream-tools').addEventListener('click', streamTools.open);
+
+function isCanvasWidget(kind) {
+  return ['text', 'chat', 'followers'].includes(kind) || isStreamTool(kind);
+}
 
 function paintOverlay(layout) {
   const box = selected?.boxes[layout.format];
   const overlay = layout.overlay;
   overlay.hidden = !isPresent(layout.format) || !box?.visible || box.included === false || !isVisual(selected) || $('#edit-format').value !== layout.format;
   if (overlay.hidden) return;
-  const trimming = selected.text === undefined && selected.kind !== 'chat' && (cropMode || altHeld || layout.trimming);
+  const trimming = !isCanvasWidget(selected.kind) && (cropMode || altHeld || layout.trimming);
   const rect = trimming ? sourcePlacement(box, layout.canvas, selected.media)?.visible ?? box : box;
   Object.assign(overlay.style, { left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%` });
   overlay.dataset.crop = trimming;
@@ -285,10 +370,16 @@ function clearSelection() {
 }
 
 document.addEventListener('click', event => {
-  if (event.button === 0 && !event.composedPath().some(node => node instanceof Element && node.matches('.screen, .sources, dialog'))) clearSelection();
+  if (event.button === 0 && !event.composedPath().some(node =>
+    node instanceof Element && node.matches('.screen, .sources, dialog, #undo-layout, #redo-layout, .vertical-window')
+  )) clearSelection();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) clearSelection();
+  if (event.defaultPrevented || !event.ctrlKey || event.altKey || document.querySelector('dialog[open]') ||
+    event.target.closest?.('input:not([type="checkbox"], [type="range"], [type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  const key = event.key.toLowerCase();
+  if ((key === 'z' || key === 'y') && replayLayout(key === 'y' || event.shiftKey)) event.preventDefault();
 });
 
 window.addEventListener('keydown', event => { if (event.key === 'Alt') setAlt(true); });
@@ -357,7 +448,10 @@ function editingView(layout) {
     $('#edit-format').value = layout.format;
     const box = source.boxes[layout.format];
     const original = structuredClone(box);
-    drag = { box, original, x, y, handle, bounds, crop: event.altKey || cropMode, placement: sourcePlacement(original, canvas, source.media) };
+    drag = { box, original, x, y, handle, bounds, before: layoutState(), scene: currentScene(),
+      crop: event.altKey || cropMode, placement: sourcePlacement(original, canvas, source.media) };
+    layout.editingDrag = true;
+    refreshHistory();
     screen.setPointerCapture(event.pointerId);
     renderSources();
   });
@@ -380,7 +474,7 @@ function editingView(layout) {
     if (drag.kind === 'crop') {
       trimByDrag(box, placement, handle ?? nearestEdge(placement.visible, x, y, bounds), dx, dy);
     } else if (drag.kind === 'resize') {
-      resizeBox(box, original, handle, dx, dy);
+      resizeBox(box, original, handle, dx, dy, event.shiftKey ? placement : null);
     } else {
       const visible = placement?.visible ?? original;
       const rect = { ...visible, x: visible.x + dx, y: visible.y + dy };
@@ -407,14 +501,16 @@ function editingView(layout) {
     renderLayer();
   });
   screen.addEventListener('lostpointercapture', () => {
-    const edited = drag?.kind;
+    const completed = drag;
     drag = null;
     guides.hidden = true;
     measure.hidden = true;
     layout.trimming = false;
+    layout.editingDrag = false;
     delete screen.dataset.panning;
     paintOverlay(layout);
-    if (edited) queueSave();
+    if (completed?.kind && completed.scene === currentScene()) commitLayout(completed.before);
+    refreshHistory();
   });
 }
 
@@ -435,6 +531,8 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   if (format === 'vertical') {
     element.querySelector('.camera-controls').hidden = false;
     layout.cameraButton.addEventListener('click', () => toggleCamera(layout));
+    layout.windowButton = element.querySelector('.vertical-window');
+    layout.windowButton.addEventListener('click', () => openVerticalWindow(layout));
   }
   layout.mode.value = format === 'horizontal' ? 'record' : 'off';
   layout.mode.addEventListener('change', () => {
@@ -459,6 +557,10 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     layout.resize();
     queueSave();
   });
+  layout.streamQuality.addEventListener('change', () => {
+    currentScene().outputs[format].streamQuality = layout.streamQuality.value;
+    queueSave();
+  });
   layout.resize();
   layout.stop = element.querySelector('.stop');
   layout.stop.addEventListener('click', () => stopOutput(layout));
@@ -475,6 +577,7 @@ function prepareAudio() {
       layout.audioOutput = audio.createMediaStreamDestination();
       mix.connect(layout.audioOutput);
     });
+    syncMusic();
   }
 }
 
@@ -515,6 +618,8 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
   source.audible ??= source.kind === 'device' || source.kind === 'audioinput' || source.kind === 'audio';
   source.boxes ??= Object.fromEntries([...layouts.keys()].map(key => {
     const box = source.kind === 'chat' ? (key === 'horizontal' ? { x: 66, y: 46, w: 31, h: 49 } : { x: 8, y: 60, w: 84, h: 32 }) :
+      source.kind === 'followers' ? (key === 'horizontal' ? { x: 4, y: 8, w: 36, h: 15 } : { x: 7, y: 9, w: 86, h: 14 }) :
+      isStreamTool(source.kind) ? (key === 'horizontal' ? { x: 53, y: 12, w: 42, h: 70 } : { x: 7, y: 16, w: 86, h: 55 }) :
       source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
     return [key, { ...box, visible: true, fit: 'contain', crop: emptyCrop(), order: (ordered(key).at(-1)?.boxes[key].order ?? -1) + 1 }];
@@ -657,6 +762,12 @@ for (const button of document.querySelectorAll('[data-add]')) {
     const formats = addFormats();
     $('#source-dialog').close();
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
+    if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
+    if (isStreamTool(kind)) {
+      addSource({ kind, name: streamToolLabel(kind) }, formats);
+      streamTools.open();
+      return;
+    }
     if (kind === 'chat') {
       addSource({ kind, name: 'Chat combinado' }, formats);
       if (!chatWidget.serialize()) chatWidget.open();
@@ -950,7 +1061,19 @@ function removeSource(source) {
 
 const monitorEnabled = (kind, preference) => preference ?? ['device', 'audioinput', 'audio', 'video'].includes(kind);
 
+function syncMusic() {
+  const routes = new Map();
+  for (const layout of layouts.values()) {
+    const scene = layout.program?.scene ?? (isPresent(layout.format) ? currentScene() : null);
+    if (!scene || !layout.audioOutput) continue;
+    if (!routes.has(scene)) routes.set(scene, []);
+    routes.get(scene).push(layout.audioOutput);
+  }
+  backgroundMusic.setRoutes(routes);
+}
+
 function applyVolume() {
+  syncMusic();
   const inputs = [microphone, ...liveSources.values()].filter(source => source?.meter);
   const routes = new Map();
   const monitor = new Map();
@@ -1036,7 +1159,10 @@ function renderMixer() {
         loop.setAttribute('aria-pressed', source.loop);
         queueSave();
       });
-      row.append(play, loop);
+      const mediaControls = document.createElement('div');
+      mediaControls.className = 'actions';
+      mediaControls.append(play, loop);
+      row.append(mediaControls);
     }
     return row;
   }));
@@ -1058,9 +1184,49 @@ function reorder(source, target, format) {
   if (current < 0 || target < 0 || target >= layerOrder.length) return;
   layerOrder.splice(current, 1);
   layerOrder.splice(target, 0, source);
-  layerOrder.forEach((item, index) => { item.boxes[format].order = index; });
+  editLayout(() => layerOrder.forEach((item, index) => { item.boxes[format].order = index; }));
   renderSources();
-  queueSave();
+}
+
+function sourceVisibility(source) {
+  const group = document.createElement('div');
+  group.className = 'source-visibility';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', `Visibilidad de ${source.name}`);
+  const choices = [
+    { key: 'horizontal', label: 'Horizontal', text: 'H', formats: ['horizontal'] },
+    { key: 'vertical', label: 'Vertical', text: 'V', formats: ['vertical'] },
+    { key: 'both', label: 'Ambos formatos', formats: ['horizontal', 'vertical'] }
+  ].map(choice => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = choice.text ? 'visibility-format' : 'eye';
+    button.dataset.visibility = choice.key;
+    if (choice.text) button.textContent = choice.text;
+    else button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/><path class="eye-slash" d="m3 3 18 18"/></svg>';
+    const formats = choice.formats.filter(format => included(source, format));
+    button.disabled = formats.length === 0;
+    button.setAttribute('aria-label', `${source.name} · ${formats.length === 1 ? (formats[0] === 'horizontal' ? 'Horizontal' : 'Vertical') : choice.label}`);
+    group.append(button);
+    return { button, choice, formats };
+  });
+  function refresh() {
+    for (const { button, formats, choice } of choices) {
+      const visible = formats.filter(format => source.boxes[format].visible).length;
+      const label = formats.length === 1 ? formats[0] : choice.label.toLowerCase();
+      button.setAttribute('aria-pressed', visible > 0 && visible < formats.length ? 'mixed' : String(visible > 0));
+      button.title = formats.length ? `${visible ? 'Ocultar' : 'Mostrar'} en ${label}` : `La fuente no está incluida en ${label}`;
+    }
+  }
+  for (const { button, formats } of choices) button.addEventListener('click', () => {
+    const show = !formats.some(format => source.boxes[format].visible);
+    editLayout(() => { for (const format of formats) source.boxes[format].visible = show; });
+    refresh();
+    renderLayer();
+    updateOutputButtons();
+  });
+  refresh();
+  return group;
 }
 
 function renderSources() {
@@ -1076,15 +1242,6 @@ function renderSources() {
     button.textContent = source.name;
     button.setAttribute('aria-pressed', source === selected);
     button.addEventListener('click', () => { selected = source; cropMode = false; renderSources(); });
-    const eye = document.createElement('button');
-    eye.type = 'button';
-    eye.className = 'eye';
-    eye.hidden = !isVisual(source);
-    const box = source.boxes[format];
-    eye.setAttribute('aria-label', `${box.visible ? 'Ocultar' : 'Mostrar'} ${source.name}`);
-    eye.title = box.visible ? 'Ocultar en esta composición' : 'Mostrar en esta composición';
-    eye.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>${box.visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`);
-    eye.addEventListener('click', () => { box.visible = !box.visible; renderSources(); queueSave(); });
     row.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', source.id));
     row.addEventListener('dragover', event => event.preventDefault());
     row.addEventListener('drop', event => {
@@ -1092,7 +1249,8 @@ function renderSources() {
       const dragged = sources.find(item => item.id === event.dataTransfer.getData('text/plain'));
       if (dragged && dragged !== source) reorder(dragged, ordered(format).indexOf(source), format);
     });
-    row.append(button, eye);
+    row.append(button);
+    if (isVisual(source)) row.append(sourceVisibility(source));
     const videoTrack = source.kind === 'device' && source.stream?.getVideoTracks()[0];
     if (videoTrack || (captureNames[source.kind] && !source.stream) || (source.asset && !source.media)) {
       const note = document.createElement('span');
@@ -1113,6 +1271,85 @@ function renderSources() {
 }
 
 const selectedBox = () => selected?.boxes[$('#edit-format').value];
+const effectCircle = $('#effect-circle');
+const effectFeather = $('#effect-feather');
+const effectFrame = $('#effect-frame');
+const effectFile = $('#effect-frame-file');
+const frameImages = new Map();
+let frameLibrarySize;
+
+function isPng(asset) {
+  return asset.type === 'image/png' || /\.png$/i.test(asset.name);
+}
+
+function frameImage(id) {
+  const asset = library.get(id);
+  if (!asset) return;
+  if (!frameImages.has(id)) {
+    const entry = {};
+    frameImages.set(id, entry);
+    void createImageBitmap(asset.file).then(bitmap => { entry.bitmap = bitmap; }).catch(() => {});
+  }
+  return frameImages.get(id).bitmap;
+}
+
+function renderMediaEffects(box) {
+  const panel = $('#media-effects');
+  panel.hidden = !isVisual(selected) || isCanvasWidget(selected.kind);
+  if (panel.hidden) return;
+  if (frameLibrarySize !== library.size) {
+    frameLibrarySize = library.size;
+    effectFrame.replaceChildren(new Option('Sin marco', ''), ...[...library.values()]
+      .filter(isPng).map(asset => new Option(asset.name, asset.id)));
+  }
+  const effects = box.effects;
+  effectCircle.checked = Boolean(effects?.circle);
+  effectFeather.value = effects?.feather ?? 16;
+  $('#effect-feather-control').hidden = !effectCircle.checked;
+  effectFrame.value = effects?.frameId ?? '';
+}
+
+effectCircle.addEventListener('change', () => {
+  const box = selectedBox();
+  editLayout(() => { (box.effects ??= {}).circle = effectCircle.checked; });
+  renderMediaEffects(box);
+});
+effectFeather.addEventListener('change', () => {
+  if (!effectFeather.validity.valid || !Number.isFinite(effectFeather.valueAsNumber)) return;
+  editLayout(() => { (selectedBox().effects ??= {}).feather = effectFeather.valueAsNumber; });
+});
+effectFrame.addEventListener('change', () => {
+  editLayout(() => { (selectedBox().effects ??= {}).frameId = effectFrame.value; });
+});
+$('#effect-frame-import').addEventListener('click', () => effectFile.click());
+effectFile.addEventListener('change', async () => {
+  const [file] = effectFile.files;
+  effectFile.value = '';
+  const sourceId = selected?.id;
+  const scene = currentScene();
+  const format = $('#edit-format').value;
+  if (!file || !sourceId) return;
+  try {
+    const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    if (signature.join(',') !== '137,80,78,71,13,10,26,10') throw new Error('El archivo debe ser un PNG.');
+    const bitmap = await createImageBitmap(file);
+    let asset;
+    try { asset = await addMedia(file); }
+    catch (error) { bitmap.close(); throw error; }
+    library.set(asset.id, asset);
+    frameImages.set(asset.id, { bitmap });
+    const layers = scene === currentScene() ? sources : scene.layers;
+    const box = layers.find(layer => layer.id === sourceId)?.boxes[format];
+    if (box) {
+      const assignFrame = () => { (box.effects ??= {}).frameId = asset.id; };
+      if (scene === currentScene()) editLayout(assignFrame);
+      else assignFrame();
+    }
+    renderLayer();
+    queueSave();
+  } catch (error) { feedback(`No se pudo importar el marco. ${error.message}`, true); }
+});
+
 const geometry = document.querySelectorAll('[data-geometry]');
 const cropInputs = document.querySelectorAll('[data-crop]');
 
@@ -1130,9 +1367,11 @@ function renderLayer() {
     [...layouts.keys()].find(format => included(selected, format));
   $('#text-label').hidden = selected.text === undefined;
   $('#chat-source-options').hidden = selected.kind !== 'chat';
-  $('#fit-label').hidden = selected.kind === 'chat';
+  $('#follower-options').hidden = selected.kind !== 'followers';
+  $('#fit-label').hidden = isCanvasWidget(selected.kind);
+  renderMediaEffects(box);
   $('#text-value').value = selected.text ?? '';
-  $('#crop-mode').disabled = selected.text !== undefined || selected.kind === 'chat' || !isVisual(selected);
+  $('#crop-mode').disabled = isCanvasWidget(selected.kind) || !isVisual(selected);
   $('#crop-mode').setAttribute('aria-pressed', cropMode);
   $('#crop-values').hidden = !cropMode;
   $('#reset-crop').disabled = !Object.values(box.crop).some(Boolean);
@@ -1152,7 +1391,7 @@ $('#edit-format').addEventListener('change', () => {
 });
 $('#layer-scope').addEventListener('change', event => {
   const formats = scopeFormats(event.target.value);
-  for (const format of layouts.keys()) selected.boxes[format].included = formats.includes(format);
+  editLayout(() => { for (const format of layouts.keys()) selected.boxes[format].included = formats.includes(format); });
   const current = $('#edit-format');
   if (!formats.includes(current.value)) {
     const next = formats.find(isPresent);
@@ -1160,44 +1399,58 @@ $('#layer-scope').addEventListener('change', event => {
     else selected = undefined;
   }
   renderSources();
-  queueSave();
 });
 for (const input of geometry) input.addEventListener('change', () => {
   const box = selectedBox();
   const { geometry: key } = input.dataset;
   if (input.value.length && Number.isFinite(input.valueAsNumber)) {
-    if (key === 'w' || key === 'h') {
-      box[key] = clamp(input.valueAsNumber, Number(input.min), 10000);
-      delete box.content;
-    } else box[key] = clamp(input.valueAsNumber, -10000, 10000);
+    editLayout(() => {
+      if (key === 'w' || key === 'h') {
+        box[key] = clamp(input.valueAsNumber, Number(input.min), 10000);
+        delete box.content;
+      } else box[key] = clamp(input.valueAsNumber, -10000, 10000);
+    });
   }
   renderLayer();
-  queueSave();
 });
 for (const input of cropInputs) input.addEventListener('change', () => {
   const box = selectedBox();
   const canvas = layouts.get($('#edit-format').value).canvas;
-  if (Number.isFinite(input.valueAsNumber)) trimByValue(box, sourcePlacement(box, canvas, selected.media), input.dataset.crop, input.valueAsNumber);
+  if (Number.isFinite(input.valueAsNumber)) {
+    editLayout(() => trimByValue(box, sourcePlacement(box, canvas, selected.media), input.dataset.crop, input.valueAsNumber));
+  }
   renderLayer();
-  queueSave();
 });
 $('#crop-mode').addEventListener('click', () => { cropMode = !cropMode; renderLayer(); });
 $('#reset-crop').addEventListener('click', () => {
   const box = selectedBox();
   const canvas = layouts.get($('#edit-format').value).canvas;
-  resetCrop(box, sourcePlacement(box, canvas, selected.media));
+  editLayout(() => resetCrop(box, sourcePlacement(box, canvas, selected.media)));
   renderLayer();
-  queueSave();
 });
 $('#fit').addEventListener('change', event => {
   const box = selectedBox();
-  box.fit = event.target.value;
-  delete box.content;
+  editLayout(() => {
+    box.fit = event.target.value;
+    delete box.content;
+  });
   renderLayer();
+});
+let textBeforeEdit;
+$('#text-value').addEventListener('input', event => {
+  if (!selected) return;
+  if (!textBeforeEdit) textBeforeEdit = layoutState();
+  selected.text = event.target.value;
   queueSave();
 });
-$('#text-value').addEventListener('input', event => { selected.text = event.target.value; queueSave(); });
-$('#source-name').addEventListener('change', event => { selected.name = event.target.value.trim() || selected.name; renderSources(); queueSave(); });
+$('#text-value').addEventListener('blur', () => {
+  if (textBeforeEdit) commitLayout(textBeforeEdit);
+  textBeforeEdit = null;
+});
+$('#source-name').addEventListener('change', event => {
+  editLayout(() => { selected.name = event.target.value.trim() || selected.name; });
+  renderSources();
+});
 $('#reconnect-source').addEventListener('click', async () => {
   try {
     if (['device', 'audioinput'].includes(selected.kind)) await showDevices(selected.kind, selected);
@@ -1221,6 +1474,14 @@ function drawLayer(context, canvas, source, box, text, chat) {
     chatWidget.draw(context, x, y, w, h, chat);
     return;
   }
+  if (source.kind === 'followers') {
+    followerAlerts.draw(context, x, y, w, h, chat);
+    return;
+  }
+  if (isStreamTool(source.kind)) {
+    streamTools.draw(chat.scene, source.kind, context, x, y, w, h);
+    return;
+  }
   if (text !== undefined) {
     context.fillStyle = '#173e33';
     context.fillRect(x, y, w, h);
@@ -1240,13 +1501,20 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const sy = height * crop.top / 100;
   const sw = width * (100 - crop.left - crop.right) / 100;
   const sh = height * (100 - crop.top - crop.bottom) / 100;
-  const { area } = placement;
+  const { area, visible } = placement;
   context.save();
   context.beginPath();
   context.rect(x, y, w, h);
   context.clip();
-  context.drawImage(media, sx, sy, sw, sh, area.x * canvas.width / 100, area.y * canvas.height / 100,
-    area.w * canvas.width / 100, area.h * canvas.height / 100);
+  const destination = [area.x * canvas.width / 100, area.y * canvas.height / 100,
+    area.w * canvas.width / 100, area.h * canvas.height / 100];
+  const effects = box.effects;
+  if (effects?.circle || effects?.frameId) {
+    drawMediaEffects(context, media, [sx, sy, sw, sh], destination, {
+      x: visible.x * canvas.width / 100, y: visible.y * canvas.height / 100,
+      w: visible.w * canvas.width / 100, h: visible.h * canvas.height / 100
+    }, effects, frameImage(effects.frameId));
+  } else context.drawImage(media, sx, sy, sw, sh, ...destination);
   context.restore();
 }
 
@@ -1274,20 +1542,24 @@ function drawPasteboard(layout, layers, chat) {
   layout.pasteboardDrawn = true;
 }
 
-function draw(layout, context = layout.context, showOverflow = true) {
+function draw(layout, context = layout.context, showOverflow = true, programCanvas) {
   const { canvas } = context;
   const { format } = layout;
-  context.fillStyle = '#0b1010';
-  context.fillRect(0, 0, canvas.width, canvas.height);
+  if (programCanvas) context.drawImage(programCanvas, 0, 0, canvas.width, canvas.height);
+  else {
+    context.fillStyle = '#0b1010';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
   const overflow = showOverflow ? [] : null;
-  const chat = { preview: !outputRunning(layout) && !cameraRunning(layout), twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
+  const chat = { scene: layout.program?.scene ?? currentScene(), preview: !outputRunning(layout) && !cameraRunning(layout) && !verticalWindowOpen(layout),
+    twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
     if (!box.visible || !isVisual(source)) continue;
-    drawLayer(context, canvas, source, box, layer.text, chat);
+    if (!programCanvas) drawLayer(context, canvas, source, box, layer.text, chat);
     if (overflow && editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
       overflow.push({ source, box, text: layer.text });
     }
@@ -1308,6 +1580,7 @@ async function switchScene(id) {
     updatePrograms(previous, scene.outputs);
   }
   switchingScene = true;
+  refreshHistory();
   updateSceneControls();
   updateOutputButtons();
   try {
@@ -1320,6 +1593,9 @@ async function switchScene(id) {
     });
     sources.splice(0, sources.length, ...next);
     sceneId = id;
+    streamTools.activate(scene);
+    backgroundMusic.activate(scene);
+    syncMusic();
     selected = sources.at(-1);
     cropMode = false;
     const missing = next.filter(source => source.asset && !source.media);
@@ -1337,6 +1613,7 @@ async function switchScene(id) {
     renderSources();
   } finally {
     switchingScene = false;
+    refreshHistory();
     updateSceneControls();
     updateOutputButtons();
     queueSave();
@@ -1387,7 +1664,9 @@ $('#scene-form').addEventListener('submit', async event => {
     return;
   }
   const id = crypto.randomUUID();
-  scenes.set(id, { id, name, outputs, layers: sceneOperation === 'copy' ? snapshot() : [] });
+  const copy = sceneOperation === 'copy';
+  scenes.set(id, { id, name, outputs, layers: copy ? snapshot() : [],
+    music: copy ? structuredClone(previous.music) : {}, streamTools: copy ? structuredClone(previous.streamTools) : {} });
   await switchScene(id);
 });
 
@@ -1395,28 +1674,87 @@ $('#scene-form').addEventListener('submit', async event => {
 const framePeriod = 1000 / 30;
 let nextFrame = performance.now() + framePeriod;
 let previewTick = 0;
+let previewRequest;
+
+function openVerticalWindow(layout) {
+  if (verticalWindowOpen(layout)) {
+    layout.projector.window.focus();
+    return;
+  }
+  const height = Math.min(900, Math.floor(screen.availHeight * .88));
+  const width = Math.round(height * 9 / 16);
+  const popup = window.open('', 'MasterRecVerticalProgram', `popup,width=${width},height=${height}`);
+  if (!popup) {
+    feedback('Permite las ventanas emergentes de Broadcast para abrir la salida vertical.', true);
+    return;
+  }
+  const doc = popup.document;
+  doc.title = 'MasterRec · Ventana vertical';
+  doc.documentElement.lang = 'es';
+  doc.body.style.cssText = 'margin:0;background:#000;display:grid;place-items:center;min-height:100vh;overflow:hidden';
+  const canvas = doc.createElement('canvas');
+  canvas.style.cssText = 'display:block;width:min(100vw,56.25vh);height:min(100vh,177.7778vw)';
+  canvas.setAttribute('aria-label', 'Salida vertical de MasterRec');
+  doc.body.replaceChildren(canvas);
+  const projector = { window: popup, context: canvas.getContext('2d', { alpha: false }) };
+  layout.projector = projector;
+  layout.windowButton.setAttribute('aria-pressed', 'true');
+  popup.addEventListener('pagehide', () => {
+    if (layout.projector !== projector) return;
+    layout.projector = null;
+    if (!hasProgramOutput(layout)) layout.program = null;
+    layout.windowButton.setAttribute('aria-pressed', 'false');
+  }, { once: true });
+  popup.focus();
+}
+
+function paintVerticalWindow(layout, program) {
+  const projector = layout.projector;
+  if (!projector || projector.window.closed) return;
+  const { context } = projector;
+  const { canvas } = context;
+  if (canvas.width !== layout.canvas.width || canvas.height !== layout.canvas.height) {
+    canvas.width = layout.canvas.width;
+    canvas.height = layout.canvas.height;
+  }
+  draw(layout, context, false, program);
+}
+
+function paintPreviews() {
+  previewRequest = undefined;
+  for (const layout of layouts.values()) {
+    if (!isPresent(layout.format) && !hasProgramOutput(layout)) continue;
+    const canvas = layout.session?.context.canvas ?? (verticalWindowOpen(layout) ? layout.projector.context.canvas : layout.cameraSession?.context.canvas);
+    draw(layout, layout.context, true, canvas);
+  }
+}
+
+function markFrame(session) {
+  const now = performance.now();
+  if (session.lastFrame !== undefined) {
+    const gap = Math.round(now - session.lastFrame);
+    session.maxFrameGap = Math.max(session.maxFrameGap ?? 0, gap);
+    session.recentFrameGap = Math.max(session.recentFrameGap ?? 0, gap);
+  }
+  session.lastFrame = now;
+}
+
 function drawFrame() {
   const vertical = layouts.get('vertical');
   const horizontal = layouts.get('horizontal');
   const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
   const programActive = hasProgramOutput(vertical) || hasProgramOutput(horizontal);
-  previewTick = (previewTick + 1) % 6;
   for (const layout of cameraActive ? [vertical, horizontal] : [horizontal, vertical]) {
-    if (!hasProgramOutput(layout) && !isPresent(layout.format)) continue;
-    if (programActive && !hasProgramOutput(layout) && previewTick % 3 !== 0) continue;
+    const output = layout.session;
     const camera = layout.cameraSession;
-    const cameraOnly = camera && !camera.stopping && !outputRunning(layout);
-    const showOverflow = !programActive || previewTick === 0;
-    if (cameraOnly) {
-      draw(layout, camera.context, showOverflow);
-      if (previewTick % 2 === 0) layout.context.drawImage(camera.context.canvas, 0, 0, layout.canvas.width, layout.canvas.height);
-    } else draw(layout, layout.context, showOverflow);
-    layout.session?.requestFrame?.();
+    const program = output && !output.stopping ? output.context : null;
+    if (program) draw(layout, program, false);
     if (camera && !camera.stopping) {
-      if (!cameraOnly) {
+      if (program) {
         const { width, height } = camera.context.canvas;
-        camera.context.drawImage(layout.canvas, 0, 0, width, height);
-      }
+        camera.context.drawImage(program.canvas, 0, 0, width, height);
+      } else draw(layout, camera.context, false);
+      markFrame(camera);
       if (camera.fastCamera) {
         if (camera.queued < 512 * 1024) {
           try { camera.fastCamera.encode(camera.context.canvas); }
@@ -1424,6 +1762,15 @@ function drawFrame() {
         }
       } else camera.requestFrame?.();
     }
+    if (program) {
+      markFrame(output);
+      output.requestFrame?.();
+    }
+    paintVerticalWindow(layout, program?.canvas ?? (camera && !camera.stopping && camera.context.canvas.width === layout.canvas.width ? camera.context.canvas : undefined));
+  }
+  previewTick = (previewTick + 1) % 3;
+  if (!document.hidden && (!programActive || previewTick === 0) && previewRequest === undefined) {
+    previewRequest = requestAnimationFrame(paintPreviews);
   }
   const now = performance.now();
   nextFrame += framePeriod;
@@ -1441,7 +1788,8 @@ function sendOutputChunk(layout, session, data, camera) {
   if (!data.size || session.error) return;
   session.queued += data.size;
   if (session.queued > 24 * 1024 * 1024) {
-    failOutput(layout, session, 'La salida dejó de aceptar video a tiempo.', camera);
+    session.inputBacklog = true;
+    failOutput(layout, session, 'El codificador dejó de recibir video local a tiempo. Abre Ver registro para consultar el motivo.', camera);
     return;
   }
   session.sending = session.sending.then(async () => {
@@ -1465,15 +1813,15 @@ async function beginOutput(layout, starting, camera = false) {
     const destinations = ['stream', 'both'].includes(mode) ? await streamDestinations.resolve(settings.destinations) : [];
     if (starting.cancelled) return;
     starting.twitchChat = destinations.some(destination => destination.platform === 'twitch');
-    draw(layout);
-    let canvas = layout.canvas;
+    const cameraMime = 'video/mp4;codecs=avc1';
+    const cameraMp4 = camera && MediaRecorder.isTypeSupported(cameraMime);
+    const canvas = document.createElement('canvas');
+    canvas.width = camera ? 720 : layout.canvas.width;
+    canvas.height = camera ? 1280 : layout.canvas.height;
+    context = canvas.getContext('2d', { alpha: false });
+    draw(layout, context, false);
     if (camera) {
-      canvas = document.createElement('canvas');
-      canvas.width = 720;
-      canvas.height = 1280;
-      context = canvas.getContext('2d', { alpha: false });
-      context.drawImage(layout.canvas, 0, 0, canvas.width, canvas.height);
-      const createEncoder = await createCameraEncoder();
+      const createEncoder = cameraMp4 ? null : await createCameraEncoder();
       if (starting.cancelled) return;
       if (createEncoder) {
         let session;
@@ -1508,15 +1856,16 @@ async function beginOutput(layout, starting, camera = false) {
     if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
     const quality = camera ? 720 : Number(layout.quality.value);
     const videoBitsPerSecond = quality === 1080 ? 14_000_000 : 7_000_000;
-    const useMp4 = destinations.length > 1 && MediaRecorder.isTypeSupported(multistreamMime);
+    const useMp4 = cameraMp4 || ((mode === 'record' || mode === 'both' || destinations.length > 1) && MediaRecorder.isTypeSupported(avcCaptureMime));
     if (useMp4) {
       try {
-        recorder = new MediaRecorder(stream, { mimeType: multistreamMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
+        recorder = new MediaRecorder(stream, { mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
       } catch {}
     }
     const input = recorder ? 'mp4' : 'webm';
     recorder ??= new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
     output = await request('output', 'POST', { format: layout.format, quality, record: ['record', 'both'].includes(mode), camera,
+      streamQuality: mode === 'both' && settings.streamQuality === '720' ? 720 : undefined,
       input,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
@@ -1527,9 +1876,9 @@ async function beginOutput(layout, starting, camera = false) {
     session.stopped = new Promise(done => recorder.addEventListener('stop', done, { once: true }));
     recorder.addEventListener('dataavailable', ({ data }) => sendOutputChunk(layout, session, data, camera));
     recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
-    recorder.start(300);
+    recorder.start(camera ? 80 : 300);
     if (!camera) {
-      for (const input of [layout.mode, layout.quality]) input.disabled = true;
+      for (const input of [layout.mode, layout.quality, layout.streamQuality]) input.disabled = true;
       streamDestinations.render(layout, settings, true);
       layout.stop.hidden = false;
     }
@@ -1552,11 +1901,10 @@ async function endOutput(layout, camera = false) {
   outputStatus(layout, camera ? 'Deteniendo cámara…' : 'Finalizando…', '', camera);
   updateOutputButtons();
   try {
-    if (session.recorder && session.recorder.state !== 'inactive') session.recorder.stop();
-    await session.stopped;
-    await session.fastCamera?.flush().catch(error => { session.error = error.message; });
-    await session.sending;
-    const result = await request(`output/${session.id}/stop`, 'POST');
+    await drainOutput(session);
+    const result = await request(`output/${session.id}/stop`, 'POST', {
+      maxFrameGap: session.maxFrameGap, inputBacklog: session.inputBacklog
+    });
     if (session.error || result.state !== 'finished') throw new Error(session.error || result.message || 'Salida interrumpida.');
     const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
     const completion = result.file ? `Guardado: ${result.file}` :
@@ -1576,6 +1924,24 @@ async function endOutput(layout, camera = false) {
     syncOutput(layout, true);
     applyVolume();
     updateOutputButtons();
+  }
+}
+
+async function drainOutput(session) {
+  let timer;
+  try {
+    await Promise.race([(async () => {
+      if (session.recorder && session.recorder.state !== 'inactive') session.recorder.stop();
+      await session.stopped;
+      await session.fastCamera?.flush();
+      await session.sending;
+    })(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('La captura no respondió al detenerla. Se cerró esta salida.')), 6500);
+    })]);
+  } catch (error) {
+    session.error ??= error.message;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1668,9 +2034,12 @@ function pollOutput(layout, camera = false) {
       if (camera && Number.isFinite(result.cameraFps)) details.push(`${result.cameraFps} fps sin repetir`);
       else if (Number.isFinite(result.fps)) details.push(`${result.fps} fps ${camera ? 'entregados' : 'sin duplicar'}`);
       if (result.uploadKbps) details.push(`~${(result.uploadKbps / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} Mb/s de subida`);
+      if (session.recentFrameGap >= 100) details.push(`Pausa al componer: ${session.recentFrameGap} ms`);
+      session.recentFrameGap = 0;
       if (failed.length) details.push(`Fallaron: ${failed.join(', ')}`);
+      if (result.reconnecting) details.push('Intentando reconectar un destino');
       else if (result.congested) details.push('Hubo congestión en un destino');
-      outputStatus(layout, details.join(' · '), failed.length || result.congested ? 'failed' : 'active', camera);
+      outputStatus(layout, details.join(' · '), failed.length || result.congested || result.reconnecting ? 'failed' : 'active', camera);
     } else if (result.state === 'failed') {
       session.error = result.message;
       void endOutput(layout, camera);
@@ -1688,7 +2057,10 @@ window.addEventListener('beforeunload', event => {
   saveNow();
   if ([...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout))) event.preventDefault();
 });
-window.addEventListener('pagehide', saveNow);
+window.addEventListener('pagehide', () => {
+  saveNow();
+  layouts.get('vertical').projector?.window.close();
+});
 
 let initialScene;
 try {
@@ -1696,15 +2068,18 @@ try {
   initialScene = project?.sceneId;
   microphoneEnabled = project?.microphoneEnabled ?? true;
   for (const asset of media) library.set(asset.id, asset);
-  backgroundMusic.restore(project?.music);
+  const legacyMusicScene = project?.scenes?.find(scene => scene.id === initialScene) ?? project?.scenes?.[0];
   for (const scene of project?.scenes ?? []) {
     scene.outputs ??= defaultOutputs();
+    scene.music ??= scene === legacyMusicScene ? structuredClone(project.music ?? {}) : {};
+    scene.streamTools ??= structuredClone(project.streamTools ?? {});
     if (scene.outputs.vertical?.mode === 'camera') scene.outputs.vertical.mode = 'off';
     scenes.set(scene.id, scene);
   }
   streamDestinations.restore(project?.destinations);
   streamDestinations.migrate(scenes.values());
   void chatWidget.restore(project?.chat);
+  tts.restore(project?.tts);
   soundboard.restore(project?.sounds);
   restored = true;
 } catch (error) {

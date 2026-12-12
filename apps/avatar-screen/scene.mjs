@@ -932,7 +932,7 @@ function drawCandleWidget(ctx, now, widget) {
 
 const staticColors = ["#363844", "#535265", "#737286", "#9594a4", "#bbb9c5"];
 
-function drawTelevisionWidget(ctx, now, widget) {
+function drawTelevisionWidget(ctx, now, widget, clock, video) {
   drawWidgetTable(ctx);
   box(ctx, -44, 20, 12, 12, 3, "#392a2a");
   box(ctx, 32, 20, 12, 12, 3, "#392a2a");
@@ -943,8 +943,22 @@ function drawTelevisionWidget(ctx, now, widget) {
   if (widget.powered === false) return;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(-53, -49, 88, 57, 5);
+  const screen = { x: -53, y: -49, width: 88, height: 57 };
+  ctx.roundRect(screen.x, screen.y, screen.width, screen.height, 5);
   ctx.clip();
+  if (widget.source === "live") {
+    ctx.fillStyle = "#121116";
+    ctx.fillRect(screen.x, screen.y, screen.width, screen.height);
+    if (video?.readyState >= 2 && video.videoWidth && video.videoHeight) {
+      const { a: scaleX, d: scaleY } = ctx.getTransform();
+      const fit = Math.min(screen.width * scaleX / video.videoWidth, screen.height * scaleY / video.videoHeight);
+      const width = video.videoWidth * fit / scaleX;
+      const height = video.videoHeight * fit / scaleY;
+      ctx.drawImage(video, screen.x + (screen.width - width) / 2, screen.y + (screen.height - height) / 2, width, height);
+    }
+    ctx.restore();
+    return;
+  }
   const frame = Math.floor(now / 85);
   for (let row = 0; row < 15; row++) {
     for (let column = 0; column < 22; column++) {
@@ -1091,7 +1105,7 @@ function widgetBounds(name, sceneWidth, sceneHeight, widget, baseWidth, baseHeig
     left: margin + travelX * widget.x / 100, top: margin + travelY * widget.y / 100 };
 }
 
-function drawSceneProp(ctx, width, height, name, widget, now, clock) {
+function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo) {
   const prop = sceneProps[name];
   const unit = Math.min(width, height) / 680;
   const margin = unit * 12;
@@ -1100,7 +1114,7 @@ function drawSceneProp(ctx, width, height, name, widget, now, clock) {
   ctx.save();
   ctx.translate(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
   ctx.scale(bounds.width / prop.width, bounds.height / prop.height);
-  prop.draw(ctx, now, widget, clock);
+  prop.draw(ctx, now, widget, clock, televisionVideo);
   ctx.restore();
   return bounds;
 }
@@ -1199,7 +1213,9 @@ function drawFramedCharacter(ctx, face, hands, character, now, reaction, framing
   if (reaction) drawReactionAccents(ctx, stage);
 }
 
-export function renderAvatarWindow(ctx, face, hands, character = "route", now = 0, background, reaction, { transition, ticker, widgets } = {}) {
+export function renderAvatarWindow(ctx, face, hands, character = "route", now = 0, background, reaction, {
+  transition, ticker, widgets, televisionVideo
+} = {}) {
   const { width, height } = ctx.canvas;
   drawBackgroundTransition(ctx, width, height, background, transition, now, character === "potaje");
   const avatarHeight = ticker ? Math.round(height * .922) : height;
@@ -1211,7 +1227,7 @@ export function renderAvatarWindow(ctx, face, hands, character = "route", now = 
     if (name === "avatar") region = drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, widget);
     else if (name === "ticker" && ticker) region = drawTicker(ctx, width, height, ticker, now);
     else if (name === "text" && widget?.enabled) region = drawSceneText(ctx, width, height, widget);
-    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock);
+    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo);
     if (region) regions.push(region);
   }
   return { width, height, regions };

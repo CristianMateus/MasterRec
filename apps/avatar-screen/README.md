@@ -36,6 +36,16 @@ Arrastra desde un espacio vacío de la vista previa para dibujar un marco de sel
 
 **Carpet** añade una alfombra debajo del avatar por defecto. Puedes ajustarla y cambiar su capa como cualquier otro widget.
 
+### Mostrar B-roll en el televisor
+
+1. Abre la ventana de salida de Potaje Clippers con **Open output** y pon los clips al aire con **Take live**.
+2. En **Scene widgets → Television**, añade el televisor con **+** y abre sus ajustes con el lápiz.
+3. En **TV source**, elige **Live window or screen**. Pulsa **Choose window or screen**, selecciona la ventana de salida en el selector del navegador y confirma. También puedes elegir un monitor completo.
+
+El video se encuadra dentro del televisor sin recortarse y se ve en la vista previa y en **Avatar Capture**. El televisor muestra solo la imagen. Mantén abierta la ventana compartida y usa **Stop sharing** para desconectarla o **TV static** para volver a la estática. El modo se guarda por avatar. Al volver a abrir el estudio, el navegador te pedirá seleccionar la fuente de nuevo.
+
+### Otros widgets
+
 - **Countdown timer** permite definir la duración, iniciar, pausar, reanudar y reiniciar la cuenta regresiva.
 - **Spin wheel** permite escribir hasta diez opciones, girar la ruleta y mostrar la opción que salió.
 - **Counter** permite añadir una etiqueta, subir o bajar el conteo o volver a cero.

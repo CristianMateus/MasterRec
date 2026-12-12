@@ -28,20 +28,57 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
+## Deshacer y rehacer
+
+En el editor, usa **Ctrl+Z** para deshacer y **Ctrl+Y** o **Ctrl+Shift+Z** para rehacer. También hay botones junto a los controles de escena. Se guardan hasta 40 ajustes por escena durante la sesión, como mover, redimensionar, recortar, reordenar, cambiar la visibilidad o aplicar un efecto. Los campos de texto conservan sus atajos habituales mientras escribes.
+
+## Efectos de media
+
+Selecciona una fuente de imagen o video, incluida **Avatar Capture**, y elige primero **Horizontal** o **Vertical** en **Composición de fuentes**. En **Efectos del formato**, activa **Máscara circular** y ajusta **Difuminado del borde**. Con 0 %, el borde es nítido. La máscara toma el centro de la parte visible de la fuente.
+
+Usa **Importar PNG** para añadir un marco encima de la fuente o elígelo de la biblioteca. El marco acompaña a la fuente al moverla y redimensionarla. Con la máscara circular, el marco se ajusta al cuadrado que contiene el círculo. Elige **Sin marco** para retirarlo. Los efectos se guardan por fuente, escena y formato.
+
+## Texto a voz
+
+Abre **Texto a voz** debajo del mezclador. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
+
+La voz Ald (español de México) se sintetiza en tu PC con [Piper](https://github.com/OHF-Voice/piper1-gpl) y se mezcla en las salidas horizontal y vertical. Para instalarla en otra copia de MasterRec, usa PowerShell con Python 3.10 de 64 bits y ejecuta `powershell -ExecutionPolicy Bypass -File "apps/broadcast/Install TTS.ps1"` desde la raíz del repositorio. La descarga inicial queda en `apps/broadcast/.tts`. Se puede consultar la atribución y la procedencia de la voz en la [ficha del modelo Ald](https://huggingface.co/rhasspy/piper-voices/blob/4a409e3/es/es_MX/ald/medium/MODEL_CARD).
+
+## Alertas de seguidores
+
+Añade **Alertas de seguidores** como fuente. Elige **Ambos formatos** si quieres usarla en las dos salidas y cambia la posición desde **Composición de fuentes** en cada formato. En las propiedades de la fuente, elige Kick o TikTok y pulsa **Probar alerta** con las salidas detenidas.
+
+Las alertas reales usan la conexión de **Chat combinado** de Social Stream Ninja. Para Kick, activa su captura WebSocket autenticada. Para TikTok, activa una fuente de LIVE que capture los seguimientos. La tarjeta muestra el nombre y el logo de la plataforma, y usa las iniciales si el evento no trae una foto que se pueda cargar. [Eventos de Social Stream Ninja](https://socialstream.ninja/docs/event-reference.html)
+
+## Stream Tools
+
+Abre **Stream Tools** junto a los controles de escena. Añade **Encuesta por chat** o **Ruleta** como fuente y elige horizontal, vertical o ambos formatos. Puedes mover y redimensionar cada fuente por separado. Ambos formatos de una escena muestran el mismo resultado. Solo la encuesta de la escena seleccionada recibe votos. Al volver a una escena durante la misma sesión, recuperas su votación y el resultado de su ruleta. Stream Tools funciona con Avatar Studio cerrado.
+
+En **Fuentes**, **H** cambia la visibilidad horizontal, **V** la vertical y el ojo cambia ambas a la vez. La visibilidad se guarda por escena y el control solo afecta los formatos donde la fuente está incluida.
+
+- **Encuesta por chat** acepta de dos a seis opciones. Conecta el chat combinado, abre la votación y pide que escriban el número de la opción o `!voto 1`. Cuenta el primer voto de cada cuenta por plataforma. Cierra la votación para mostrar el resultado o usa **Quitar de pantalla** para limpiar la fuente.
+- **Ruleta** acepta de dos a diez opciones, una por línea. Pulsa **Girar ruleta** para elegir un solo resultado y celebrarlo con confeti en las salidas que incluyen la fuente.
+
+Broadcast guarda la pregunta, las opciones y la posición de las fuentes por escena. Al reabrir, puedes iniciar una votación nueva o volver a girar con la lista guardada. **Duplicar** copia los ajustes y permite editarlos por separado.
+
 ## Transmitir a varios destinos
 
 Activa Kick y YouTube en el mismo formato cuando quieras publicar la misma composición. Broadcast usa una sola codificación de salida para todos los destinos de ese formato. Para dos o más destinos, intenta capturar H.264 y AAC en el navegador. Si el navegador no admite ese formato, usa WebM.
 
+En **Grabar y transmitir**, **Calidad del directo** permite enviar 720p mientras **Calidad** conserva la resolución del archivo. Broadcast graba y transmite en procesos separados. Si el proceso de transmisión deja de aceptar video, Broadcast lo detiene y sigue guardando el archivo.
+
 Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. Como punto de partida, 720p30 con dos destinos usa unos 7,3 Mb/s antes de sumar la sobrecarga de red. Dos destinos a 1080p30 con Kick usan unos 12,3 Mb/s antes de esa sobrecarga.
 
 ## Cámara virtual vertical para TikTok LIVE Studio
+
+Como alternativa, pulsa **Ventana vertical** debajo del preview. En TikTok LIVE Studio añade una captura de ventana y elige **MasterRec · Ventana vertical**. La ventana muestra la composición limpia en 9:16 y se puede redimensionar. Mantén Broadcast abierto y utiliza una fuente de audio en TikTok LIVE Studio.
 
 1. Asegúrate de que Windows tenga instalada **OBS Virtual Camera** con OBS Studio. Si OBS tiene la cámara activada, detenla allí primero.
 2. En MasterRec, pulsa el icono de cámara bajo **Salida** y **Calidad** en la vista **Vertical**. Espera a que aparezca **OBS Virtual Camera activa**. La cámara entrega 720 × 1280 a 30 fps. Pulsa el mismo icono para apagarla.
 3. En TikTok LIVE Studio, elige **Add source → Camera → OBS Virtual Camera**. Si la fuente ya estaba abierta cuando iniciaste la cámara, vuelve a seleccionarla para que detecte la resolución vertical.
 4. Añade el micrófono y las demás entradas de audio que necesites en LIVE Studio. La cámara virtual transporta video. Inicia la emisión a TikTok desde LIVE Studio.
 
-Cuando el navegador admite WebCodecs H.264, la cámara usa codificación de baja latencia con preferencia por la GPU y muestra los FPS entregados. Broadcast usa la captura WebM como alternativa en navegadores sin ese codificador.
+La cámara usa H.264 si el navegador lo admite y WebM como alternativa. **Ver registro** incluye la mayor pausa del compositor de cada salida al detenerla.
 
 La cámara usa una cola corta para espaciar los cuadros cuando llegan en ráfagas. El indicador **fps sin repetir** y el registro distinguen los cuadros publicados de las repeticiones que hace el puente.
 
@@ -49,9 +86,11 @@ Durante el uso de la cámara, Broadcast da prioridad a la composición vertical 
 
 La cámara puede funcionar junto a las salidas de grabación o transmisión de ambos formatos. Los botones de inicio y detención de esas salidas controlan sus grabaciones y transmisiones.
 
+Al grabar sin transmitir, Broadcast guarda el H.264 y AAC del navegador directamente en MKV cuando ese formato está disponible. Esto evita recodificar las grabaciones mientras la cámara está activa. Una salida que deja de producir video se cierra por separado.
+
 ## Música de fondo
 
-En **Música de fondo**, debajo de las vistas previas, puedes elegir un archivo, reproducirlo o pausarlo, ajustar el volumen y activar la repetición. La pista, su volumen y la repetición se guardan en el perfil. La música se escucha en el computador y se mezcla con las salidas de Broadcast. TikTok LIVE Studio necesita su propia entrada de audio si ahí también quieres oírla.
+En **Música de fondo**, cada escena guarda su lista, volumen, repetición y orden aleatorio. Puedes añadir varias pistas y marcar cuáles quieres incluir. El modo aleatorio recorre las pistas activas antes de repetir y **Repetir lista** permite continuar cuando termina el recorrido. Si la música está sonando al cambiar de escena, Broadcast inicia la lista de la nueva escena si tiene pistas activas. Una escena sin pistas activas queda sin música. Cuando un formato mantiene una escena anterior al aire, conserva el audio de esa escena. La escucha local sigue la escena seleccionada. TikTok LIVE Studio necesita su propia entrada de audio si ahí también quieres oírla.
 
 ## Chat combinado
 

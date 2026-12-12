@@ -16,8 +16,14 @@ const messages = {
   camera_delivery: 'Conteo de cuadros publicados por la cámara virtual.',
   output_finished: 'La salida terminó.',
   output_failed: 'La salida terminó con un error.',
+  output_stalled: 'Se detuvo una salida que dejó de producir fotogramas.',
+  composition_gap: 'Mayor pausa entre cuadros enviados por el compositor durante esta salida.',
+  desktop_timeout: 'La ventana de Broadcast dejó de enviar señales de actividad.',
   target_failed: 'Falló un destino de la salida.',
   target_congested: 'Se llenó la cola de un destino. Broadcast descartó paquetes para mantener las demás salidas.',
+  target_reconnecting: 'FFmpeg está intentando restablecer la conexión con un destino.',
+  target_recovered: 'FFmpeg restableció la conexión con un destino.',
+  capture_backlog: 'Se llenó la cola local entre la composición y FFmpeg.',
   dns: 'No se pudo resolver el nombre del servidor.',
   tls: 'Falló la negociación o verificación TLS.',
   authorization: 'El servidor rechazó la autorización. Revisa la clave.',
@@ -45,7 +51,7 @@ export function createBroadcastLog(directory) {
   let pending = Promise.resolve();
   let available = true;
   let size;
-  function record(event, { format, platform, target, count, protocol, encoder, quality, frames, duplicate, dropped, transport } = {}) {
+  function record(event, { format, platform, target, count, protocol, encoder, quality, frames, duplicate, dropped, transport, gap } = {}) {
     if (!Object.hasOwn(messages, event)) return;
     const tags = [
       ['horizontal', 'vertical'].includes(format) ? format : null,
@@ -58,7 +64,8 @@ export function createBroadcastLog(directory) {
       transport === 'mp4' ? 'captura H.264/AAC' : transport === 'webm' ? 'captura VP8/Opus' : null,
       Number.isSafeInteger(frames) && frames >= 0 ? `${frames} fotogramas` : null,
       Number.isSafeInteger(duplicate) && duplicate >= 0 ? `${duplicate} duplicados` : null,
-      Number.isSafeInteger(dropped) && dropped >= 0 ? `${dropped} descartados` : null
+      Number.isSafeInteger(dropped) && dropped >= 0 ? `${dropped} descartados` : null,
+      Number.isSafeInteger(gap) && gap > 0 ? `${gap} ms` : null
     ].filter(Boolean);
     // Only known messages and allowlisted tags reach disk. FFmpeg stderr and URLs stay out of the log.
     const line = `${new Date().toISOString()} ${tags.length ? `[${tags.join(', ')}] ` : ''}${messages[event]}\n`;

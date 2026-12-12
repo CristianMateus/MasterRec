@@ -141,6 +141,20 @@
           <button id="widget-counter-reset" type="button">Reset counter</button>
         </div>
       </div>
+      <div id="widget-television-control" hidden>
+        <label for="widget-television-source">TV source</label>
+        <select id="widget-television-source">
+          <option value="static">TV static</option>
+          <option value="live">Live window or screen</option>
+        </select>
+        <div id="widget-television-share" hidden>
+          <div class="buttons">
+            <button id="widget-television-choose" type="button">Choose window or screen</button>
+            <button id="widget-television-stop" type="button" hidden>Stop sharing</button>
+          </div>
+          <p id="widget-television-status" role="status"></p>
+        </div>
+      </div>
       <div id="widget-position" class="widget-position">
         <label>Horizontal <input id="widget-x" type="range" min="0" max="100" step="0.1"></label>
         <label>Vertical <input id="widget-y" type="range" min="0" max="100" step="0.1"></label>

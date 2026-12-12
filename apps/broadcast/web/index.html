@@ -40,7 +40,33 @@
       <button type="button" id="rename-scene">Configurar escena</button>
       <button type="button" id="stream-destinations">Destinos de transmisión</button>
       <button type="button" id="broadcast-log">Ver registro</button>
+      <button type="button" id="open-stream-tools">Stream Tools</button>
+      <button type="button" id="undo-layout" title="Ctrl+Z" disabled>Deshacer</button>
+      <button type="button" id="redo-layout" title="Ctrl+Y o Ctrl+Shift+Z" disabled>Rehacer</button>
     </section>
+    <details class="panel" id="stream-tools">
+      <summary>Stream Tools</summary>
+      <div class="config stream-tool-controls">
+        <section aria-labelledby="poll-title">
+          <h2 id="poll-title">Encuesta por chat</h2>
+          <label>Pregunta<input id="poll-question" name="question" maxlength="110" placeholder="¿Qué hacemos ahora?"></label>
+          <label>Opciones, una por línea<textarea id="poll-options" name="pollOptions" rows="3" maxlength="430"></textarea></label>
+          <div class="actions">
+            <button type="button" class="primary" id="poll-toggle" disabled>Abrir votación</button>
+            <button type="button" id="poll-clear" disabled>Quitar de pantalla</button>
+            <button type="button" id="tools-chat">Configurar chat</button>
+          </div>
+          <p>Para votar, escribe el número de la opción o <code>!voto 1</code>.</p>
+          <p id="poll-status" role="status"></p>
+        </section>
+        <section aria-labelledby="wheel-title">
+          <h2 id="wheel-title">Ruleta</h2>
+          <label>Opciones, una por línea<textarea id="wheel-options" name="wheelOptions" rows="4" maxlength="710"></textarea></label>
+          <button type="button" class="primary" id="wheel-spin" disabled>Girar ruleta</button>
+          <p id="wheel-status" role="status">Lista para girar.</p>
+        </section>
+      </div>
+    </details>
     <div class="editor-column">
     <section class="panel previews" aria-label="Vistas previas">
       <template id="preview-template">
@@ -59,6 +85,7 @@
           <div class="config">
             <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
             <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
+            <label hidden>Calidad del directo<select data-field="streamQuality"><option value="">Igual a la grabación</option><option value="720">720p · 30 fps</option></select></label>
             <fieldset class="destination" hidden><legend>Destinos de transmisión</legend>
               <div class="destination-toggles"></div><button type="button">Administrar destinos</button>
             </fieldset>
@@ -68,27 +95,55 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>
             </button>
             <span class="camera-status" role="status"></span>
+            <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
           </div>
           <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
         </section>
       </template>
-      <p class="editor-help">Alt + arrastrar para recortar. Ctrl + rueda para acercar. Arrastra con el botón central para desplazar la vista.</p>
+      <p class="editor-help">Alt + arrastrar para recortar. Shift + tirador para estirar. Ctrl + rueda para acercar. Botón central para desplazar. Ctrl+Z para deshacer y Ctrl+Y para rehacer.</p>
     </section>
-    <section class="panel audio-panel" aria-labelledby="music-title">
-      <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Elegir pista</button></div>
-      <input id="music-file" type="file" accept="audio/*" hidden>
-      <p id="music-track">Ninguna pista seleccionada.</p>
-      <div class="music-controls">
-        <button id="music-play" type="button" disabled>Reproducir música</button>
-        <label>Volumen <input id="music-volume" type="range" min="0" max="100" value="25"></label>
-        <label class="check"><input id="music-loop" type="checkbox" checked> Repetir</label>
+    <section class="panel audio-panel" aria-labelledby="sound-title">
+      <div class="row"><h2 id="sound-title">Soundboard</h2><button type="button" id="add-sound">+ Añadir sonido</button></div>
+      <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button><button type="button" id="sound-monitor" class="speaker" aria-label="Escuchar soundboard en el computador" aria-pressed="true" title="Si activas esto, también podrás escucharlo en tu computador."></button></div>
+      <input type="file" id="sound-file" accept="audio/*" hidden>
+      <p id="sound-status" role="status"></p>
+      <div id="sound-slots" tabindex="0" role="region" aria-label="Sonidos del Soundboard"></div>
+      <template id="sound-template">
+        <div class="sound-slot">
+          <label>Nombre<input type="text" data-sound="name" maxlength="100"></label>
+          <label>Volumen<input type="range" data-sound="volume" min="0" max="100"></label>
+          <label class="check"><input type="checkbox" data-sound="loop"> Bucle</label>
+          <div class="actions">
+            <button type="button" data-sound="key">Asignar atajo</button>
+            <button type="button" data-sound="play">Reproducir</button>
+            <button type="button" data-sound="preview">Escuchar en privado</button>
+            <button type="button" data-sound="remove">Quitar</button>
+          </div>
+        </div>
+      </template>
+    </section>
+    <details class="panel audio-panel" id="tts">
+      <summary>Texto a voz</summary>
+      <p id="tts-voice"></p>
+      <div class="config">
+        <label>Velocidad (×)<input type="number" data-tts-setting="rate" min="0.65" max="1.5" step="0.05" value="1"></label>
+        <label>Pausa entre mensajes (s)<input type="number" data-tts-setting="pause" min="0" max="20" step="0.5" value="2"></label>
+        <label>Volumen<input type="range" data-tts-setting="volume" min="0" max="100" value="65"></label>
+        <label class="tts-monitor"><input type="checkbox" id="tts-monitor" checked> Escuchar a la par</label>
       </div>
-      <p id="music-status" role="status"></p>
-    </section>
-    <section class="panel audio-panel" aria-labelledby="mixer-title">
-      <h2 id="mixer-title">Mezclador</h2>
-      <div id="mixer"></div>
-    </section>
+      <form>
+        <label>Texto para leer<textarea rows="2" maxlength="250" required></textarea></label>
+        <div class="actions">
+          <button type="submit" value="public" disabled>Leer al aire</button>
+          <button type="submit" value="private" disabled>Escuchar en privado</button>
+          <button type="button" id="tts-stop" disabled>Detener y vaciar</button>
+        </div>
+      </form>
+      <p id="tts-status" role="status">Comprobando voz local…</p>
+      <div class="row"><h3>Chat combinado</h3><button type="button" id="tts-chat-configure">Configurar chat</button></div>
+      <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
+      <ol id="tts-messages"></ol>
+    </details>
     </div>
     <div class="editor-column">
     <aside class="panel sources">
@@ -103,13 +158,29 @@
           <button id="chat-configure" type="button">Configurar chat combinado</button>
           <p id="chat-source-status" role="status"></p>
         </div>
+        <div id="follower-options" hidden>
+          <div class="config">
+            <label>Plataforma de prueba<select id="follower-platform"><option value="kick">Kick</option><option value="tiktok">TikTok</option></select></label>
+            <button id="follower-test" type="button">Probar alerta</button>
+          </div>
+          <button id="follower-configure" type="button">Configurar chat combinado</button>
+          <p id="follower-status" role="status"></p>
+        </div>
         <div class="geometry">
           <label>X (%)<input data-geometry="x" type="number" step="0.1"></label>
           <label>Y (%)<input data-geometry="y" type="number" step="0.1"></label>
           <label>Ancho (%)<input data-geometry="w" type="number" min="1" step="0.1"></label>
           <label>Alto (%)<input data-geometry="h" type="number" min="1" step="0.1"></label>
         </div>
-        <label id="fit-label">Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option></select></label>
+        <label id="fit-label">Ajuste<select id="fit"><option value="contain">Mostrar completo</option><option value="cover">Llenar recuadro</option><option value="stretch">Estirar</option></select></label>
+        <fieldset id="media-effects" hidden>
+          <legend>Efectos del formato</legend>
+          <label class="check"><input type="checkbox" id="effect-circle"> Máscara circular</label>
+          <label id="effect-feather-control" hidden>Difuminado del borde (%)<input id="effect-feather" type="number" min="0" max="45" step="1" value="16"></label>
+          <label>Marco PNG<select id="effect-frame"><option value="">Sin marco</option></select></label>
+          <button id="effect-frame-import" type="button">Importar PNG</button>
+          <input id="effect-frame-file" type="file" accept=".png,image/png" hidden>
+        </fieldset>
         <div class="actions"><button type="button" id="crop-mode" aria-pressed="false">Recortar</button><button type="button" id="reset-crop">Restablecer recorte</button></div>
         <div class="geometry" id="crop-values" hidden>
           <label>Izquierda (%)<input data-crop="left" type="number" min="0" max="99" step="0.1"></label>
@@ -122,25 +193,24 @@
         <div class="actions"><button type="button" id="raise">Subir</button><button type="button" id="lower">Bajar</button><button type="button" id="remove">Quitar</button></div>
       </form>
     </aside>
-    <section class="panel audio-panel" aria-labelledby="sound-title">
-      <div class="row"><h2 id="sound-title">Soundboard</h2><button type="button" id="add-sound">+ Añadir sonido</button></div>
-      <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button><button type="button" id="sound-monitor" class="speaker" aria-label="Escuchar soundboard en el computador" aria-pressed="true" title="Si activas esto, también podrás escucharlo en tu computador."></button></div>
-      <input type="file" id="sound-file" accept="audio/*" hidden>
-      <p id="sound-status" role="status"></p>
-      <div id="sound-slots"></div>
-      <template id="sound-template">
-        <div class="sound-slot">
-          <label>Nombre<input type="text" data-sound="name" maxlength="100"></label>
-          <label>Volumen<input type="range" data-sound="volume" min="0" max="100"></label>
-          <label class="check"><input type="checkbox" data-sound="loop"> Bucle</label>
-          <div class="actions">
-            <button type="button" data-sound="key">Asignar atajo</button>
-            <button type="button" data-sound="play">Reproducir</button>
-            <button type="button" data-sound="preview">Escuchar en privado</button>
-            <button type="button" data-sound="remove">Quitar</button>
-          </div>
+    <section class="panel audio-panel" aria-labelledby="music-title">
+      <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Añadir pistas</button></div>
+      <input id="music-file" type="file" accept="audio/*" multiple hidden>
+      <p id="music-track">Esta escena no tiene música.</p>
+      <div class="music-controls">
+        <div class="actions">
+          <button id="music-play" type="button" disabled>Reproducir música</button>
         </div>
-      </template>
+        <label>Volumen <input id="music-volume" type="range" min="0" max="100" value="25"></label>
+        <label class="check"><input id="music-loop" type="checkbox" checked> Repetir lista</label>
+        <label class="check music-shuffle"><input id="music-shuffle" type="checkbox"> Orden aleatorio</label>
+      </div>
+      <ul id="music-list" aria-label="Pistas de esta escena"></ul>
+      <p id="music-status" role="status"></p>
+    </section>
+    <section class="panel audio-panel" aria-labelledby="mixer-title">
+      <h2 id="mixer-title">Mezclador</h2>
+      <div id="mixer"></div>
     </section>
     </div>
     <footer class="panel bottom">
@@ -194,6 +264,9 @@
       <button type="button" data-add="media">Archivo de imagen, video o audio</button>
       <button type="button" data-add="text">Texto</button>
       <button type="button" data-add="chat">Chat combinado</button>
+      <button type="button" data-add="followers">Alertas de seguidores</button>
+      <button type="button" data-add="poll">Encuesta por chat</button>
+      <button type="button" data-add="wheel">Ruleta</button>
     </div>
     <input type="file" id="media" accept="video/*,image/*,audio/*" hidden>
     <label>Archivo guardado<select id="media-library"></select></label>
