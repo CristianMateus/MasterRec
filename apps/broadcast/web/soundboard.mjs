@@ -19,6 +19,10 @@ export function createSoundboard({ request, getAudio, library, save }) {
   const speaker = $('#sound-monitor');
   speaker.append($('#speaker-icon').content.cloneNode(true));
   let slots = [];
+  let cues = [];
+  let runCue;
+  let renderBinding;
+  const shortcuts = () => [...slots, ...cues];
   let monitor = true;
   let enabled = true;
   let monitorGain;
@@ -124,6 +128,11 @@ export function createSoundboard({ request, getAudio, library, save }) {
       }
       for (const event of result.events) {
         after = Math.max(after, event.sequence);
+        const cue = cues.find(item => item.id === event.id);
+        if (cue) {
+          runCue(cue);
+          continue;
+        }
         const slot = slots.find(item => item.id === event.id);
         if (!slot) continue;
         await action(async () => {
@@ -141,7 +150,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
 
   function sync() {
     registration = registration.then(async () => {
-      const bindings = enabled ? slots.filter(slot => slot.binding).map(slot => ({ id: slot.id, ...slot.binding })) : [];
+      const bindings = enabled ? shortcuts().filter(slot => slot.binding).map(slot => ({ id: slot.id, ...slot.binding })) : [];
       const wasRegistered = registered;
       syncing = true;
       registered = false;
@@ -153,7 +162,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
         if (registered && !timer) timer = setInterval(poll, 140);
         else if (!registered && timer) { clearInterval(timer); timer = null; }
         status.textContent = !enabled ? 'Atajos globales en pausa.' : !bindings.length ? '' : conflicts.length ?
-          `Windows no pudo registrar ${slots.filter(slot => conflicts.includes(slot.id)).map(slot => label(slot.binding)).join(', ')}. Puede estar ocupado por otra app.` :
+          `Windows no pudo registrar ${shortcuts().filter(slot => conflicts.includes(slot.id)).map(slot => label(slot.binding)).join(', ')}. Puede estar ocupado por otra app.` :
           'Atajos globales activos.';
       } catch (error) { status.textContent = error.message; }
       finally { syncing = false; render(); }
@@ -203,9 +212,10 @@ export function createSoundboard({ request, getAudio, library, save }) {
       });
       return row;
     }));
-    const assigned = slots.some(slot => slot.binding);
+    renderBinding?.();
+    const assigned = shortcuts().some(slot => slot.binding);
     arm.disabled = !assigned;
-    arm.setAttribute('aria-pressed', enabled && registered && conflicts.length < slots.filter(slot => slot.binding).length);
+    arm.setAttribute('aria-pressed', enabled && registered && conflicts.length < shortcuts().filter(slot => slot.binding).length);
     arm.textContent = enabled && registered ? 'Desactivar atajos' : 'Activar atajos globales';
   }
 
@@ -225,10 +235,15 @@ export function createSoundboard({ request, getAudio, library, save }) {
         status.textContent = 'Usa Ctrl o Alt con una tecla, una tecla de función o una tecla del teclado numérico.';
         return;
       }
-      if (slots.some(slot => slot !== bindingSlot && slot.binding?.key === event.code && slot.binding.modifiers === modifiers)) {
-        status.textContent = 'Ese atajo ya está asignado a otro sonido.';
+      if (shortcuts().some(slot => slot !== bindingSlot && slot.binding?.key === event.code && slot.binding.modifiers === modifiers)) {
+        status.textContent = 'Ese atajo ya está asignado a otro control.';
         return;
       }
+      if (!bindingSlot.binding && shortcuts().filter(slot => slot.binding).length >= 64) {
+        status.textContent = 'Límite de 64 atajos globales.';
+        return;
+      }
+      enabled = true;
       bindingSlot.binding = { key: event.code, modifiers };
     }
     bindingSlot = null;
@@ -272,6 +287,19 @@ export function createSoundboard({ request, getAudio, library, save }) {
     save();
   });
   return {
+    controls(items, run, refresh) {
+      cues = items;
+      runCue = run;
+      renderBinding = refresh;
+      if (bindingSlot && !shortcuts().includes(bindingSlot)) bindingSlot = null;
+      render();
+      sync();
+    },
+    bind(item) { bindingSlot = item; render(); },
+    binding(item) {
+      if (bindingSlot === item) return 'Pulsa el atajo…';
+      return label(item.binding) + (conflicts.includes(item.id) ? ' · Ocupado' : '');
+    },
     serialize: () => ({ slots, monitor, enabled }),
     restore: stored => {
       slots = Array.isArray(stored) ? stored : stored?.slots ?? [];
@@ -279,7 +307,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       enabled = stored?.enabled ?? true;
       speaker.setAttribute('aria-pressed', monitor);
       render();
-      sync();
+      // The direction editor calls controls() after both lists have been restored.
     }
   };
 }

@@ -212,3 +212,17 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
   .top-actions { align-items: end; }
   .output-actions { display: grid; gap: 5px; }
 }
+#direction { grid-column: 1 / -1; min-width: 0; }
+#direction summary { cursor: pointer; font-weight: 700; }
+.director-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr)); margin: 16px 0; }
+.director-grid section, #cue-editor { min-width: 0; border-top: 1px solid #41504c; padding-top: 14px; }
+#direction .actions { margin-top: 9px; align-items: end; flex-wrap: wrap; }
+#direction label, #direction select, #direction input { min-width: 0; max-width: 100%; }
+#direction input[type=number] { width: 92px; }
+#direction small, #direction-status { color: #b3cbc2; overflow-wrap: anywhere; }
+#cue-buttons button { min-height: 46px; flex: 1 1 125px; overflow-wrap: anywhere; }
+#cue-buttons button[aria-pressed=true] { color: #10251e; background: #82e4bb; }
+#cue-steps .actions { align-items: center; }
+#cue-steps span { min-width: 175px; }
+#rehearsal { margin-top: 10px; width: auto; max-height: 180px; max-width: 100%; border: 1px solid #82e4bb; }
+#direction [hidden] { display: none; }

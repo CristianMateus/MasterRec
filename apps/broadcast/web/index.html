@@ -44,6 +44,59 @@
       <button type="button" id="undo-layout" title="Ctrl+Z" disabled>Deshacer</button>
       <button type="button" id="redo-layout" title="Ctrl+Y o Ctrl+Shift+Z" disabled>Rehacer</button>
     </section>
+    <details class="panel" id="direction">
+      <summary>Realización</summary>
+      <div class="director-grid">
+        <section>
+          <h2>Cambio de escena</h2>
+          <div class="actions">
+            <label>Transición<select id="transition"></select></label>
+            <label>Duración (ms)<input type="number" id="duration" min="100" max="5000" step="50" value="600"></label>
+          </div>
+          <div id="stinger-fields" hidden>
+            <label>WebM sin sonido<input id="stinger" type="file" accept="video/webm"></label>
+            <label>Cambiar al (%)<input type="number" min="1" max="99" value="50" id="cut-point"></label>
+            <small id="stinger-name"></small>
+          </div>
+          <div class="actions"><button id="test-transition">Probar en privado</button><button id="pin-scene">Crear botón de esta escena</button></div>
+          <canvas id="rehearsal" hidden width="320" height="180" aria-label="Simulación privada"></canvas>
+        </section>
+        <section>
+          <h2>Animar fuente</h2>
+          <label>Fuente<select id="motion-source"></select></label>
+          <div class="actions">
+            <label>Aplicar a<select id="motion-format"><option value="both">Formatos disponibles</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+            <label>Duración (ms)<input id="motion-ms" type="number" min="100" max="5000" value="600"></label>
+          </div>
+          <div class="actions">
+            <label>Entrada<select id="motion-in"></select></label>
+            <label>Énfasis<select id="motion-emphasis"></select></label>
+            <label>Salida<select id="motion-out"></select></label>
+          </div>
+          <div class="actions"><button id="test-motion">Probar en privado</button><button id="animate" class="primary">Énfasis al aire</button></div>
+        </section>
+        <section>
+          <h2>Control de directo</h2>
+          <div id="cue-buttons" class="actions"></div>
+          <div class="actions"><button id="resume-cue" class="primary" disabled>Continuar</button><button id="stop-cue">Cancelar efectos</button></div>
+          <p role="status" id="direction-status"></p>
+        </section>
+      </div>
+      <details id="cue-editor">
+        <summary>Editar secuencias y atajos</summary>
+        <div class="actions">
+          <label>Secuencia<select id="cue-select"></select></label>
+          <label>Nombre<input id="cue-name" maxlength="40"></label>
+          <button id="cue-bind">Asignar atajo</button>
+          <label>Activar al<select id="cue-event"><option value="">Pulsar botón o atajo</option><option value="start">Iniciar salidas</option><option value="poll">Cerrar encuesta</option><option value="winner">Finalizar giro normal</option><option value="follower">Recibir seguidor</option></select></label>
+          <label>Plantilla<select id="cue-preset"><option value="">Vacía</option></select></label>
+          <button id="cue-new">Nueva</button><button id="cue-delete">Eliminar</button>
+        </div>
+        <div id="cue-steps"></div>
+        <div class="actions"><select aria-label="Acción" id="step-kind"></select><button id="add-step">Añadir acción</button></div>
+        <small>Los cambios se guardan automáticamente. Usa Retroceso para quitar un atajo durante la asignación. El soundboard controla la activación global.</small>
+      </details>
+    </details>
     <details class="panel" id="stream-tools">
       <summary>Stream Tools</summary>
       <div class="config stream-tool-controls">
@@ -62,6 +115,7 @@
         <section aria-labelledby="wheel-title">
           <h2 id="wheel-title">Ruleta</h2>
           <label>Opciones, una por línea<textarea id="wheel-options" name="wheelOptions" rows="4" maxlength="710"></textarea></label>
+          <button type="button" id="wheel-show">Presentar ruleta</button>
           <button type="button" class="primary" id="wheel-spin" disabled>Girar ruleta</button>
           <p id="wheel-status" role="status">Lista para girar.</p>
         </section>

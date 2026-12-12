@@ -1,5 +1,7 @@
 # MasterRec
 
+La iniciativa 1.5 incorpora [Realización en Broadcast](apps/broadcast/REALIZACION.md) para dirigir escenas, animaciones y secuencias en horizontal y vertical. Consulta [AGENTS.md](AGENTS.md) para trabajar en el repositorio.
+
 MasterRec reúne las herramientas locales de producción de streaming y video. Cada aplicación conserva su propio arranque y sus dependencias.
 
 | Aplicación | Arranque en Windows | Uso |

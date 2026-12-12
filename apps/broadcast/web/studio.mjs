@@ -1,3 +1,4 @@
+import { createDirection } from './direction.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar } from './avatar-link.mjs';
@@ -318,7 +319,7 @@ function saveNow() {
   if (!restored || switchingScene || !sceneId) return;
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
-    chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled })
+    direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -336,10 +337,15 @@ async function getAudio() {
 const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
 const tts = createTextToSpeech({ request, getAudio, save: queueSave });
 const followerAlerts = createFollowerAlerts({ request });
-const streamTools = createStreamTools({ save: queueSave, configureChat: () => chatWidget.open() });
+const streamTools = createStreamTools({ fire: event => direction.fire(event), save: queueSave, configureChat: () => chatWidget.open() });
 const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages, messageReceived: streamTools.vote,
-  followerReceived: followerAlerts.push, sessionChanged: followerAlerts.reset });
+  followerReceived: item => { followerAlerts.push(item); direction.fire('follower'); }, sessionChanged: followerAlerts.reset });
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
+const direction = createDirection({
+  scene: currentScene, scenes, layouts, sources, ordered, visual: isVisual, edit: editLayout,
+  save: queueSave, switchScene, locked: () => switchingScene || outputsStarting(),
+  streamTools, soundboard, library, audio: getAudio, volume: applyVolume, paint: drawLayer
+});
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
 $('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
 $('#follower-configure').addEventListener('click', () => chatWidget.open());
@@ -1096,7 +1102,8 @@ function applyVolume() {
         isPresent(format) && sources.includes(source) && included(source, format) ? source : null;
       if (!input?.audible) continue;
       const level = input.level / 100;
-      choose(track, source, level, source.routes.get(format));
+      const factor = source.master || source.kind === 'audioinput' ? 1 : direction.gain(layout);
+      choose(track, source, level * factor, source.routes.get(format));
       if (monitorEnabled(source.kind, input.monitor)) choose(monitor, source, level, source.headphones);
     }
     for (const { level, route } of track.values()) routes.set(route, level);
@@ -1212,7 +1219,7 @@ function sourceVisibility(source) {
     button.dataset.visibility = choice.key;
     if (choice.text) button.textContent = choice.text;
     else button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/><path class="eye-slash" d="m3 3 18 18"/></svg>';
-    const formats = choice.formats.filter(format => included(source, format));
+    const formats = choice.formats.filter(format => isPresent(format) && included(source, format));
     button.disabled = formats.length === 0;
     button.setAttribute('aria-label', `${source.name} · ${formats.length === 1 ? (formats[0] === 'horizontal' ? 'Horizontal' : 'Vertical') : choice.label}`);
     group.append(button);
@@ -1228,6 +1235,7 @@ function sourceVisibility(source) {
   }
   for (const { button, formats } of choices) button.addEventListener('click', () => {
     const show = !formats.some(format => source.boxes[format].visible);
+    direction.visibility(source, show, formats);
     editLayout(() => { for (const format of formats) source.boxes[format].visible = show; });
     refresh();
     renderLayer();
@@ -1238,6 +1246,7 @@ function sourceVisibility(source) {
 }
 
 function renderSources() {
+  direction.refresh();
   const format = $('#edit-format').value;
   const panel = $('#sources');
   panel.replaceChildren(...ordered(format).reverse().map(source => {
@@ -1563,11 +1572,23 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
   const overflow = showOverflow ? [] : null;
   const chat = { scene: layout.program?.scene ?? currentScene(), preview: !outputRunning(layout) && !cameraRunning(layout) && !verticalWindowOpen(layout),
     twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
+  let directed = editing && !programCanvas && direction.active(format);
+  if (directed) {
+    context.save();
+    try { direction.render(context, format, layers, chat); }
+    catch (error) {
+      direction.cancel();
+      directed = false;
+      context.fillStyle = '#0b1010';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      feedback('Se canceló el efecto: ' + error.message, true);
+    } finally { context.restore(); }
+  }
   for (const layer of layers) {
     const source = layer.source ?? layer;
     const box = layer.box ?? source.boxes[format];
     if (!box.visible || !isVisual(source)) continue;
-    if (!programCanvas) drawLayer(context, canvas, source, box, layer.text, chat);
+    if (!programCanvas && !directed) drawLayer(context, canvas, source, box, layer.text, chat);
     if (overflow && editing && (box.x < 0 || box.y < 0 || box.x + box.w > 100 || box.y + box.h > 100)) {
       overflow.push({ source, box, text: layer.text });
     }
@@ -1579,11 +1600,13 @@ function renderScenes() {
   $('#scenes').replaceChildren(...[...scenes.values()].map(scene => new Option(scene.name, scene.id, false, scene.id === sceneId)));
 }
 
-async function switchScene(id) {
+async function switchScene(id, fromCue = false) {
   if (!scenes.has(id) || switchingScene || outputsStarting()) return;
   const previous = currentScene();
   const scene = scenes.get(id);
   if (previous) {
+    if (!fromCue) direction.cancel(true);
+    direction.prepare(scene);
     previous.layers = snapshot();
     updatePrograms(previous, scene.outputs);
   }
@@ -1620,6 +1643,7 @@ async function switchScene(id) {
     }
     renderSources();
   } finally {
+    direction.ready();
     switchingScene = false;
     refreshHistory();
     updateSceneControls();
@@ -1662,6 +1686,7 @@ $('#scene-form').addEventListener('submit', async event => {
   }
   $('#scene-dialog').close();
   if (sceneOperation === 'rename') {
+    direction.cancel(true);
     updatePrograms(previous, outputs);
     previous.name = name;
     previous.outputs = outputs;
@@ -1748,6 +1773,11 @@ function markFrame(session) {
 }
 
 function drawFrame() {
+  try { direction.tick(performance.now()); }
+  catch (error) {
+    direction.cancel();
+    feedback('Se interrumpió la secuencia: ' + error.message, true);
+  }
   const vertical = layouts.get('vertical');
   const horizontal = layouts.get('horizontal');
   const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
@@ -2000,7 +2030,10 @@ function startOutputs(outputs) {
   updateSceneControls();
   updateOutputButtons();
   const audioReady = ensureAudio();
-  for (const layout of outputs) void startFormat(layout, audioReady);
+  void Promise.all(outputs.map(layout => startFormat(layout, audioReady))).then(() => {
+    const started = outputs.filter(layout => layout.session && !layout.session.stopping);
+    direction.fire('start', new Set(started.map(layout => layout.format)));
+  });
 }
 
 async function startFormat(layout, audioReady, camera = false) {
@@ -2095,9 +2128,11 @@ try {
   void chatWidget.restore(project?.chat);
   tts.restore(project?.tts);
   soundboard.restore(project?.sounds);
+  direction.restore(project?.direction);
   restored = true;
 } catch (error) {
   soundboard.restore();
+  direction.restore();
   feedback(`No pude cargar el proyecto local: ${error.message}`, true);
 }
 if (!scenes.size) {

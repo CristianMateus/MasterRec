@@ -1,5 +1,7 @@
 # MasterRec Broadcast
 
+En [Realización](REALIZACION.md) encontrarás cómo preparar Gameplay y Solo cara, presentar la ruleta, animar fuentes, usar stingers y asignar secuencias a eventos o atajos globales.
+
 App local de transmisión para Windows. Chromium compone dos lienzos independientes y un proceso FFmpeg por salida convierte la captura a H.264 y AAC para grabación MKV o emisión RTMP/RTMPS. Puede grabar y emitir la misma composición con una sola codificación de salida.
 
 ## Abrir y producir

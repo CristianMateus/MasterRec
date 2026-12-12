@@ -41,6 +41,10 @@ let synthesizing = false;
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
+  '/motion.mjs': ['motion.mjs', 'text/javascript'],
+  '/sequences.mjs': ['sequences.mjs', 'text/javascript'],
+  '/direction.mjs': ['direction.mjs', 'text/javascript'],
+  '/cue-editor.mjs': ['cue-editor.mjs', 'text/javascript'],
   '/transforms.mjs': ['transforms.mjs', 'text/javascript'],
   '/media-effects.mjs': ['media-effects.mjs', 'text/javascript'],
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
