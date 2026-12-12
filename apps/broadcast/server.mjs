@@ -651,7 +651,7 @@ server.listen(port, '127.0.0.1', () => {
     const profile = join(process.env.LOCALAPPDATA || root, 'MasterRecBroadcast', 'Browser');
     const windowUrl = `${origin}/?desktop=1`;
     const args = browser ? [`--app=${windowUrl}`, `--user-data-dir=${profile}`, '--no-first-run',
-      '--start-maximized', '--start-fullscreen', '--disable-translate',
+      '--start-maximized', '--disable-translate',
       '--disable-background-mode', '--autoplay-policy=no-user-gesture-required',
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
       '--disable-features=CalculateNativeWinOcclusion,Translate,msEdgeTranslate'] :
