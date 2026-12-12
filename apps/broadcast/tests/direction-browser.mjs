@@ -1,5 +1,6 @@
 // Optional integration test for Windows. Use a separate port and disposable browser profile.
 import assert from 'node:assert/strict';
+import { installCaptureFixture, verifyCaptureRestart } from './capture-browser.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -29,6 +30,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(15000);
+  await installCaptureFixture(page);
   await page.goto(url);
   const click = selector => page.locator(selector).first().click();
   const select = (selector, value) => page.selectOption(selector, value);
@@ -92,6 +94,7 @@ try {
 
   await click('[data-output=both]');
   await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.dataset.state === 'active'));
+  await verifyCaptureRestart(page);
   await select('#scenes', { index: 1 });
   await wait(850);
   const base = await pixels();

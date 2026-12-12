@@ -4,6 +4,14 @@ En [Realización](REALIZACION.md) encontrarás cómo preparar Gameplay y Solo ca
 
 App local de transmisión para Windows. Chromium compone dos lienzos independientes y un proceso FFmpeg por salida convierte la captura a H.264 y AAC para grabación MKV o emisión RTMP/RTMPS. Puede grabar y emitir la misma composición con una sola codificación de salida.
 
+## Recuperar la capturadora durante el directo
+
+Si se congela el juego o dejas de oírlo, asegura el cable USB y pulsa **Fuentes → Captura PS5 → Reiniciar conexión**. El botón aparece en la fila de cada capturadora o entrada de audio, incluso si está desconectada. Si agregaste el audio de la Play como otra fuente, usa también su botón si sigue en silencio.
+
+Broadcast libera las pistas de esa fuente y vuelve a solicitar los dispositivos configurados, aunque el navegador aún marque la señal como activa. Reintenta hasta cuatro veces mientras Windows los detecta. Si cambió el identificador USB, busca una coincidencia única por nombre. Si falta el audio, puede recuperar solo el video y avisarte. Si el equipo sigue ausente, vuelve a conectar el USB y pulsa el botón otra vez. Usa **Conectar fuente** o **Configurar dispositivo** para elegir otra entrada.
+
+La grabación y la transmisión siguen en marcha. Durante la reconexión faltarán la imagen y el sonido de esa fuente en los formatos que la comparten. Se conservan el encuadre, el volumen, el silencio y la escucha local. El botón reinicia la conexión de Broadcast y no modifica el controlador USB de Windows.
+
 ## Abrir y producir
 
 1. Ejecuta **Start Broadcast.cmd**. El panel abre en Edge o Chrome. Al cerrar la última ventana abierta por el lanzador, Broadcast finaliza lo que esté grabando y cierra la consola. También puedes abrir `http://127.0.0.1:4790` manualmente.

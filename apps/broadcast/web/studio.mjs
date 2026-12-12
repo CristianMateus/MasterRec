@@ -1,3 +1,4 @@
+import { bounded, reopenCapture } from './capture-restart.mjs';
 import { createDirection } from './direction.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
@@ -39,6 +40,8 @@ const mimeType = 'video/webm;codecs=vp8,opus';
 const avcCaptureMime = 'video/mp4;codecs=avc1,mp4a.40.2';
 const library = new Map();
 const liveSources = new Map();
+const restarting = new Set();
+const restartMessages = new WeakMap();
 const scenes = new Map();
 let sceneId;
 let sceneOperation;
@@ -169,6 +172,9 @@ function updateOutputButtons() {
 
 function updateSceneControls() {
   const starting = outputsStarting();
+  for (const button of document.querySelectorAll('.restart-source')) {
+    button.disabled = switchingScene || button.dataset.busy === 'true';
+  }
   for (const control of sceneControls) control.disabled = switchingScene || (starting && control.id !== 'open-sources');
 }
 
@@ -663,7 +669,9 @@ function releaseSource(source) {
   for (const key of ['stream', 'media', 'audio', 'audioDevice', 'headphones', 'meter', 'samples', 'routes', 'url', 'meterElement', 'peer']) delete source[key];
 }
 
-async function useStream(source, stream) {
+const lastInputs = new WeakMap();
+
+async function useStream(source, stream, current) {
   try {
     let video;
     if (stream.getVideoTracks().length) {
@@ -671,7 +679,11 @@ async function useStream(source, stream) {
       video.srcObject = stream;
       video.muted = true;
       video.playsInline = true;
-      await video.play();
+      if (current) await bounded(video.play(), 5000);
+      else await video.play();
+    }
+    if (current && (!current() || stream.getTracks().some(track => track.readyState !== 'live'))) {
+      throw new DOMException('Se interrumpió la conexión.', 'AbortError');
     }
     const hasAudio = stream.getAudioTracks().length > 0;
     if (hasAudio) prepareAudio();
@@ -679,9 +691,19 @@ async function useStream(source, stream) {
     source.stream = stream;
     if (video) source.media = video;
     if (hasAudio) connectAudio(source, stream);
+    if (source.kind === 'device' || source.kind === 'audioinput') {
+      const inputs = {};
+      for (const track of stream.getTracks()) {
+        const id = track.getSettings().deviceId;
+        if (id) inputs[track.kind + 'input'] = { id, label: track.label };
+      }
+      lastInputs.set(source, inputs);
+      restartMessages.delete(source);
+    }
     for (const track of stream.getTracks()) track.addEventListener('ended', () => {
       if (source.stream !== stream) return;
       releaseSource(source);
+      restartMessages.delete(source);
       renderSources();
       feedback(`Se desconectó ${source.name}. Puedes volver a conectarla desde Fuentes.`);
     }, { once: true });
@@ -916,8 +938,74 @@ function audioConstraints(id) {
   return { ...deviceConstraints(id), echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 }
 
+function restartStatus(source, message, failed = false) {
+  restartMessages.set(source, message);
+  feedback(source.name + ' · ' + message, failed);
+}
+
+async function restartPhysical(source) {
+  if (!source?.devices || restarting.has(source) || switchingScene) return;
+  const devices = structuredClone(source.devices);
+  // Prefer the actual endpoint even if the user initially chose the system default.
+  for (const kind of ['videoinput', 'audioinput']) {
+    const endpoint = lastInputs.get(source)?.[kind];
+    if (devices[kind]?.id === 'default' && endpoint) devices[kind] = endpoint;
+  }
+  restarting.add(source);
+  const current = () => liveSources.get(source.id) === source && !source.stream;
+  try {
+    if (devices.audioinput?.id && devices.audioinput.id !== 'none') {
+      prepareAudio();
+      void audio.resume().catch(() => {});
+    }
+    restartStatus(source, 'Reiniciando la conexión…');
+    releaseSource(source);
+    renderSources();
+    const result = await reopenCapture({
+      devices, video: source.kind === 'device', current,
+      enumerate: () => navigator.mediaDevices.enumerateDevices(),
+      open: (camera, input) => getPhysicalMedia({
+        video: camera ? videoConstraints(camera) : false,
+        audio: input ? audioConstraints(input) : false
+      }, devices.videoinput?.label),
+      attach: stream => useStream(source, stream, current)
+    });
+    if (!result || !source.stream) return;
+    restartStatus(source, result.missingAudio ?
+      'Video recuperado sin audio. Conecta la entrada de audio y vuelve a intentar.' :
+      'Conexión reiniciada.', result.missingAudio);
+  } catch (error) {
+    if (current()) restartStatus(source, error.message + ' Revisa el USB y vuelve a intentar o configura el dispositivo.', true);
+  } finally {
+    restarting.delete(source);
+    renderSources();
+  }
+}
+
+function restartControl(source) {
+  const control = document.createElement('div');
+  control.className = 'restart-control';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'restart-source';
+  button.dataset.busy = String(restarting.has(source));
+  button.disabled = switchingScene || restarting.has(source);
+  button.textContent = restarting.has(source) ? 'Reiniciando…' : 'Reiniciar conexión';
+  button.setAttribute('aria-label', button.textContent + ' · ' + source.name);
+  button.title = 'Cierra y abre de nuevo esta entrada sin detener las salidas';
+  button.addEventListener('click', () => void restartPhysical(source));
+  control.append(button);
+  if (restartMessages.has(source)) {
+    const status = document.createElement('span');
+    status.className = 'source-note';
+    status.textContent = restartMessages.get(source);
+    control.append(status);
+  }
+  return control;
+}
+
 async function restorePhysical(source) {
-  if (source.stream || !source.devices) return;
+  if (source.stream || !source.devices || restarting.has(source)) return;
   const permitted = async name => (await navigator.permissions.query({ name }).catch(() => null))?.state === 'granted';
   const camera = source.kind === 'device' && await permitted('camera');
   const microphone = source.devices.audioinput?.id !== 'none' && Boolean(source.devices.audioinput?.id) && await permitted('microphone');
@@ -1279,6 +1367,7 @@ function renderSources() {
       } else note.textContent = source.asset ? 'Archivo no disponible' : 'Pendiente de conexión';
       row.append(note);
     }
+    if (source.devices && ['device', 'audioinput'].includes(source.kind)) row.append(restartControl(source));
     return row;
   }));
   if (!sources.length) panel.textContent = 'Añade una fuente para empezar.';
@@ -1393,6 +1482,7 @@ function renderLayer() {
   $('#crop-values').hidden = !cropMode;
   $('#reset-crop').disabled = !Object.values(box.crop).some(Boolean);
   const configurable = ['device', 'audioinput'].includes(selected.kind);
+  $('#reconnect-source').disabled = restarting.has(selected);
   $('#reconnect-source').hidden = !captureNames[selected.kind] || (Boolean(selected.stream) && !configurable);
   $('#reconnect-source').textContent = selected.stream && configurable ? 'Configurar dispositivo' : 'Conectar fuente';
   $('#manual-avatar').hidden = selected.kind !== 'avatar';
