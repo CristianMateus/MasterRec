@@ -55,12 +55,12 @@ test('wheel preset waits for the operator, draws once and restores only after th
   assert.equal(spin.winner, 1);
   assert.equal(spinAngle(spin, 11300), spin.to);
   run.tick(11300);
-  run.tick(15300);
+  run.tick(16300);
   assert.equal(finished, 0);
-  run.tick(15750);
+  run.tick(16750);
   run.tick(18000);
   assert.equal(finished, 1);
-  assert.deepEqual(seen, ['dim', 'title', 'wheel', 'spin', 'wait', 'clear', 'reset']);
+  assert.deepEqual(seen, ['dim', 'title', 'wheel', 'spin', 'result', 'clear', 'reset']);
 });
 
 test('cancelling pending work cannot advance or finish twice', async () => {

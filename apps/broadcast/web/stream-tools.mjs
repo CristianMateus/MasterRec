@@ -1,5 +1,5 @@
 import { fitText } from './chat-widget.mjs';
-import { acceptVote, createPoll, createSpin, readOptions, spinAngle } from './stream-tools-state.mjs';
+import { acceptVote, createPoll, createSpin, readOptions, readWheelOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
 
 const colors = ['#82e4bb', '#f4b96d', '#a8baff', '#f88bb1', '#d5dd78'];
 const labels = { poll: 'Encuesta por chat', wheel: 'Ruleta' };
@@ -10,26 +10,27 @@ export function createStreamTools({ save, configureChat, fire }) {
   const panel = document.querySelector('#stream-tools');
   const question = panel.querySelector('#poll-question');
   const pollOptions = panel.querySelector('#poll-options');
-  const wheelOptions = panel.querySelector('#wheel-options');
+  const wheelOptions = document.querySelector('#wheel-options');
   const pollButton = panel.querySelector('#poll-toggle');
   const pollClear = panel.querySelector('#poll-clear');
-  const wheelButton = panel.querySelector('#wheel-spin');
+  const wheelButton = document.querySelector('#wheel-spin');
   const pollStatus = panel.querySelector('#poll-status');
-  const wheelStatus = panel.querySelector('#wheel-status');
+  const wheelStatus = document.querySelector('#wheel-status');
   const states = new WeakMap();
   let active;
   let presentation;
 
   function validateWheel(now) {
-    const options = readOptions(wheelOptions.value);
-    if (options.length < 2 || options.length > 10) throw new Error('Escribe de 2 a 10 opciones en Stream Tools.');
+    if (options.length < 2) throw new Error('Abre Ruleta y escribe al menos dos opciones.');
     if (active.spin?.end > now) throw new Error('Hay un giro en curso.');
     return options;
   }
 
   function present(scene, now) {
     const options = validateWheel(now);
-    presentation = { scene, options, graphic: paintWheel(options), start: now };
+    if (active.spin) active.spin.hidden = true;
+    preparing = false;
+    presentation = { scene, options, graphic, start: now };
     refreshWheel();
   }
 
@@ -59,19 +60,66 @@ export function createStreamTools({ save, configureChat, fire }) {
     pollStatus.textContent = poll ? (poll.open ? 'Abierta' : 'Cerrada') + ' · ' + poll.voters.size + ' votos' : 'Sin votación activa.';
   }
 
-  function refreshWheel() {
-    if (presentation) {
-      const { spin } = presentation;
-      wheelOptions.disabled = true;
-      wheelButton.disabled = Boolean(spin);
-      wheelStatus.textContent = !spin ? 'Preparada para girar.' : performance.now() < spin.end ? 'Girando…' : 'Resultado · ' + spin.options[spin.winner];
-      return;
-    }
-    const { spin } = active;
-    const spinning = Boolean(spin && performance.now() < spin.end);
-    wheelButton.disabled = wheelOptions.disabled = spinning;
-    wheelStatus.textContent = spinning ? 'Girando…' : spin ? 'Resultado · ' + spin.options[spin.winner] : 'Lista para girar.';
+  const delay = document.querySelector('#wheel-delay');
+  const hide = document.querySelector('#wheel-hide');
+  const intro = document.querySelector('#wheel-show');
+  const preview = document.querySelector('#wheel-preview').getContext('2d');
+  let hasWheel = false;
+  let preparing = false;
+  let options = [];
+  let graphic;
+  let clock = performance.now();
+
+  function updateList() {
+    options = readWheelOptions(wheelOptions.value);
+    document.querySelector('#wheel-count').textContent = options.length + (options.length === 1 ? ' opción' : ' opciones');
+    document.querySelector('#wheel-hint').textContent = options.length < 2 ? 'Añade al menos dos opciones para girar.' :
+      options.length <= 16 ? 'Vista privada. Puedes girar directamente o presentar la ruleta y esperar tu señal.' :
+      'Los números indican la posición en la lista. Todas las opciones participan y el resultado muestra el nombre.';
+    graphic = paintWheel(options.length > 1 ? options : ['A', 'B', 'C', 'D', 'E']);
+    preview.clearRect(0, 0, 480, 480);
+    preview.drawImage(graphic, 0, 0);
   }
+
+  function wheelScope(formats, exists) {
+    hasWheel = formats.length > 0;
+    const add = document.querySelector('#wheel-add');
+    add.hidden = hasWheel;
+    add.textContent = exists ? 'Mostrar ruleta en esta escena' : '+ Añadir ruleta a la escena';
+    document.querySelector('#wheel-scope').textContent = hasWheel ?
+      'Se verá en ' + formats.join(' y ') : 'La ruleta aún no está visible';
+    if (active) refreshWheel();
+  }
+
+  function refreshWheel() {
+    const spin = presentation?.spin ?? active.spin;
+    const spinning = spin && performance.now() < spin.end;
+    const ready = options.length >= 2 && hasWheel && !preparing;
+    wheelOptions.disabled = delay.disabled = Boolean(spinning || presentation || preparing);
+    intro.disabled = !ready || Boolean(spinning || presentation);
+    wheelButton.disabled = presentation ? Boolean(presentation.spin) || document.querySelector('#resume-cue').disabled :
+      !ready || Boolean(spinning);
+    hide.hidden = !presentation && !wheelOpacity(active.spin, performance.now());
+    if (preparing && !presentation) wheelStatus.textContent = 'Preparando la presentación…';
+    else if (presentation && !presentation.spin) {
+      wheelStatus.textContent = wheelButton.disabled ? 'Presentando…' : 'Todo listo. Pulsa Girar ahora.';
+    } else if (spinning) wheelStatus.textContent = 'Girando…';
+    else if (spin) wheelStatus.textContent = 'Resultado · ' + spin.options[spin.winner] +
+      (hide.hidden ? ' · Ruleta oculta' : '');
+    else wheelStatus.textContent = ready ? 'Lista para girar.' : '';
+  }
+
+  delay.onchange = () => {
+    active.scene.streamTools.wheelDelay = delay.value;
+    if (active.spin && wheelOpacity(active.spin, performance.now())) active.spin.delay = Number(delay.value) * 1000;
+    refreshWheel();
+    save();
+  };
+  hide.onclick = () => {
+    if (presentation) document.querySelector('#stop-cue').click();
+    if (active.spin) active.spin.hidden = true;
+    refreshWheel();
+  };
 
   panel.querySelector('#tools-chat').addEventListener('click', configureChat);
   pollButton.addEventListener('click', () => {
@@ -97,39 +145,60 @@ export function createStreamTools({ save, configureChat, fire }) {
 
   wheelButton.addEventListener('click', () => {
     if (presentation) return document.querySelector('#resume-cue').click();
-    const options = readOptions(wheelOptions.value);
-    if (options.length < 2 || options.length > 10) {
-      wheelStatus.textContent = 'Escribe entre 2 y 10 opciones para girar.';
-      return;
-    }
+    if (options.length < 2 || !hasWheel) return;
     const state = active;
     const now = performance.now();
     state.spin = createSpin(options, now, state.spin?.to % (2 * Math.PI) || 0);
     state.spin.confetti = confetti();
-    state.wheelGraphic = undefined;
+    state.spin.delay = Number(delay.value) * 1000;
+    state.wheelGraphic = graphic;
     refreshWheel();
-    const spin = state.spin;
-    setTimeout(() => {
-      if (active !== state || state.spin !== spin) return;
-      refreshWheel();
-      fire('winner');
-    }, spin.end - now + 1);
+  });
+  // A long paste through Chromium's editing pipeline can stall the live canvases.
+  // Replace the selection in one operation and reuse the normal input handler.
+  wheelOptions.addEventListener('paste', event => {
+    const text = event.clipboardData?.getData('text/plain');
+    if (!text || text.length < 1024 || wheelOptions.disabled) return;
+    event.preventDefault();
+    wheelOptions.setRangeText(text.replace(/\r\n?/g, '\n'), wheelOptions.selectionStart, wheelOptions.selectionEnd, 'end');
+    wheelOptions.dispatchEvent(new Event('input', { bubbles: true }));
   });
   const fields = [question, pollOptions, wheelOptions];
   for (const field of fields) field.addEventListener('input', () => {
     active.scene.streamTools[field.name] = field.value;
     if (field === wheelOptions) {
       active.spin = active.wheelGraphic = undefined;
+      updateList();
       refreshWheel();
     }
     save();
   });
 
   return {
-    validateWheel, present, spinPresentation,
+    validateWheel, present, spinPresentation, wheelScope,
+    preparing(value) {
+      preparing = value;
+      refreshWheel();
+    },
+    get delay() { return Number(delay.value) * 1000; },
+    tick(now) {
+      clock = now;
+      const spin = active?.spin;
+      if (!spin || spin.hidden || presentation) return;
+      if (!spin.reported && now >= spin.end) {
+        spin.reported = true;
+        refreshWheel();
+        fire('winner');
+      }
+      if (!wheelOpacity(spin, now)) {
+        spin.hidden = true;
+        refreshWheel();
+      }
+    },
     get presentation() { return presentation; },
     clearPresentation() {
-      if (!presentation) return;
+      if (!presentation && !preparing) return;
+      preparing = false;
       presentation = undefined;
       refreshWheel();
     },
@@ -153,6 +222,9 @@ export function createStreamTools({ save, configureChat, fire }) {
       active = states.get(scene);
       active.pollGraphic = undefined;
       for (const field of fields) field.value = scene.streamTools[field.name] ?? '';
+      delay.value = scene.streamTools.wheelDelay ?? '5';
+      if (!delay.value) delay.value = '5';
+      updateList();
       refreshPoll();
       refreshWheel();
     },
@@ -165,9 +237,13 @@ export function createStreamTools({ save, configureChat, fire }) {
         drawCentered(context, state.pollGraphic, x, y, w, h);
         return;
       }
-      if (!state.spin) return;
+      const opacity = wheelOpacity(state.spin, clock);
+      if (!opacity) return;
       state.wheelGraphic ??= paintWheel(state.spin.options);
-      drawWheel(context, state.wheelGraphic, state.spin, x, y, w, h);
+      context.save();
+      context.globalAlpha *= opacity;
+      drawWheel(context, state.wheelGraphic, state.spin, x, y, w, h, clock);
+      context.restore();
     }
   };
 }
@@ -216,25 +292,36 @@ function paintPoll(poll, paused) {
 function paintWheel(options) {
   const canvas = new OffscreenCanvas(480, 480);
   const context = canvas.getContext('2d');
-  const segment = 2 * Math.PI / options.length;
+  const sectors = wheelSectors(options);
   context.translate(240, 240);
-  context.font = '700 21px system-ui';
+  context.font = '700 ' + (sectors.length > 20 ? 17 : 21) + 'px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  for (const [index, option] of options.entries()) {
-    const start = index * segment - Math.PI / 2;
+  for (const [index, sector] of sectors.entries()) {
+    const start = sector.start * 2 * Math.PI - Math.PI / 2;
+    const end = sector.end * 2 * Math.PI - Math.PI / 2;
     context.beginPath();
     context.moveTo(0, 0);
-    context.arc(0, 0, 229, start, start + segment);
+    context.arc(0, 0, 229, start, end);
     context.closePath();
     context.fillStyle = colors[index % colors.length];
     context.fill();
+    context.strokeStyle = '#142823';
+    context.lineWidth = 2;
+    context.stroke();
     context.save();
-    context.rotate(start + segment / 2);
+    context.rotate((start + end) / 2);
     context.fillStyle = '#13201d';
-    context.fillText(fitText(context, option, 121), 152, 0);
+    if (sector.end - sector.start > .017) context.fillText(fitText(context, sector.text, 135), 149, 0);
     context.restore();
   }
+  context.beginPath();
+  context.arc(0, 0, 43, 0, 2 * Math.PI);
+  context.fillStyle = '#142823';
+  context.fill();
+  context.fillStyle = '#fff';
+  context.font = '700 24px system-ui';
+  context.fillText(String(options.length), 0, 0, 72);
   return canvas;
 }
 
@@ -264,7 +351,11 @@ function drawWheel(context, graphic, spin, x, y, w, h, now = performance.now()) 
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.font = '700 29px system-ui';
-  context.fillText(!spin ? '¡Todo listo!' : now < spin.end ? 'Girando…' : fitText(context, spin.options[spin.winner], 420), 0, 511);
+  if (spin && now >= spin.end && !spin.caption) {
+    const number = spin.options.length > 16 ? (spin.winner + 1) + ' · ' : '';
+    spin.caption = fitText(context, number + spin.options[spin.winner], 420);
+  }
+  context.fillText(!spin ? '¡Todo listo!' : now < spin.end ? 'Girando…' : spin.caption, 0, 511);
   if (spin) drawCelebration(context, spin, (now - spin.end) / 1000);
   context.restore();
 }

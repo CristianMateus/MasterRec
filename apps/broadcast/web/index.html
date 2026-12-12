@@ -46,43 +46,94 @@
       <button type="button" id="redo-layout" title="Ctrl+Y o Ctrl+Shift+Z" disabled>Rehacer</button>
     </section>
     <details class="panel" id="direction">
-      <summary>Realización</summary>
-      <div class="director-grid">
-        <section>
-          <h2>Cambio de escena</h2>
+      <summary>Realización <span>Escenas, efectos, ruleta y secuencias</span></summary>
+      <nav class="desk-nav" aria-label="Controles de realización">
+        <button data-desk="scenes" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 4v16m0-8h12"/></svg>Escenas</button>
+        <button data-desk="motion" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m10 4 2.2 6.8L19 13l-6.8 2.2L10 22l-2.2-6.8L1 13l6.8-2.2ZM19 2v6m-3-3h6"/></svg>Efectos</button>
+        <button data-desk="wheel" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/></svg>Ruleta</button>
+        <button data-desk="cues" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h8M3 19h8M15 10l7 5-7 5Z"/></svg>Secuencias</button>
+      </nav>
+      <section data-pane="scenes" class="desk-split">
+        <div>
+          <h2>Cambiar de escena</h2>
+          <p id="scene-guide"></p>
+          <div id="scene-pads"></div>
+          <div class="actions"><button id="duplicate-current">Duplicar escena</button><button id="pin-scene">Asignar atajo a esta escena</button></div>
+        </div>
+        <div>
+          <h2>Transición entre escenas</h2>
+          <div id="transition-picks" class="actions"></div>
           <div class="actions">
-            <label>Transición<select id="transition"></select></label>
+            <label>Estilo<select id="transition"></select></label>
             <label>Duración (ms)<input type="number" id="duration" min="100" max="5000" step="50" value="600"></label>
+            <button id="test-transition">▷ Vista privada</button>
           </div>
           <div id="stinger-fields" hidden>
             <label>WebM sin sonido<input id="stinger" type="file" accept="video/webm"></label>
             <label>Cambiar al (%)<input type="number" min="1" max="99" value="50" id="cut-point"></label>
             <small id="stinger-name"></small>
           </div>
-          <div class="actions"><button id="test-transition">Probar en privado</button><button id="pin-scene">Crear botón de esta escena</button></div>
-          <canvas id="rehearsal" hidden width="320" height="180" aria-label="Simulación privada"></canvas>
-        </section>
-        <section>
-          <h2>Animar fuente</h2>
-          <label>Fuente<select id="motion-source"></select></label>
-          <div class="actions">
-            <label>Aplicar a<select id="motion-format"><option value="both">Formatos disponibles</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
-            <label>Duración (ms)<input id="motion-ms" type="number" min="100" max="5000" value="600"></label>
+          <p id="transition-guide"></p>
+        </div>
+      </section>
+      <section data-pane="motion" hidden>
+        <div id="motion-empty">
+          <h2>Añade una fuente para animarla</h2>
+          <p>Prueba con una cámara, una imagen o un texto.</p>
+          <button id="motion-add" class="primary">+ Añadir fuente</button>
+        </div>
+        <div id="motion-settings" class="desk-split">
+          <div>
+            <h2>¿Qué quieres animar?</h2>
+            <div class="actions">
+              <label>Fuente<select id="motion-source"></select></label>
+              <label>Aplicar a<select id="motion-format"><option value="both">Formatos disponibles</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+            </div>
+            <div class="actions"><label>Al mostrar<select id="motion-in"></select></label><label>Al ocultar<select id="motion-out"></select></label></div>
+            <p>La entrada y la salida se reproducen al usar el ojo de la fuente.</p>
           </div>
-          <div class="actions">
-            <label>Entrada<select id="motion-in"></select></label>
-            <label>Énfasis<select id="motion-emphasis"></select></label>
-            <label>Salida<select id="motion-out"></select></label>
+          <div>
+            <h2>Animar ahora</h2>
+            <p>Resalta la fuente sin cambiar de escena.</p>
+            <div class="actions">
+              <label>Efecto<select id="motion-emphasis"></select></label>
+              <label>Duración de los efectos (ms)<input id="motion-ms" type="number" min="100" max="5000" value="600"></label>
+            </div>
+            <div class="actions"><button id="test-motion">▷ Vista privada</button><button id="animate" class="primary">▶ Aplicar al aire</button></div>
           </div>
-          <div class="actions"><button id="test-motion">Probar en privado</button><button id="animate" class="primary">Énfasis al aire</button></div>
-        </section>
-        <section>
-          <h2>Control de directo</h2>
-          <div id="cue-buttons" class="actions"></div>
-          <div class="actions"><button id="resume-cue" class="primary" disabled>Continuar</button><button id="stop-cue">Cancelar efectos</button></div>
-          <p role="status" id="direction-status"></p>
-        </section>
-      </div>
+        </div>
+      </section>
+      <div id="rehearsal-panel" hidden><canvas id="rehearsal" width="320" height="180" aria-label="Simulación privada"></canvas><small>Simulación privada con la imagen actual. Solo tú la ves.</small><button id="close-rehearsal">Cerrar vista</button></div>
+      <section data-pane="wheel" class="desk-split" hidden>
+        <div>
+          <div class="desk-line"><h2>Rueda de la Fortuna</h2><strong id="wheel-count"></strong></div>
+          <label>Escribe o pega una opción por línea<textarea id="wheel-options" name="wheelOptions" spellcheck="false" rows="6" placeholder="Premio sorpresa&#10;El chat elige&#10;Otro intento"></textarea></label>
+          <p id="wheel-hint"></p>
+        </div>
+        <div class="wheel-console">
+          <canvas id="wheel-preview" width="480" height="480" aria-label="Vista privada de la ruleta"></canvas>
+          <div>
+            <strong id="wheel-scope"></strong>
+            <button id="wheel-add">+ Añadir ruleta a la escena</button>
+            <div class="actions">
+              <label>Ocultar tras el resultado<select id="wheel-delay" name="wheelDelay">
+                <option value="3">3 segundos</option><option value="5">5 segundos</option><option value="10">10 segundos</option>
+                <option value="15">15 segundos</option><option value="30">30 segundos</option><option value="0">Mantener visible</option>
+              </select></label>
+            </div>
+            <div class="actions">
+              <button id="wheel-spin" class="primary" disabled>Girar ahora</button>
+              <button id="wheel-show">Presentar primero</button>
+              <button id="wheel-hide" hidden>Ocultar ahora</button>
+            </div>
+            <p id="wheel-status" role="status"></p>
+          </div>
+        </div>
+      </section>
+      <section data-pane="cues" hidden>
+        <h2>Acciones en directo</h2>
+        <p>Pulsa un botón para ejecutar sus pasos al aire. Para cambiar lo que hace, abre el editor.</p>
+        <div id="cue-buttons" class="actions"></div>
       <details id="cue-editor">
         <summary>Editar secuencias y atajos</summary>
         <div class="actions">
@@ -91,12 +142,18 @@
           <button id="cue-bind">Asignar atajo</button>
           <label>Activar al<select id="cue-event"><option value="">Pulsar botón o atajo</option><option value="start">Iniciar salidas</option><option value="poll">Cerrar encuesta</option><option value="winner">Finalizar giro normal</option><option value="follower">Recibir seguidor</option></select></label>
           <label>Plantilla<select id="cue-preset"><option value="">Vacía</option></select></label>
-          <button id="cue-new">Nueva</button><button id="cue-delete">Eliminar</button>
+          <button id="cue-new">Crear secuencia</button><button id="cue-delete">Eliminar</button>
         </div>
         <div id="cue-steps"></div>
         <div class="actions"><select aria-label="Acción" id="step-kind"></select><button id="add-step">Añadir acción</button></div>
         <small>Los cambios se guardan automáticamente. Usa Retroceso para quitar un atajo durante la asignación. El soundboard controla la activación global.</small>
       </details>
+      </section>
+      <div class="desk-footer">
+        <p role="status" id="direction-status">Listo para empezar. Elige una escena o prepara un efecto.</p>
+        <button id="resume-cue" class="primary" hidden disabled>Continuar</button>
+        <button id="stop-cue" hidden>Cancelar efectos</button>
+      </div>
     </details>
     <details class="panel" id="stream-tools">
       <summary>Stream Tools</summary>
@@ -113,12 +170,10 @@
           <p>Para votar, escribe el número de la opción o <code>!voto 1</code>.</p>
           <p id="poll-status" role="status"></p>
         </section>
-        <section aria-labelledby="wheel-title">
-          <h2 id="wheel-title">Ruleta</h2>
-          <label>Opciones, una por línea<textarea id="wheel-options" name="wheelOptions" rows="4" maxlength="710"></textarea></label>
-          <button type="button" id="wheel-show">Presentar ruleta</button>
-          <button type="button" class="primary" id="wheel-spin" disabled>Girar ruleta</button>
-          <p id="wheel-status" role="status">Lista para girar.</p>
+        <section>
+          <h2>Rueda de la Fortuna</h2>
+          <p>Prepara las opciones, el giro y el tiempo en pantalla desde Realización.</p>
+          <button id="open-wheel">Abrir ruleta</button>
         </section>
       </div>
     </details>

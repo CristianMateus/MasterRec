@@ -67,7 +67,7 @@ Abre **Stream Tools** junto a los controles de escena. Añade **Encuesta por cha
 En **Fuentes**, **H** cambia la visibilidad horizontal, **V** la vertical y el ojo cambia ambas a la vez. La visibilidad se guarda por escena y el control solo afecta los formatos donde la fuente está incluida.
 
 - **Encuesta por chat** acepta de dos a seis opciones. Conecta el chat combinado, abre la votación y pide que escriban el número de la opción o `!voto 1`. Cuenta el primer voto de cada cuenta por plataforma. Cierra la votación para mostrar el resultado o usa **Quitar de pantalla** para limpiar la fuente.
-- **Ruleta** acepta de dos a diez opciones, una por línea. Pulsa **Girar ruleta** para elegir un solo resultado y celebrarlo con confeti en las salidas que incluyen la fuente.
+- En **Realización → Ruleta**, pega dos o más opciones, una por línea, sin un máximo fijo. Elige **Girar ahora** o **Presentar primero**. Los formatos que muestran la ruleta comparten el ganador. Se oculta cinco segundos después del resultado salvo que cambies el tiempo o elijas **Mantener visible**.
 
 Broadcast guarda la pregunta, las opciones y la posición de las fuentes por escena. Al reabrir, puedes iniciar una votación nueva o volver a girar con la lista guardada. **Duplicar** copia los ajustes y permite editarlos por separado.
 

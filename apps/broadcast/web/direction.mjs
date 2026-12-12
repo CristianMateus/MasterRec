@@ -1,3 +1,4 @@
+import { createDesk } from './desk.mjs';
 import { animations, clamp, composite, interpolateBox, participates, progress, smooth, titleCard, transitions, withMotion } from './motion.mjs';
 import { newCue, presets, sequence } from './sequences.mjs';
 import { cueEditor } from './cue-editor.mjs';
@@ -13,7 +14,7 @@ const background = ctx => {
 };
 
 export function createDirection({ scene, scenes, layouts, sources, ordered, visual, edit, save, switchScene,
-  locked, streamTools, soundboard, library, audio, volume, paint }) {
+  locked, addWheel, openSources, streamTools, soundboard, library, audio, volume, paint }) {
   let now = performance.now(), change, runner, title, dim = 0, stinger, assetId, rehearsal;
   const motions = new Map();
   const sounds = new Set();
@@ -23,7 +24,8 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
   const active = () => [...layouts.values()].filter(layout => participates(layout, scene()));
   const targets = source => active().filter(({ format }) => source && source.boxes[format].included !== false &&
     ($('motion-format').value === 'both' || $('motion-format').value === format));
-  const editor = cueEditor({ scene, scenes, sources: visuals, soundboard, save, launch, cancel });
+  const desk = createDesk({ scene, scenes, switchScene, addWheel, openSources });
+  const editor = cueEditor({ scene, scenes, sources: visuals, soundboard, save, launch, cancel, show: desk.show });
   for (const [key, text] of Object.entries(transitions)) $('transition').add(new Option(text, key));
   for (const phase of phases) for (const [key, text] of Object.entries(animations)) {
     $('motion-' + phase).add(new Option(text, key));
@@ -48,6 +50,10 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     if ($('motion-format').selectedOptions[0]?.disabled) $('motion-format').value = 'both';
     readMotion();
     editor.steps();
+    desk.refresh();
+    const wheelFormats = active().filter(({ format }) => ordered(format).some(source =>
+      source.kind === 'wheel' && source.boxes[format].visible)).map(layout => layout.format);
+    streamTools.wheelScope(wheelFormats, sources.some(source => source.kind === 'wheel'));
     if (scope && streamTools.presentation && !active().some(({ format }) => scoped(format) &&
       ordered(format).some(source => source.kind === 'wheel' && source.boxes[format].visible))) cancel();
   }
@@ -287,24 +293,37 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
         scope = undefined;
         return status('Usa una ruleta visible y mantén su presentación en una sola escena.');
       }
-      try { streamTools.validateWheel(performance.now()); }
+      try {
+        streamTools.validateWheel(performance.now());
+        streamTools.preparing(true);
+      }
       catch (error) { scope = undefined; return status(error.message); }
     }
+    $('stop-cue').hidden = false;
     runningId = cue.id;
     editor.running(cue.id);
     status(cue.name + ' en curso.');
-    runner = sequence(structuredClone(cue.steps), execute, error => {
+    const steps = structuredClone(cue.steps);
+    for (const step of steps) {
+      if (step.type === 'result') {
+        step.type = streamTools.delay ? 'wait' : 'pause';
+        step.ms = streamTools.delay;
+      }
+    }
+    runner = sequence(steps, execute, error => {
       runningId = runner = undefined;
       reset();
       scope = undefined;
       editor.running();
-      $('resume-cue').disabled = true;
+      $('stop-cue').hidden = true;
+      $('resume-cue').hidden = $('resume-cue').disabled = true;
       status(error?.message ?? 'Secuencia finalizada.');
     });
     tick(performance.now());
   }
   function tick(time) {
     now = time;
+    streamTools.tick(time);
     if (change?.start !== undefined && time >= change.start + change.ms) {
       change.video?.pause();
       change = undefined;
@@ -320,14 +339,15 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
 
     if (!change) runner?.tick(time);
     if (runner?.paused && $('resume-cue').disabled) {
-      $('resume-cue').disabled = false;
+      $('resume-cue').hidden = $('resume-cue').disabled = false;
+      if (wheel) streamTools.refreshWheel();
       $('resume-cue').textContent = wheel && !wheel.spin ? 'Girar ruleta' : 'Continuar';
       status('En pausa. Pulsa ' + $('resume-cue').textContent + '.');
     }
   }
   $('stop-cue').onclick = () => cancel();
   $('resume-cue').onclick = () => {
-    $('resume-cue').disabled = true;
+    $('resume-cue').hidden = $('resume-cue').disabled = true;
     runner?.resume(performance.now());
   };
   $('wheel-show').onclick = () => {
@@ -371,6 +391,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     } catch (error) { status(error.message); }
   };
   function settings() {
+    desk.style();
     $('stinger-fields').hidden = $('transition').value !== 'stinger';
     $('duration').disabled = !$('stinger-fields').hidden || $('transition').value === 'cut';
     $('duration').value = duration($('duration'));
@@ -385,6 +406,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     if (!layout) return;
     const canvas = $('rehearsal');
     const ctx = canvas.getContext('2d');
+    $('rehearsal-panel').hidden = false;
     canvas.hidden = false;
     canvas.width = layout.format === 'horizontal' ? 320 : 101;
     const start = performance.now();
@@ -412,7 +434,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
   $('test-transition').onclick = () => rehearse(false);
 
   return {
-    refresh, tick, prepare, ready, cancel, render,
+    show: desk.show, refresh, tick, prepare, ready, cancel, render,
     active: format => change?.frames.has(format) || motions.size || (runner && scoped(format)),
     visibility(source, show, formats) {
       if (source.kind === 'wheel' && !show && scope && formats.some(format => scoped(format))) cancel();

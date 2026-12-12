@@ -9,7 +9,7 @@ function button(text, click) {
   return item;
 }
 
-export function cueEditor({ soundboard, scene, scenes, sources, save, launch, cancel }) {
+export function cueEditor({ soundboard, scene, scenes, sources, save, launch, cancel, show }) {
   let cues = [], current, running;
   const select = $('cue-select');
   const trigger = $('cue-event');
@@ -25,6 +25,10 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
       const item = button(cue.name, () => launch(cue));
       item.setAttribute('aria-pressed', String(running === cue.id));
       item.title = soundboard.binding(cue);
+      const hint = document.createElement('small');
+      hint.textContent = running === cue.id ? 'En curso' : cue.binding ? item.title :
+        cue.steps.length === 1 ? actions[cue.steps[0].type] : cue.steps.length + ' pasos';
+      item.append(hint);
       return item;
     }));
     select.replaceChildren(...cues.map(cue => new Option(cue.name, cue.id, false, cue === current)));
@@ -96,7 +100,15 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
     save();
   }
   $('cue-new').onclick = () => add(newCue(preset.value || 'Nueva secuencia', presets[preset.value] ?? []));
-  $('pin-scene').onclick = () => add(newCue(scene().name, [['scene', scene().id]]));
+  $('pin-scene').onclick = () => {
+    show('cues');
+    const existing = cues.find(cue => cue.steps.length === 1 && cue.steps[0].type === 'scene' && cue.steps[0].value === scene().id);
+    if (existing) choose(existing);
+    else add(newCue(scene().name, [['scene', scene().id]]));
+    $('cue-editor').open = true;
+    $('cue-bind').focus();
+    soundboard.bind(current);
+  };
   $('cue-delete').onclick = () => {
     if (!confirm('¿Eliminar «' + current.name + '» y su atajo?')) return;
     if (current.id === running) cancel();
@@ -134,6 +146,10 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
     },
     restore(saved) {
       cues = Array.isArray(saved) ? saved : Object.entries(presets).map(([name, list]) => newCue(name, list));
+      for (const cue of cues) {
+        if (cue.name === 'Rueda de la Fortuna' && cue.steps.map(step => step.type).join() === 'dim,title,wheel,pause,spin,wait,clear,reset' &&
+          cue.steps[5].ms === 4000) cue.steps[5].type = 'result';
+      }
       choose(cues[0]);
       soundboard.controls(cues, launch, renderBinding);
     }

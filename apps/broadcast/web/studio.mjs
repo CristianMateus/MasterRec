@@ -350,7 +350,23 @@ const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSa
 const direction = createDirection({
   scene: currentScene, scenes, layouts, sources, ordered, visual: isVisual, edit: editLayout,
   save: queueSave, switchScene, locked: () => switchingScene || outputsStarting(),
-  streamTools, soundboard, library, audio: getAudio, volume: applyVolume, paint: drawLayer
+  streamTools, soundboard, library, audio: getAudio, volume: applyVolume, paint: drawLayer,
+  openSources: () => $('#open-sources').click(),
+  addWheel() {
+    const existing = sources.find(item => item.kind === 'wheel');
+    if (!existing) {
+      addSource({ kind: 'wheel', name: streamToolLabel('wheel') });
+      return;
+    }
+    const formats = [...layouts.keys()].filter(isPresent);
+    const includedFormats = formats.filter(format => included(existing, format));
+    editLayout(() => {
+      for (const format of includedFormats.length ? includedFormats : formats) {
+        existing.boxes[format].included = existing.boxes[format].visible = true;
+      }
+    });
+    renderSources();
+  }
 });
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
 $('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
@@ -801,7 +817,8 @@ for (const button of document.querySelectorAll('[data-add]')) {
     if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
     if (isStreamTool(kind)) {
       addSource({ kind, name: streamToolLabel(kind) }, formats);
-      streamTools.open();
+      if (kind === 'wheel') direction.show('wheel');
+      else streamTools.open();
       return;
     }
     if (kind === 'chat') {
@@ -1326,6 +1343,7 @@ function sourceVisibility(source) {
     direction.visibility(source, show, formats);
     editLayout(() => { for (const format of formats) source.boxes[format].visible = show; });
     refresh();
+    if (source.kind === 'wheel') direction.refresh();
     renderLayer();
     updateOutputButtons();
   });

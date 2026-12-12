@@ -4,33 +4,33 @@ El objetivo es dirigir un programa mientras juegas. Una transición cambia de es
 
 ## Preparar Gameplay y Solo cara
 
-1. En Gameplay, encuadra la cámara en cada formato que uses. Pulsa **Realización → Crear botón de esta escena**.
-2. Duplica Gameplay como **Solo cara**. Conserva la misma fuente de cámara. Oculta el juego, ajusta su audio si hace falta y amplía la cámara en cada formato. El ojo controla solo la imagen.
-3. Crea también un botón para Solo cara. Elige **Movimiento inteligente** y empieza por 600 ms. Prueba ambos botones. Al compartir el identificador de fuente se interpolan el encuadre y el recorte. Una cámara añadida de nuevo tendrá un identificador distinto.
-4. En **Editar secuencias y atajos**, selecciona un botón y pulsa **Asignar atajo**. Retroceso quita la asignación y Escape la cancela. Se comparte el límite de 64 atajos con el soundboard y su interruptor global.
+1. Abre **Realización → Escenas**. En Gameplay encuadra la cámara para cada formato que utilices.
+2. Pulsa **Duplicar escena** y ponle **Solo cara**. Conserva la misma fuente de cámara. Oculta el juego, ajusta su audio si hace falta y amplía la cámara en cada formato. El ojo controla solo la imagen.
+3. Pulsa **Inteligente** para ver una simulación privada. Prueba 600 ms. Pulsa el nombre de la escena de destino para cambiar al aire. La cámara se moverá entre los dos encuadres si comparte identificador en ambas escenas.
+4. Para cambiar sin salir del juego, selecciona la escena y pulsa **Asignar atajo a esta escena**. Presiona la combinación. Retroceso la quita y Escape cancela. El soundboard comparte el interruptor y el límite de 64 atajos.
 
-Los proyectos sin ajustes de Realización empiezan con corte directo. La transición es global. Deslizar y barrer se adaptan al eje de cada lienzo. Los efectos solo alcanzan formatos habilitados en la escena de destino. Una salida que conserva otra escena sigue con sus propias capas y audio. El modo de salida Desactivada permite seguir preparando la vista previa de un formato habilitado sin iniciar una emisión.
+El estilo se guarda para todos los cambios. Los proyectos anteriores empiezan con corte directo. Deslizar y barrer se adaptan al eje del lienzo. Una salida con otra escena retenida conserva sus capas y audio. El modo Desactivada permite preparar un formato habilitado sin emitir.
+
+Para un stinger, elige el estilo correspondiente e importa un WebM de duración finita de hasta 10 segundos. Se reproduce silenciado y centrado, cubriendo el lienzo. Coloca el cambio donde la cortinilla tape la imagen. Si el archivo no está listo, se usa fundido.
 
 ## Animar una fuente
 
-En **Realización → Animar fuente**, selecciona la fuente y el formato. Cambiar una propiedad con **Formatos disponibles** aplica esa propiedad a los formatos habilitados que incluyen la fuente. Si sus ajustes difieren, el panel muestra el primero. Selecciona cada uno para revisarlo por separado.
+En **Realización → Efectos**, elige la fuente y el formato. **Formatos disponibles** aplica cada modificación a los formatos habilitados que incluyen la fuente. Si los ajustes difieren, verás los del primer formato. Selecciona cada uno para revisarlo.
 
-- Entrada y salida se disparan al mostrar y ocultar con el ojo. El énfasis se dispara con el botón al aire o con una acción de la secuencia.
-- **Probar en privado** usa la composición actual como muestra en un lienzo pequeño. Simula el movimiento o el cambio de escena. Los botones de ejecución sí afectan a las salidas activas.
-- Para un stinger importa un WebM de duración finita de hasta 10 segundos. Se reproduce silenciado y centrado, cubriendo el lienzo. Coloca el cambio donde la cortinilla tape la imagen. Si el archivo no está listo, se usa fundido. Conviene mantener el logo en la zona central común a ambos formatos.
+- El ojo dispara la entrada y la salida. Para resaltar la fuente mientras está visible, usa **Aplicar al aire**.
+- **Vista privada** simula el efecto con la composición actual en un lienzo pequeño. Los botones de ejecución sí afectan a las salidas activas.
 
-## Presentar la Rueda de la Fortuna
+## Usar la ruleta
 
-1. Añade **Ruleta** a los formatos deseados, déjala visible y ajusta la caja en cada lienzo. Escribe de dos a diez opciones en Stream Tools, una por línea.
-2. Pulsa **Presentar ruleta** para la presentación estándar. También puedes lanzar la plantilla editable desde Realización. Aparecen la cortinilla y la ruleta sobre un fondo atenuado.
-3. Al terminar la entrada, pulsa **Girar ruleta**. Si usaste el botón de una secuencia, puedes repetir su atajo. El mismo giro determina el ganador para ambos formatos. La plantilla muestra el resultado cuatro segundos, retira la rueda y restaura el estado anterior, incluido un resultado previo si existía.
-4. **Cancelar efectos** interrumpe la presentación. Girar directamente desde Stream Tools sin presentar mantiene el flujo clásico.
-
-La presentación utiliza la primera ruleta visible en el orden de capas de cada formato. El título y la atenuación se limitan a los formatos con ruleta. Mantén la presentación dentro de una única escena.
+1. Abre **Realización → Ruleta**. Si falta, pulsa **Añadir ruleta a la escena**. Puedes limitarla a un solo formato desde Fuentes.
+2. Pega dos o más opciones, una por línea. No hay un máximo fijo de opciones. Las líneas vacías se ignoran y cada repetición cuenta como una entrada. La vista privada muestra nombres hasta 16 entradas, números hasta 36 y rangos para listas más largas. Cada línea participa con la misma probabilidad. El panel muestra el resultado completo.
+3. Elige **Ocultar tras el resultado**. El valor inicial es cinco segundos a partir de la parada. Puedes elegir 3, 5, 10, 15 o 30 segundos, mantenerla visible u ocultarla manualmente. La lista y la preferencia se guardan por escena.
+4. Pulsa **Girar ahora** para empezar directamente. **Presentar primero** añade cortinilla, atenuación y entrada. Espera a que termine la entrada y pulsa **Girar ahora**. Ambas salidas comparten un solo resultado.
+5. La plantilla de la ruleta usa el paso **Tiempo elegido en Ruleta**. Las secuencias personalizadas con una espera explícita conservan sus tiempos.
 
 ## Crear secuencias y automatizaciones
 
-Elige una plantilla o Vacía y pulsa **Nueva**. Cambia el nombre, añade acciones, ordénalas con las flechas y asígnales sus recursos. La configuración se guarda en el perfil local. Los cambios durante la reproducción se aplican en la siguiente ejecución.
+Abre **Realización → Secuencias → Editar secuencias y atajos**. Elige una plantilla o Vacía y pulsa **Crear secuencia**. Cambia el nombre, añade acciones, ordénalas con las flechas y asígnales sus recursos. La configuración se guarda en el perfil local. Los cambios durante la reproducción se aplican en la siguiente ejecución.
 
 - **Cortinilla** usa una duración en milisegundos. **Título hasta continuar** mantiene el texto hasta pulsar Continuar. **Esperar botón** introduce una pausa sin título.
 - **Oscurecer y bajar audio** atenúa las fuentes de medios y capturadoras del programa. Conserva micrófono, entradas de audio independientes, música de fondo, voz, soundboard y monitor local.
@@ -41,6 +41,6 @@ Elige una plantilla o Vacía y pulsa **Nueva**. Cambia el nombre, añade accione
 
 ## Verificación
 
-Desde la raíz del repositorio ejecuta `node --test apps/broadcast/tests/direction.test.mjs`. Para la prueba opcional de integración usa `node apps/broadcast/tests/direction-browser.mjs` con Edge, Node compatible con Playwright y el paquete playwright disponible. Puedes definir PLAYWRIGHT_PATH con su directorio absoluto y FFPROBE con la ruta del ejecutable. Se usa el FFmpeg local de Broadcast.
+Desde la raíz del repositorio ejecuta `node --test apps/broadcast/tests/direction.test.mjs apps/broadcast/tests/wheel.test.mjs`. Para la prueba opcional de integración usa `node apps/broadcast/tests/direction-browser.mjs` con Edge, Node compatible con Playwright y el paquete playwright disponible. Puedes definir PLAYWRIGHT_PATH con su directorio absoluto y FFPROBE con la ruta del ejecutable. Se usa el FFmpeg local de Broadcast.
 
 La prueba reserva el puerto local 24879, usa un perfil temporal sin permisos de dispositivo y guarda dos MKV sintéticos en la carpeta temporal que imprime al terminar. Comprueba formatos, pausa, resultado, cancelación, persistencia y una salida vertical retenida mientras cambia la horizontal. Durante la grabación reinicia una capturadora simulada con pistas activas y después de una desconexión. Verifica ambas imágenes, el medidor de sonido, el volumen y la escucha local. Antes de un directo prueba también la capturadora, atajos, cámara virtual, consumo de GPU y sincronía de audio con tu configuración real.

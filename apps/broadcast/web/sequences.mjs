@@ -1,13 +1,13 @@
 export const actions = {
   title: 'Cortinilla', hold: 'Título hasta continuar', wait: 'Esperar', pause: 'Esperar botón', effect: 'Animar fuente',
   dim: 'Oscurecer y bajar audio', sound: 'Reproducir y esperar sonido', bed: 'Sonido en paralelo', wheel: 'Presentar ruleta',
-  spin: 'Girar y esperar resultado', clear: 'Retirar ruleta', scene: 'Cambiar escena', reset: 'Restaurar efectos'
+  spin: 'Girar y esperar resultado', result: 'Tiempo elegido en Ruleta', clear: 'Retirar ruleta', scene: 'Cambiar escena', reset: 'Restaurar efectos'
 };
 
 export const presets = {
   'Rueda de la Fortuna': [
     ['dim', '55'], ['title', '¡LA RUEDA DE LA FORTUNA!', 1600], ['wheel'], ['pause'],
-    ['spin'], ['wait', '', 4000], ['clear', '', 450], ['reset']
+    ['spin'], ['result', '', 5000], ['clear', '', 450], ['reset']
   ],
   'Apertura': [['title', '¡Comenzamos!', 2100]],
   'Suspenso': [['dim', '55'], ['title', '¿Quién ganará?', 1800]],
