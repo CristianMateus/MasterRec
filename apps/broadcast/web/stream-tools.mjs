@@ -1,13 +1,13 @@
 import { createChallenges, drawChallenge } from './challenges.mjs';
 import { fitText } from './chat-widget.mjs';
-import { acceptVote, createPoll, createSpin, readOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
+import { acceptVote, createPoll, createSpin, drawTicket, wheelPool, readOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
 
 const colors = ['#82e4bb', '#f4b96d', '#a8baff', '#f88bb1', '#d5dd78'];
 const labels = { poll: 'Encuesta por chat', wheel: 'Ruleta' };
 export const isStreamTool = kind => Object.hasOwn(labels, kind);
 export const streamToolLabel = kind => labels[kind];
 
-export function createStreamTools({ save, configureChat, fire }) {
+export function createStreamTools({ save, configureChat, fire, sound }) {
   const panel = document.querySelector('#stream-tools');
   const question = panel.querySelector('#poll-question');
   const pollOptions = panel.querySelector('#poll-options');
@@ -39,9 +39,7 @@ export function createStreamTools({ save, configureChat, fire }) {
 
   function spinPresentation(now, scope) {
     if (!presentation || presentation.spin) throw new Error('Presenta la ruleta antes de girarla.');
-    presentation.spin = createSpin(presentation.options, now);
-    challenges.prepare(presentation.spin, wheelFormats.filter(format => !scope || scope.has(format)));
-    presentation.spin.confetti = confetti();
+    presentation.spin = startSpin(now, wheelFormats.filter(format => !scope || scope.has(format)));
     refreshWheel();
     return presentation.spin.end - now;
   }
@@ -74,8 +72,46 @@ export function createStreamTools({ save, configureChat, fire }) {
   let graphic;
   let clock = performance.now();
 
+  const noRepeat = document.querySelector('#wheel-no-repeat');
+  const resetRound = document.querySelector('#wheel-reset-round');
+  const progress = document.querySelector('#wheel-round');
+  let pool = new Map();
+
+  function refreshRound() {
+    const round = active.scene.streamTools.wheelRound;
+    const used = round?.used?.filter(key => pool.has(key)).length ?? 0;
+    resetRound.hidden = !noRepeat.checked || !used;
+    progress.textContent = !noRepeat.checked ? 'Cada línea participa en todos los giros.' :
+      !pool.size ? 'La ronda comenzará con el primer giro.' :
+      used === pool.size ? 'Ronda completa. El próximo giro empieza otra.' :
+      (pool.size - used) + ' de ' + pool.size + ' objetivos pendientes';
+  }
+
+  noRepeat.onchange = () => {
+    active.scene.streamTools.noRepeat = noRepeat.checked;
+    refreshRound();
+    save();
+  };
+  resetRound.onclick = () => {
+    delete active.scene.streamTools.wheelRound;
+    refreshRound();
+    save();
+  };
+
+  function startSpin(now, formats, from = 0) {
+    const settings = active.scene.streamTools;
+    const winner = noRepeat.checked ? drawTicket(pool, settings.wheelRound ??= {}) : undefined;
+    const spin = createSpin(options, now, from, Math.random, winner);
+    spin.confetti = confetti();
+    challenges.prepare(spin, formats);
+    void sound.play(formats);
+    save();
+    return spin;
+  }
+
   function updateList() {
     options = challenges.read();
+    pool = wheelPool(options);
     document.querySelector('#wheel-count').textContent = options.length + (options.length === 1 ? ' opción' : ' opciones');
     document.querySelector('#wheel-hint').textContent = options.length < 2 ? 'Añade al menos dos opciones para girar.' :
       options.length <= 16 ? 'Vista privada. Puedes girar directamente o presentar la ruleta y esperar tu señal.' :
@@ -102,6 +138,8 @@ export function createStreamTools({ save, configureChat, fire }) {
     const ready = options.length >= 2 && hasWheel && !preparing;
     wheelOptions.disabled = delay.disabled = Boolean(spinning || presentation || preparing);
     challenges.lock(wheelOptions.disabled);
+    noRepeat.disabled = resetRound.disabled = wheelOptions.disabled;
+    refreshRound();
     intro.disabled = !ready || Boolean(spinning || presentation);
     wheelButton.disabled = presentation ? Boolean(presentation.spin) || document.querySelector('#resume-cue').disabled :
       !ready || Boolean(spinning);
@@ -122,6 +160,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     save();
   };
   hide.onclick = () => {
+    sound.stop();
     if (presentation) document.querySelector('#stop-cue').click();
     if (active.spin) active.spin.hidden = true;
     refreshWheel();
@@ -154,9 +193,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     if (options.length < 2 || !hasWheel) return;
     const state = active;
     const now = performance.now();
-    state.spin = createSpin(options, now, state.spin?.to % (2 * Math.PI) || 0);
-    challenges.prepare(state.spin, wheelFormats);
-    state.spin.confetti = confetti();
+    state.spin = startSpin(now, wheelFormats, state.spin?.to % (2 * Math.PI) || 0);
     state.spin.delay = Number(delay.value) * 1000;
     state.wheelGraphic = graphic;
     refreshWheel();
@@ -209,6 +246,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     get presentation() { return presentation; },
     clearPresentation() {
       if (!presentation && !preparing) return;
+      if (presentation?.spin) sound.stop();
       preparing = false;
       presentation = undefined;
       refreshWheel();
@@ -232,6 +270,8 @@ export function createStreamTools({ save, configureChat, fire }) {
       if (active) active.pollGraphic = undefined;
       active = states.get(scene);
       challenges.activate(active);
+      noRepeat.checked = scene.streamTools.noRepeat !== false;
+      sound.activate(scene);
       active.pollGraphic = undefined;
       for (const field of fields) field.value = scene.streamTools[field.name] ?? '';
       delay.value = scene.streamTools.wheelDelay ?? '5';
@@ -306,7 +346,7 @@ function paintWheel(options) {
   const context = canvas.getContext('2d');
   const sectors = wheelSectors(options);
   context.translate(240, 240);
-  context.font = '700 ' + (sectors.length > 20 ? 17 : 21) + 'px system-ui';
+  context.font = '700 ' + (sectors.length > 36 ? 14 : sectors.length > 20 ? 17 : 21) + 'px system-ui';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   for (const [index, sector] of sectors.entries()) {
@@ -324,7 +364,7 @@ function paintWheel(options) {
     context.save();
     context.rotate((start + end) / 2);
     context.fillStyle = '#13201d';
-    if (sector.end - sector.start > .017) context.fillText(fitText(context, sector.text, 135), 149, 0);
+    context.fillText(fitText(context, sector.text, 135), sectors.length > 36 ? 188 : 149, 0);
     context.restore();
   }
   context.beginPath();

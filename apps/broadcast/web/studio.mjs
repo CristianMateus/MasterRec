@@ -1,4 +1,5 @@
 import { bounded, reopenCapture } from './capture-restart.mjs';
+import { createWheelSound } from './wheel-sound.mjs';
 import { createDirection } from './direction.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
@@ -343,7 +344,8 @@ async function getAudio() {
 const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
 const tts = createTextToSpeech({ request, getAudio, save: queueSave });
 const followerAlerts = createFollowerAlerts({ request });
-const streamTools = createStreamTools({ fire: event => direction.fire(event), save: queueSave, configureChat: () => chatWidget.open() });
+const wheelSound = createWheelSound({ getAudio, layouts, library, monitor: () => soundboard.serialize().monitor, save: queueSave });
+const streamTools = createStreamTools({ sound: wheelSound, fire: event => direction.fire(event), save: queueSave, configureChat: () => chatWidget.open() });
 const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages, messageReceived: streamTools.vote,
   followerReceived: item => { followerAlerts.push(item); direction.fire('follower'); }, sessionChanged: followerAlerts.reset });
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
@@ -781,7 +783,7 @@ setInterval(() => {
 
 function showLibrary() {
   $('#media-library').replaceChildren(new Option('Selecciona un archivo…', ''),
-    ...[...library.values()].map(asset => new Option(asset.name, asset.id)));
+    ...[...library.values()].filter(asset => asset.usage !== 'wheel').map(asset => new Option(asset.name, asset.id)));
   $('#source-library').replaceChildren(new Option('Selecciona una fuente…', ''),
     ...[...reusableSources().values()].map(source => new Option(source.name, source.id)));
 }

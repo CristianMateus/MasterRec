@@ -23,10 +23,22 @@ En **Realización → Efectos**, elige la fuente y el formato. **Formatos dispon
 ## Usar la ruleta
 
 1. Abre **Realización → Ruleta**. Si falta, pulsa **Añadir ruleta a la escena**. Puedes limitarla a un solo formato desde Fuentes.
-2. Pega dos o más opciones, una por línea. No hay un máximo fijo de opciones. Las líneas vacías se ignoran y cada repetición cuenta como una entrada. La vista privada muestra nombres hasta 16 entradas, números hasta 36 y rangos para listas más largas. Cada línea participa con la misma probabilidad. El panel muestra el resultado completo.
+2. Pega dos o más opciones, una por línea. No hay un máximo fijo de opciones. Las líneas vacías se ignoran. La vista privada muestra nombres hasta 16 entradas, números hasta 60 y rangos para listas más largas. El panel muestra el resultado completo.
 3. Elige **Ocultar tras el resultado**. El valor inicial es cinco segundos a partir de la parada. Puedes elegir 3, 5, 10, 15 o 30 segundos, mantenerla visible u ocultarla manualmente. La lista y la preferencia se guardan por escena.
 4. Pulsa **Girar ahora** para empezar directamente. **Presentar primero** añade cortinilla, atenuación y entrada. Espera a que termine la entrada y pulsa **Girar ahora**. Ambas salidas comparten un solo resultado.
 5. La plantilla de la ruleta usa el paso **Tiempo elegido en Ruleta**. Las secuencias personalizadas con una espera explícita conservan sus tiempos.
+
+### Rondas y variedad
+
+**Sin repetir hasta terminar la ronda** está activo por defecto. Con 50 objetivos diferentes, los 50 salen una vez antes de empezar otra ronda. Si hay más de un objetivo distinto, el último ganador tampoco puede abrir la siguiente. El contador se actualiza al iniciar el giro, incluso si después retiras la ruleta. Los giros directos y con presentación comparten el progreso de la escena. El perfil local conserva la ronda entre sesiones.
+
+Los objetivos iguales, incluso con diferencias de mayúsculas o espacios, cuentan como uno. Si tienen tiempos o descripciones diferentes se elige una de sus filas al azar. **Reiniciar ronda** vuelve a habilitar toda la lista. Importar un CSV también reinicia la ronda. Desmarca la opción si quieres sorteos independientes donde cada fila tenga la misma probabilidad en cada giro.
+
+### Sonido al girar
+
+Abre **Realización → Ruleta → Sonido al girar**. Elige **Campanilla** o pulsa **Elegir MIDI o audio**. Ajusta el volumen y pulsa **Probar en privado** para escuchar el efecto sin enviarlo al programa. La configuración se guarda por escena. El valor inicial es **Sin sonido**.
+
+El efecto comienza al girar, no al presentar. Suena una vez en los formatos participantes y respeta la escucha local del soundboard. Admite archivos de hasta 10 MB y reproduce un máximo de 3,3 segundos. Los MIDI de tipo 0 o 1 con división métrica se interpretan localmente con un timbre de sintetizador y sin silencio inicial. Si necesitas conservar los instrumentos originales, usa un archivo de audio como WAV o MP3.
 
 ### Reemplazar la lista con un CSV
 

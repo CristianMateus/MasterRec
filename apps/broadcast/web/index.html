@@ -109,6 +109,21 @@
           <div class="desk-line"><h2>Rueda de la Fortuna</h2><strong id="wheel-count"></strong></div>
           <label>Escribe o pega una opción por línea<textarea id="wheel-options" name="wheelOptions" spellcheck="false" rows="6" placeholder="Premio sorpresa&#10;El chat elige&#10;Otro intento"></textarea></label>
           <p id="wheel-hint"></p>
+          <label class="check challenge-check"><input type="checkbox" id="wheel-no-repeat" checked> Sin repetir hasta terminar la ronda</label>
+          <div class="desk-line"><small id="wheel-round"></small><button id="wheel-reset-round" hidden>Reiniciar ronda</button></div>
+          <details id="wheel-audio">
+            <summary>Sonido al girar</summary>
+            <div class="actions">
+              <label>Sonido<select id="wheel-sound"><option value="off">Sin sonido</option><option value="chime">Campanilla</option><option value="file" disabled>Mi archivo</option></select></label>
+              <input type="file" id="wheel-sound-file" accept=".mid,.midi,.wav,.mp3,.ogg,.m4a,audio/*" hidden>
+              <button id="wheel-upload">Elegir MIDI o audio</button>
+              <label>Volumen<input type="range" id="wheel-volume" min="0" max="100" value="50"></label>
+              <button id="wheel-listen">Probar en privado</button>
+            </div>
+            <small>Suena al iniciar el giro durante un máximo de 3,3 segundos. El MIDI se reproduce con un sintetizador local.</small>
+            <p id="wheel-sound-status" role="status"></p>
+          </details>
+
           <div class="actions">
             <input type="file" id="wheel-file" accept=".csv,text/csv" hidden>
             <button id="wheel-import" disabled>Importar CSV</button>

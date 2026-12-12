@@ -79,6 +79,15 @@ try {
   assert.equal(await page.textContent('#wheel-count'), '2000 opciones');
   console.timeEnd('Lista de 2000 opciones');
   await select('#wheel-delay', '3');
+  await click('#wheel-audio summary');
+  await page.setInputFiles('#wheel-sound-file', {
+    name: 'campana.mid', mimeType: 'audio/midi',
+    buffer: Buffer.from('4d546864000000060000000100604d54726b0000000d00904560814080450000ff2f00', 'hex')
+  });
+  await page.waitForFunction(() => document.querySelector('#wheel-sound').value === 'file');
+  await click('#wheel-listen');
+  await wait(200);
+  assert.equal(await page.textContent('#wheel-sound-status'), '');
   await wait(750);
   const top = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.program-canvas')].map(canvas => {
     const pixel = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * .055, 1, 1);
@@ -98,6 +107,8 @@ try {
   assert.deepEqual(await pixels(), before);
   await page.waitForSelector('#challenge-live');
   assert.match(await page.textContent('#challenge-name'), /^Premio /);
+  const firstWinner = await page.textContent('#challenge-name');
+  assert.match(await page.textContent('#wheel-round'), /1999 de 2000/);
   const afterTop = await top();
   assert.notEqual(afterTop.horizontal, beforeTop.horizontal);
   assert.equal(afterTop.vertical, beforeTop.vertical);
@@ -140,6 +151,8 @@ try {
   await click('[data-desk=wheel]');
   assert.equal(await page.inputValue('#wheel-delay'), '3');
   assert.equal(await page.inputValue('#wheel-options'), list);
+  assert.equal(await page.inputValue('#wheel-sound'), 'file');
+  assert.match(await page.textContent('#wheel-round'), /1999 de 2000/);
   await click('[data-output=both]');
   console.log('Esperando el inicio de ambas grabaciones');
   await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.dataset.state === 'active'),
@@ -148,6 +161,13 @@ try {
     throw error;
   });
   console.log('Grabaciones activas');
+  await click('#wheel-spin');
+  await page.waitForSelector('#challenge-live');
+  assert.notEqual(await page.textContent('#challenge-name'), firstWinner);
+  assert.match(await page.textContent('#wheel-round'), /1998 de 2000/);
+  assert.equal(await page.textContent('#wheel-sound-status'), '');
+  await click('#wheel-hide');
+  await click('#challenge-clear');
   await verifyCaptureRestart(page);
   await click('[data-desk=scenes]');
   await page.locator('#scene-pads button').nth(1).click();

@@ -243,6 +243,8 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 #rehearsal { max-height: 155px; max-width: 100%; width: auto; border: 1px solid #82e4bb; }
 #direction #motion-empty { display: grid; gap: 8px; justify-items: start; }
 #direction .challenge-check { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+#wheel-audio { margin-top: 12px; margin-bottom: 12px; }
+#direction #wheel-sound { max-width: min(240px,100%); }
 #challenge-editor { border-top: 1px solid var(--line); padding-top: 12px; }
 #challenge-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
 .challenge-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 74px auto 60px auto; gap: 6px; margin: 8px 0; font-size: .84rem; }

@@ -51,6 +51,7 @@ export function createChallenges(save) {
         return;
       }
       const text = imported.map(optionLine).join('\n');
+      delete state.scene.streamTools.wheelRound;
       state.scene.streamTools.wheelDescriptions = imported.map(({ name, description }) => ({ name, description }));
       list.value = text;
       list.dispatchEvent(new Event('input', { bubbles: true }));

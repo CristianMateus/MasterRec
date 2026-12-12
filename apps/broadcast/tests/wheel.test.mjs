@@ -8,10 +8,10 @@ test('pasted lists keep names and repetitions, ignoring blank lines', () => {
 });
 
 test('every ticket participates even when the drawing groups large lists', () => {
-  for (const count of [2, 11, 16, 17, 36, 37, 2000, 100001]) {
+  for (const count of [2, 11, 16, 17, 36, 37, 50, 60, 61, 2000, 100001]) {
     const options = Array.from({ length: count }, (_, index) => 'Opción ' + (index + 1));
     const sectors = wheelSectors(options);
-    assert.ok(sectors.length <= 36);
+    assert.equal(sectors.length, count > 60 ? 16 : count);
     assert.equal(sectors[0].start, 0);
     assert.equal(sectors.at(-1).end, 1);
     for (let i = 1; i < sectors.length; i++) assert.equal(sectors[i].start, sectors[i - 1].end);

@@ -42,8 +42,9 @@ export function saveProject(value) {
   return transaction('project', 'readwrite', store => store.put(snapshot, 'current'));
 }
 export const loadMedia = () => transaction('media', 'readonly', store => store.getAll());
-export async function addMedia(file) {
+export async function addMedia(file, usage) {
   const asset = { id: crypto.randomUUID(), name: file.name, type: file.type, file };
+  if (usage) asset.usage = usage;
   await transaction('media', 'readwrite', store => store.add(asset));
   return asset;
 }

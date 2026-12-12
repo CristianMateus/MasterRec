@@ -45,7 +45,7 @@ export function expired(goal, now) {
 // always selected from the full list, never from the displayed groups.
 export function wheelSectors(options) {
   const count = options.length;
-  const groups = count > 36 ? 16 : count;
+  const groups = count > 60 ? 16 : count;
   const sectors = [];
   for (let index = 0; index < groups; index++) {
     const first = Math.floor(index * count / groups);
@@ -78,10 +78,45 @@ export function acceptVote(poll, { type, voter, name, message }) {
   return true;
 }
 
+// Each normalized objective gets one turn per round. Duplicate rows may
+// carry different timers, so select the specific row only after the objective.
+export function wheelPool(options) {
+  const pool = new Map();
+  options.forEach((name, index) => {
+    const key = name.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push(index);
+  });
+  return pool;
+}
+
+function randomIndex(count) {
+  const range = 2 ** 32;
+  const limit = range - range % count;
+  const sample = new Uint32Array(1);
+  do { crypto.getRandomValues(sample); } while (sample[0] >= limit);
+  return sample[0] % count;
+}
+
+export function drawTicket(pool, round, pick = randomIndex) {
+  if (!pool.size) throw new Error('Faltan opciones para girar.');
+  const used = new Set((round.used ?? []).filter(key => pool.has(key)));
+  const available = [...pool.keys()].filter(key => !used.has(key));
+  if (!available.length) {
+    used.clear();
+    for (const key of pool.keys()) if (pool.size === 1 || key !== round.last) available.push(key);
+  }
+  const key = available[pick(available.length)];
+  const rows = pool.get(key);
+  used.add(key);
+  round.last = key;
+  round.used = [...used];
+  return rows.length === 1 ? rows[0] : rows[pick(rows.length)];
+}
+
 const turn = 2 * Math.PI;
 
-export function createSpin(options, now, from = 0, random = Math.random) {
-  const winner = Math.floor(random() * options.length);
+export function createSpin(options, now, from = 0, random = Math.random, winner = Math.floor(random() * options.length)) {
   const target = -(winner + 0.5) * turn / options.length;
   const distance = ((target - from) % turn + turn) % turn;
   return { options, winner, from, to: from + 5 * turn + distance, start: now, end: now + 3300 };
