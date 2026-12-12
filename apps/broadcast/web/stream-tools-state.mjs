@@ -19,7 +19,7 @@ export function parseChallenges(text) {
 }
 
 export function startChallenge(entry, formats, now) {
-  return { name: entry.name, formats: new Set(formats), duration: entry.seconds * 1000,
+  return { name: entry.name, description: entry.description ?? '', formats: new Set(formats), duration: entry.seconds * 1000,
     end: entry.seconds ? now + entry.seconds * 1000 : null, paused: null };
 }
 

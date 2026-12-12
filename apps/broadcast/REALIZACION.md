@@ -28,6 +28,19 @@ En **Realización → Efectos**, elige la fuente y el formato. **Formatos dispon
 4. Pulsa **Girar ahora** para empezar directamente. **Presentar primero** añade cortinilla, atenuación y entrada. Espera a que termine la entrada y pulsa **Girar ahora**. Ambas salidas comparten un solo resultado.
 5. La plantilla de la ruleta usa el paso **Tiempo elegido en Ruleta**. Las secuencias personalizadas con una espera explícita conservan sus tiempos.
 
+### Reemplazar la lista con un CSV
+
+En **Realización → Ruleta**, pulsa **Descargar plantilla** para obtener un ejemplo. Edita el archivo y pulsa **Importar CSV**. Cada importación válida reemplaza todas las opciones de la escena actual. Un archivo con errores conserva la lista anterior. El desafío ya fijado en pantalla permanece hasta que termine, lo retires o haya otro ganador.
+
+```csv
+objetivo,descripción,minutero
+Sin saltar,Juega sin usar el salto,02:30
+Solo caminar,Avanza sin correr,5
+El chat elige,"Espera la votación, luego empieza",
+```
+
+Usa las tres columnas en cualquier orden y al menos dos objetivos. Se aceptan comas o punto y coma, UTF-8 o Windows-1252, y encabezados con o sin tilde. El minutero acepta minutos o MM:SS. Cero o vacío deja la opción sin reloj. La descripción puede quedar vacía. Los textos largos se acortan en el rótulo y se muestran completos en el panel. La importación es local.
+
 ### Desafíos con reloj opcional
 
 En **Ruleta**, deja activado **Fijar el desafío ganador arriba de la pantalla**. Abre **Tiempo por opción** y asigna los minutos y segundos a cada fila. Cero en ambos campos significa que el desafío no tiene límite de tiempo. También puedes pegar la lista directamente.

@@ -1,4 +1,5 @@
 import { expired, formatTime, parseChallenges, remaining, startChallenge, togglePause } from './stream-tools-state.mjs';
+import { attachDescriptions, optionLine, readWheelFile } from './wheel-csv.mjs';
 import { fitText } from './chat-widget.mjs';
 
 const $ = id => document.getElementById(id);
@@ -19,12 +20,55 @@ export function createChallenges(save) {
   let state, entries = [], page = 0, writing = false;
   let lastGoal, lastLabel;
 
+  const csv = $('wheel-file');
+  const importButton = $('wheel-import');
+  const message = $('wheel-import-status');
+  let revision = 0;
+  let reading = false;
+
+  $('wheel-template').onclick = () => {
+    const link = document.createElement('a');
+    const sample = '\uFEFFobjetivo,descripción,minutero\r\nSin saltar,Juega sin usar el salto,02:30\r\nEl chat elige,Espera a que el chat decida,\r\n';
+    link.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
+    link.download = 'desafios-ruleta.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  importButton.onclick = () => csv.click();
+  csv.onchange = async () => {
+    const file = csv.files[0];
+    csv.value = '';
+    if (!file || reading || list.disabled || !state) return;
+    const request = revision;
+    const target = state;
+    reading = importButton.disabled = true;
+    message.textContent = 'Leyendo el archivo…';
+    try {
+      const imported = await readWheelFile(file);
+      if (target !== state) return;
+      if (revision !== request || list.disabled) {
+        message.textContent = 'La ruleta cambió. Vuelve a importar cuando esté disponible.';
+        return;
+      }
+      const text = imported.map(optionLine).join('\n');
+      state.scene.streamTools.wheelDescriptions = imported.map(({ name, description }) => ({ name, description }));
+      list.value = text;
+      list.dispatchEvent(new Event('input', { bubbles: true }));
+      message.textContent = 'Lista reemplazada · ' + imported.length + ' opciones de ' + file.name;
+    } catch (error) {
+      if (target === state) message.textContent = error.message + ' Se conservó la lista anterior.';
+    } finally {
+      reading = false;
+      importButton.disabled = list.disabled;
+    }
+  };
+
   function editTime(index, seconds) {
     const lines = list.value.split('\n');
     let option = -1;
     const line = lines.findIndex(text => text.trim() && ++option === index);
     if (line < 0) return;
-    lines[line] = entries[index].name + (seconds ? ' | ' + formatTime(seconds) : '');
+    lines[line] = optionLine({ name: entries[index].name, seconds });
     list.value = lines.join('\n');
     writing = true;
     try { list.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -34,13 +78,19 @@ export function createChallenges(save) {
   function renderPage() {
     if (!editor.open) return;
     const start = page * pageSize;
-    rows.replaceChildren(...entries.slice(start, start + pageSize).map(({ name, seconds }, offset) => {
+    rows.replaceChildren(...entries.slice(start, start + pageSize).map(({ name, seconds, description }, offset) => {
       const index = start + offset;
       const row = document.createElement('div');
       row.className = 'challenge-row';
       const label = document.createElement('span');
       label.textContent = (index + 1) + '. ' + name;
       label.title = name;
+      if (description) {
+        const details = document.createElement('small');
+        details.textContent = description;
+        label.append(details);
+        label.title += '\n' + description;
+      }
       function number(unit, value, max) {
         const input = document.createElement('input');
         Object.assign(input, { type: 'number', min: 0, max, step: 1, value });
@@ -96,6 +146,8 @@ export function createChallenges(save) {
     $('challenge-live').hidden = !goal;
     if (!goal) return;
     $('challenge-name').textContent = goal.name;
+    $('challenge-description').hidden = !goal.description;
+    $('challenge-description').textContent = goal.description;
     $('challenge-time').textContent = label || 'Sin límite de tiempo';
     $('challenge-pause').hidden = !remaining(goal, now);
     $('challenge-pause').textContent = goal.paused === null ? 'Pausar' : 'Reanudar';
@@ -110,13 +162,17 @@ export function createChallenges(save) {
       update(performance.now());
     },
     read() {
+      revision++;
+      message.textContent = '';
       entries = parseChallenges(list.value);
+      attachDescriptions(entries, state.scene.streamTools.wheelDescriptions);
       if (!writing) { page = 0; renderPage(); }
       return entries.map(entry => entry.name);
     },
     lock(busy) {
       $('challenge-fields').disabled = busy || !enabled.checked;
       enabled.disabled = busy;
+      importButton.disabled = busy || reading;
     },
     prepare(spin, formats) {
       if (enabled.checked) spin.goal = startChallenge(entries[spin.winner], formats, spin.end);
@@ -146,10 +202,14 @@ export function drawChallenge(ctx, goal, format, now) {
     const clockWidth = label ? ctx.measureText(label).width + 38 : 0;
     const available = max - clockWidth - 44;
     const name = fitText(ctx, goal.name.slice(0, 256), available);
-    const w = Math.min(max, Math.max(230, ctx.measureText(name).width + 44) + clockWidth);
+    const nameWidth = ctx.measureText(name).width;
+    ctx.font = '500 18px system-ui';
+    const detail = goal.description ? fitText(ctx, goal.description.slice(0, 256).replace(/\s+/g, ' '), available) : '';
+    const w = Math.min(max, Math.max(230, nameWidth + 44, ctx.measureText(detail).width + 44) + clockWidth);
+    const h = detail ? 96 : 72;
     ctx.translate(-w / 2, 0);
     ctx.beginPath();
-    ctx.roundRect(0, 0, w, 72, 15);
+    ctx.roundRect(0, 0, w, h, 15);
     ctx.fillStyle = 'rgba(10, 26, 25, .95)';
     ctx.fill();
     ctx.lineWidth = 1.5;
@@ -163,12 +223,18 @@ export function drawChallenge(ctx, goal, format, now) {
     ctx.font = '700 23px system-ui';
     ctx.fillStyle = '#fff';
     ctx.fillText(name, 20, 46);
+    if (detail) {
+      ctx.font = '500 18px system-ui';
+      ctx.fillStyle = '#c4dfd5';
+      ctx.fillText(detail, 20, 74);
+      ctx.font = '700 23px system-ui';
+    }
     if (label) {
       ctx.fillStyle = '#36544c';
-      ctx.fillRect(w - clockWidth, 14, 1.5, 44);
+      ctx.fillRect(w - clockWidth, 14, 1.5, h - 28);
       ctx.textAlign = 'center';
       ctx.fillStyle = remaining(goal, now) <= 10 ? '#ffd28b' : '#94f0cd';
-      ctx.fillText(label, w - clockWidth / 2, 36);
+      ctx.fillText(label, w - clockWidth / 2, h / 2);
     }
   } finally { ctx.restore(); }
 }

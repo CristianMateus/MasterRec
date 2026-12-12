@@ -175,6 +175,27 @@ try {
     assert.deepEqual([video.width, video.height], file.includes('horizontal') ? [1280, 720] : [720, 1280]);
     assert.ok(streams.some(stream => stream.codec_name === 'aac'));
   }
+  await click('[data-desk=wheel]');
+  const upload = csv => page.setInputFiles('#wheel-file', {
+    name: 'desafios.csv', mimeType: 'text/csv', buffer: Buffer.from(csv)
+  });
+  await upload('objetivo;descripción;minutero\nSin saltar;Regla A;02:30\nSolo caminar;Regla B;5');
+  await page.waitForFunction(() => document.querySelector('#wheel-import-status').textContent.includes('Lista reemplazada'));
+  const imported = 'Sin saltar | 02:30\nSolo caminar | 05:00';
+  assert.equal(await page.inputValue('#wheel-options'), imported);
+  await upload('objetivo,descripcion,minutero\nUno,,2\nDos,,00:99');
+  await page.waitForFunction(() => document.querySelector('#wheel-import-status').textContent.includes('Fila 3'));
+  assert.equal(await page.inputValue('#wheel-options'), imported);
+  await wait(500);
+  await page.reload();
+  await page.waitForSelector('#scenes option', { state: 'attached' });
+  await click('#direction summary');
+  await click('[data-desk=wheel]');
+  assert.equal(await page.inputValue('#wheel-options'), imported);
+  await click('#wheel-spin');
+  await page.waitForSelector('#challenge-live');
+  const winner = await page.textContent('#challenge-name');
+  assert.equal(await page.textContent('#challenge-description'), winner === 'Sin saltar' ? 'Regla A' : 'Regla B');
   assert.deepEqual(errors, []);
   console.log('Verificación correcta. Grabaciones de prueba en', folder);
 } finally {
