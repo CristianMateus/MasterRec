@@ -9,7 +9,7 @@ Potaje Clipper turns local recordings into reviewable highlights, caption files 
 Double-click **start.bat** in this directory. It opens http://127.0.0.1:8765 after the server starts. Press **Ctrl+C** in its console to shut it down. Closing the browser tab leaves the server running.
 
 1. **Import** a completed OBS, Aitum Vertical, gameplay or camera recording. Select the microphone track if there are several.
-2. **Analyze** with Potaje Carcelario or another personality. Review the titles, descriptions, time ranges and ranking reasons. Edit the suggested posting text before export. Toggle **Use local Qwen ranking** to let your local Ollama service refine the hooks and ranking.
+2. **Analyze** with Potaje Carcelario or another personality. Review the titles, descriptions, time ranges and ranking reasons. Edit the suggested posting text before export. **Use local Qwen ranking** starts enabled in the desktop workbench. If local Qwen is unavailable, analysis automatically uses the built-in ranking. Uncheck it for faster analysis.
 3. **Export** the selected clips at 30 or 60 FPS with SRT, burned-in captions plus SRT, or captions off. Each export creates its own folder with separate numbered MP4s, optional SRTs and a JSON report. The export panel shows its full path and offers **Download all MP4s** for one ZIP per batch.
 
 If a highlight was missed, open a completed job and use **Add at playhead** while reviewing the full recording, or enter the moment with **Add at timestamp**. The app saves the clip with up to five seconds of lead-in and uses the job's existing transcript. Reopen **Recent jobs** to work on the same recording. An identical upload under the same filename reuses a verified copy after transfer. Plan for enough free space to receive the full file during import.
@@ -17,6 +17,10 @@ If a highlight was missed, open a completed job and use **Add at playhead** whil
 For an exact cut, seek to the first frame in **Recording preview** and click **Set start**, then seek to the end and click **Set end**. You can also type either time. **Add custom clip** saves the chosen range with captions from the existing transcript. Custom ranges can last from 0.25 to 180 seconds. Select the custom clip in **Highlights** and export it with your chosen subtitle settings.
 
 Each analysis can store up to 12 manual clips alongside the automatic suggestions. An export can include up to 12 selected clips. Auto and manual clips both receive up to three hashtag suggestions based on recognized terms and the active preset. On export, the hashtags are included in the posting title, description, MP4 filename, and ZIP entry. Add a hashtag in the title to give it priority over suggestions.
+
+The desktop workbench starts with **Subtitles → Impact · center + SRT** at export (CLI `--subtitles social`). This burns centered white uppercase phrases with a thick black outline into the MP4. The SRT contains text and timing only. Impact must be installed locally for the same look. The regular burn option still uses the profile color and size. The sample in the export panel illustrates the font. Check the exported video for placement over gameplay.
+
+Analyze again for the revised ranking and posting suggestions. The ranker gives extra weight to spoken setups followed by an outcome or reaction within the cut. Short Spanish lines about the outcome can become titles. The suggestions can include a moment tag such as #Glitch alongside the game and creator. Check names, outcomes and tags before posting.
 
 Automatic ranking can prioritize phrases of surprise and laughter transcribed as words and put them near the beginning of a clip. Gameplay events that are only visible on screen still need human review.
 

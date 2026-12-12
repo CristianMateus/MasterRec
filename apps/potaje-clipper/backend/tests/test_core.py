@@ -307,3 +307,45 @@ def test_changed_workspace_copy_fails_safely(tmp_path):
         assert source.read_bytes() == b"changed"
     finally:
         engine.stop()
+
+
+def test_spanish_short_story_outranks_dense_chatter():
+    from potaje.posting import suggested_hashtags
+
+    speech = [
+        Segment(start=0, end=15, text="Estamos esperando que cargue la partida."),
+        Segment(start=30, end=33, text="Me queda la última bala."),
+        Segment(start=36, end=39, text="¡Sobreviví por poco!"),
+    ]
+    clips = editor.candidates(55, 15, speech, [0.01] * 55, PRESETS[POTAJE], Event())
+    best = editor.deduplicate(clips, 1)[0]
+    assert best.start <= 30 and best.end >= 39
+    assert "setup followed by payoff" in best.reason
+    assert best.title == "¡Sobreviví por poco!"
+    assert best.description == "Me queda la última bala."
+    assert suggested_hashtags(best.text, True, "GTA_6.mp4") == [
+        "#GTA6",
+        "#UltimaBala",
+        "#PotajeCarcelario",
+    ]
+
+
+def test_social_captions_preserve_accents_and_strip_markup():
+    clip = Candidate(id=0, start=2, end=6, text="", title="", reason="", score=0)
+    segments = [Segment(start=2, end=6, text="¡Qué jugada! {Me} queda la última bala.")]
+    captions = media.subtitles(segments, clip, social=True)
+    assert media.social_groups("¡La última bala me salvó!".split()) == ["¡LA ÚLTIMA BALA ME SALVÓ!"]
+    assert "¡QUÉ JUGADA!" in captions and "ÚLTIMA" in captions
+    assert "{" not in captions and "00:00:04,000" in captions
+    assert "¡Qué jugada!" in media.subtitles(segments, clip)
+
+
+def test_unavailable_qwen_keeps_builtin_highlights(tmp_path, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise Problem("Local Qwen did not finish.")
+
+    monkeypatch.setattr(editor, "run", unavailable)
+    clips = [Candidate(id=0, start=0, end=15, text="Hola", title="Hola", reason="", score=65)]
+    ranked, used = editor.rerank(PRESETS[POTAJE], clips, tmp_path, Event())
+    assert not used and ranked == clips
+    assert not (tmp_path / "editorial.json").exists()

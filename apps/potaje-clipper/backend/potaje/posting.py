@@ -29,6 +29,23 @@ HYBRID = re.compile(r"\bh[ií]brid[oa]s?\b", re.IGNORECASE)
 BRAND = re.compile(r"\bBYD\b", re.IGNORECASE)
 AUTONOMY = re.compile(r"\b(?:autonom[ií]a|kil[oó]metros|km)\b", re.IGNORECASE)
 HASHTAG = re.compile(r"(?<!\w)#[A-Za-z0-9]{1,24}(?![\w-])")
+SETUP = re.compile(
+    r"\b(?:[uú]ltim[ao] (?:bala|vida|oportunidad|intento|segundo)|me queda (?:una|uno|solo)|"
+    r"si fallo|a que no|no voy a poder|one (?:shot|life) left|last chance)\b",
+    re.I,
+)
+PAYOFF = re.compile(
+    r"\b(?:me salv[eé]|me salv[oó]|sobreviv[ií]|lo logr[eé]|ganamos|gan[eé]|perdimos|"
+    r"me mat[oó]|qu[eé] jugada|por poco|casi me muero|la embarr[eé]|qu[eé] desastre|"
+    r"we won|i survived|we lost|i made it)\b",
+    re.I,
+)
+MOMENT_TAGS = (
+    (r"\b(?:glitch(?:es)?|bugs?)\b", "#Glitch"),
+    (r"\b[uú]ltima bala\b", "#UltimaBala"),
+    (r"\b(?:la embarr[eé]|fail|qu[eé] desastre)\b", "#Fail"),
+    (r"\b(?:me salv[eé]|por poco|casi me muero)\b", "#PorPoco"),
+)
 TOPIC_TAGS = (
     (r"\b(?:gta|grand theft auto)\s*(?:6|vi|seis|six)\b", "#GTA6"),
     (r"\bBYD\b", "#BYD"),
@@ -56,11 +73,13 @@ def suggested_hashtags(text: str, potaje: bool, recording: str = "") -> list[str
         ),
         None,
     )
+    moment = next((tag for pattern, tag in MOMENT_TAGS if re.search(pattern, text, re.I)), None)
     return [
         *([topic] if topic else []),
+        *([moment] if moment else []),
         *(["#PotajeCarcelario"] if potaje else []),
         "#Shorts",
-    ]
+    ][:3]
 
 
 def append_hashtags(text: str, tags: list[str], limit: int) -> str:
@@ -125,6 +144,20 @@ def spanish_topic(text: str) -> tuple[str, str] | None:
 def posting_copy(text: str, start: float, language: str) -> tuple[str, str]:
     _, review, subscribe, _ = LABELS.get(language, LABELS["en"])
     clean = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text).split())
+    if language == "es" and (SETUP.search(clean) or PAYOFF.search(clean)):
+        # Keep the speaker's wording, including negations and the actual outcome.
+        phrases = [
+            line.strip()
+            for line in re.split(r"(?<=[.!?…])\s+", clean)
+            if 7 <= len(line.strip()) <= 120 and not LEADING_FRAGMENT.match(line.strip())
+        ]
+        hooks = [
+            line for line in phrases if len(line) <= 58 and (SETUP.search(line) or PAYOFF.search(line))
+        ]
+        if hooks:
+            hook = max(hooks, key=lambda line: (bool(PAYOFF.search(line)), bool(SETUP.search(line))))
+            context = next((line for line in phrases if line != hook and SETUP.search(line)), None)
+            return hook.rstrip("."), context or hook
     topic = spanish_topic(clean) if language == "es" else None
     if topic:
         title, summary = topic

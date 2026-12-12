@@ -139,7 +139,9 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--ollama", action="store_true", help="Use optional local Qwen reranking")
         cmd.add_argument("--profile")
         if name == "process":
-            cmd.add_argument("--subtitles", choices=["off", "sidecar", "burn"], default="sidecar")
+            cmd.add_argument(
+                "--subtitles", choices=["off", "sidecar", "burn", "social"], default="sidecar"
+            )
             cmd.add_argument("--fps", type=int, choices=[30, 60], default=30)
     return cli
 

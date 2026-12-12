@@ -1,5 +1,16 @@
 # Windows verification
 
+## Workbench defaults · 2026-12-12
+
+Ruff, TypeScript, both Vitest tests and the production build passed. The mocked workbench session verified Whisper Small, Qwen, audio-only toggling and centered Impact defaults. All 33 backend tests passed via the Windows smoke script in 84.96 seconds using synthetic media, CPU Whisper and software encoding. Qwen unavailability was simulated. No real gameplay or GPU encoding was tested in this run.
+
+## Highlight ranking and Impact captions · 2026-12-12
+
+- Ruff, Vitest (one Studio test), TypeScript and Vite production build passed using the installed Python environment and Node 24. Node 18 could not load the jsdom dependency.
+- The Windows smoke script passed 32 tests in 148.18 seconds. Synthetic test video and synthesized English speech exercised CPU Whisper Base and Small, H.264 software encoding, source hashes, decode, metadata and downloads. Small used the social preset. NVENC and real gameplay were not tested.
+- A separate Spanish text render on a solid background showed centered white Impact lettering, black outline and intact accents. The font is installed on this PC. Timing is estimated within each speech segment.
+- In a separate CPU Qwen check with two constructed Spanish transcripts and equal initial scores, the last-bullet reaction scored 69.25 and waiting for the game scored 63.75. This small check does not establish real-world ranking accuracy or audience engagement.
+
 ## Automatic hashtags
 
 - Ruff, TypeScript, Vitest and the production build passed. The smoke script passed all 30 backend tests in 47.01 seconds.

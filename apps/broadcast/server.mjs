@@ -27,9 +27,13 @@ const log = createBroadcastLog(resolve(process.env.MASTERREC_LOGS || join(root, 
 const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
 const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 'ffmpeg');
 const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
-const nvenc = available && spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=1920x1080:rate=30',
-  '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-'],
-  { windowsHide: true, timeout: 5000 }).status === 0;
+const probeOptions = { windowsHide: true, timeout: 5000 };
+const h264Probe = available && spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=1920x1080:rate=30',
+  '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'h264', 'pipe:1'], probeOptions);
+const nvenc = h264Probe?.status === 0;
+const cudaDecode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'];
+const nvdec = nvenc && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f', 'h264', '-i', 'pipe:0',
+  '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { ...probeOptions, input: h264Probe.stdout }).status === 0;
 const encoder = nvenc ? 'NVIDIA NVENC' : 'x264 (CPU)';
 const sessions = new Map();
 const hotkeys = createHotkeys();
@@ -114,7 +118,7 @@ function summary(session) {
   return { id: session.id, state: session.state, file: session.file, message: session.message,
     fps: (session.cameraH264 || !session.camera) && session.state === 'active' &&
       Date.now() - (session.camera ? session.last : session.lastProgress) > 3500 ? 0 : session.fps,
-    uploadKbps: session.uploadKbps, congested: session.congested, reconnecting: session.reconnecting,
+    uploadKbps: session.uploadKbps, streamQuality: session.streamQuality, congested: session.congested, reconnecting: session.reconnecting,
     cameraFps: session.cameraFps,
     failedTargets: [...session.failedTargets] };
 }
@@ -127,10 +131,11 @@ async function start(req) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400, 'Configuración inválida.');
   }
-  const { format, quality, streamQuality = quality, record, camera = false, cameraH264 = false, input = 'webm',
+  const { format, quality, streamQuality = quality, streamBitrate, record, camera = false, cameraH264 = false, input = 'webm',
     target, targets = target ? [target] : [], platforms } = config ?? {};
   if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) ||
     ![720, 1080].includes(streamQuality) || streamQuality > quality || typeof record !== 'boolean' ||
+    (streamBitrate !== undefined && ![4500, 5000, 6000].includes(streamBitrate)) ||
     typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera) ||
     !['webm', 'mp4'].includes(input) || (cameraH264 && input !== 'webm')) {
     throw new RequestError(400, 'Formato de salida inválido.');
@@ -155,7 +160,9 @@ async function start(req) {
   const copyRecording = record && input === 'mp4';
   const separateRecording = copyRecording || (record && destinations.length > 0);
   const kick = providers.includes('kick');
-  const bitrate = streamQuality === 1080 ? (kick ? '6000k' : '5500k') : '3500k';
+  const videoKbps = streamBitrate ?? (streamQuality === 1080 ? (kick ? 5000 : 5500) : 3500);
+  const bitrate = `${videoKbps}k`;
+  const gpuDecode = destinations.length > 0 && nvdec && input === 'mp4' && streamQuality === quality;
   const id = randomUUID();
   const file = record ? `${new Date().toISOString().replace(/[:.]/g, '-')}-${format}-${id.slice(0, 8)}.mkv` : null;
   const path = file ? join(recordings, file) : null;
@@ -169,7 +176,9 @@ async function start(req) {
   }
   log.record(camera ? 'camera_requested' : 'output_requested', {
     format, count: destinations.length, encoder: camera || (copyRecording && !destinations.length) ? undefined : encoder, quality: camera ? 720 : quality,
-    transport: !camera ? input : undefined
+    transport: !camera ? input : undefined, decoder: gpuDecode ? 'NVIDIA NVDEC' : undefined,
+    bitrate: destinations.length ? videoKbps : undefined,
+    streamQuality: destinations.length && record ? streamQuality : undefined
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
   if (camera || input === 'mp4') args.push('-probesize', '32768', '-analyzeduration', '0');
@@ -177,8 +186,10 @@ async function start(req) {
   if (cameraH264) args.push('-r', '30');
   if (camera) args.push('-threads', '2', '-filter_threads', '1', '-flags', 'low_delay');
   const color = camera ? ':in_range=auto:out_range=tv:in_color_matrix=auto:out_color_matrix=bt709' : '';
+  const inputArgument = args.length;
   args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : input === 'mp4' ? 'mov' : 'webm', '-i', 'pipe:0');
   const streamArgs = separateRecording && destinations.length ? [...args] : args;
+  if (gpuDecode) streamArgs.splice(inputArgument, 0, ...cudaDecode);
   if (copyRecording) {
     args.push('-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
       '-cluster_time_limit', '1000', '-flush_packets', '1', '-f', 'matroska', path);
@@ -189,11 +200,14 @@ async function start(req) {
   }
   if (!separateRecording || destinations.length) {
     const [outWidth, outHeight] = destinations.length ? sizes[format][streamQuality] : [width, height];
-    streamArgs.push('-map', '0:v:0', '-vf', `scale=${outWidth}:${outHeight}:flags=fast_bilinear${color},setsar=1`);
+    streamArgs.push('-map', '0:v:0');
+    if (gpuDecode) streamArgs.push('-aspect', format === 'horizontal' ? '16:9' : '9:16');
+    else streamArgs.push('-vf', `scale=${outWidth}:${outHeight}:flags=fast_bilinear${color},setsar=1`);
     if (camera) {
       args.push('-an', '-fps_mode', 'passthrough', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
     } else {
-      streamArgs.push('-r', '30', '-map', '0:a:0?', '-pix_fmt', 'yuv420p', '-g', '60');
+      streamArgs.push('-r', '30', '-map', '0:a:0?', '-g', '60');
+      if (!gpuDecode) streamArgs.push('-pix_fmt', 'yuv420p');
       configureH264(streamArgs, { bitrate, kick, destinations, path });
     }
   }
@@ -205,7 +219,8 @@ async function start(req) {
   const session = { id, format, camera, cameraH264, child, file, active: true, state: 'starting', last: initiated, initiated, sequence: 0,
     targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0,
     delivery,
-    uploadKbps: destinations.length * (parseInt(bitrate, 10) + 128) };
+    streamQuality: destinations.length ? streamQuality : undefined,
+    uploadKbps: destinations.length * (videoKbps + 128) };
   const bridge = camera ? openVirtualCamera(width, height, {
     buffered: input === 'mp4',
     live() {
@@ -248,6 +263,10 @@ async function start(req) {
           const value = Number(stat[2]);
           if (stat[1] === 'frame' && value > session.frames) session.lastVideo = Date.now();
           session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = value;
+        }
+        if (!primary && stat) {
+          session.deliveryStats ??= {};
+          session.deliveryStats[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
         }
         if (primary && !camera && line.startsWith('progress=')) {
           session.lastProgress = Date.now();
@@ -298,6 +317,7 @@ async function start(req) {
     session.deliveryClosed = new Promise(done => delivery.once('close', code => {
       session.delivery = null;
       if (code !== 0 || !session.closing) destinations.forEach((_, index) => failedTarget(index));
+      if (session.deliveryStats) log.record('stream_frames', { format, ...session.deliveryStats });
       done();
     }));
   }
@@ -347,7 +367,7 @@ function configureH264(args, { bitrate, kick, destinations, path }) {
     if (destinations.length) {
       args.push('-tune', 'll', '-zerolatency', '1', '-bf', '0', '-rc', 'cbr', '-b:v', bitrate, '-maxrate', bitrate,
         '-bufsize', bitrate, '-strict_gop', '1');
-      if (kick) args.push('-cbr_padding', '1');
+      if (kick) args.push('-cbr_padding', '1', '-spatial-aq', '1', '-aq-strength', '8');
     } else args.push('-rc', 'constqp', '-qp', '20');
   } else {
     args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-keyint_min', '60', '-sc_threshold', '0');

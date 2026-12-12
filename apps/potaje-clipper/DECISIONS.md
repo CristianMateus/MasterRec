@@ -14,7 +14,7 @@ Whisper Base and Small use CPU int8 and Silero VAD in a child process. Input use
 
 ## Vertical rendering
 
-Scale to fit and pad, using FFmpeg rotation handling and square output pixels. Preserve every part of the frame. Use H.264 and AAC, with CPU libx264 by default and NVENC as an option. SRT cues are clipped to the selected window and start at zero relative to the clip. Timings follow Whisper segments, with long lines divided by token groups. Branding notes are stored and available to Qwen. The MVP exports clean video without a watermark renderer.
+Scale to fit and pad, using FFmpeg rotation handling and square output pixels. Preserve every part of the frame. Use H.264 and AAC, with CPU libx264 by default and NVENC as an option. SRT cues are clipped to the selected window and start at zero relative to the clip. Timings follow Whisper segments, with long lines divided by token groups. The optional social export uses a fixed Impact style with centered, outlined uppercase phrases. The font comes from the host and is not bundled. No user-supplied font or filter syntax enters the renderer. Branding notes are stored and available to Qwen. The MVP exports clean video without a watermark renderer.
 
 Posting copy starts with a hook and excerpt-based description, and users can edit both during review. Each export stores the selected text in MP4 tags and its JSON report. Batch downloads stream the already-rendered MP4s as an uncompressed ZIP without rerendering or writing a second copy to the workspace.
 

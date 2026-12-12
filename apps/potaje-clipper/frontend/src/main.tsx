@@ -97,8 +97,8 @@ function App() {
   const [duration, setDuration] = useState('');
   const [count, setCount] = useState(5);
   const [fps, setFps] = useState(30);
-  const [subtitles, setSubtitles] = useState('sidecar');
-  const [semantic, setSemantic] = useState(false);
+  const [subtitles, setSubtitles] = useState('social');
+  const [semantic, setSemantic] = useState(true);
   const [audioOnly, setAudioOnly] = useState(false);
   const [models, setModels] = useState<WhisperModel[]>([]);
   const [exportRoot, setExportRoot] = useState('workspace/exports');
@@ -331,7 +331,7 @@ function App() {
                 e.preventDefault();
                 if (!asset) return;
                 void start('/jobs/' + asset.id, { profile_id: profile, track: track ? Number(track) : null,
-                  count, duration: duration ? Number(duration) : null, semantic, audio_only: audioOnly,
+                  count, duration: duration ? Number(duration) : null, semantic: semantic && !audioOnly, audio_only: audioOnly,
                   whisper_model: whisperModel });
               }}>
                 <fieldset className={styles.fields} disabled={busy || running}>
@@ -357,7 +357,7 @@ function App() {
                       </option>
                     </select>
                   </label>
-                  <label className={styles.check + ' ' + styles.wide}><input type="checkbox" checked={semantic}
+                  <label className={styles.check + ' ' + styles.wide}><input type="checkbox" disabled={audioOnly} checked={semantic && !audioOnly}
                     onChange={e => setSemantic(e.target.checked)} /> Use local Qwen ranking</label>
                   <label className={styles.check + ' ' + styles.wide}><input type="checkbox" checked={audioOnly}
                     onChange={e => setAudioOnly(e.target.checked)} /> Audio only (skip transcription)</label>
@@ -455,8 +455,10 @@ function App() {
                 <div className={styles.export}>
                   <label>Subtitles<select value={subtitles} onChange={e => setSubtitles(e.target.value)}>
                     <option value="sidecar">SRT file</option><option value="burn">Burn in + SRT</option>
+                    <option value="social">Impact · center + SRT</option>
                     <option value="off">Off</option>
                   </select></label>
+                  {subtitles === 'social' && <span className={styles.captionSample}>¡Qué jugada!</span>}
                   <label>Frame rate<select value={fps} onChange={e => setFps(Number(e.target.value))}>
                     <option value={30}>30 FPS</option><option value={60}>60 FPS</option>
                   </select></label>

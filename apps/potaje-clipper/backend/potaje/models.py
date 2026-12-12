@@ -188,7 +188,7 @@ class ClipCopy(Data):
 class Export(Data):
     clips: list[Annotated[int, Field(ge=0)]] = Field(min_length=1, max_length=12)
     fps: Literal[30, 60] = 30
-    subtitles: Literal["sidecar", "burn", "off"] = "sidecar"
+    subtitles: Literal["sidecar", "burn", "social", "off"] = "sidecar"
     posting: list[ClipCopy] = Field(default_factory=list, max_length=12)
 
 

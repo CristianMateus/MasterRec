@@ -65,9 +65,9 @@ Broadcast guarda la pregunta, las opciones y la posición de las fuentes por esc
 
 Activa Kick y YouTube en el mismo formato cuando quieras publicar la misma composición. Broadcast usa una sola codificación de salida para todos los destinos de ese formato. Para dos o más destinos, intenta capturar H.264 y AAC en el navegador. Si el navegador no admite ese formato, usa WebM.
 
-En **Grabar y transmitir**, **Calidad del directo** permite enviar 720p mientras **Calidad** conserva la resolución del archivo. Broadcast graba y transmite en procesos separados. Si el proceso de transmisión deja de aceptar video, Broadcast lo detiene y sigue guardando el archivo.
+En **Transmitir** y **Grabar y transmitir**, el directo usa la resolución de **Calidad** por defecto. **Bitrate del directo** permite ajustar la subida sin cambiar esa resolución. Kick a 1080p30 usa 5.000 kb/s de video por destino en automático. Si también grabas, Broadcast escribe el archivo en un proceso separado. Si el proceso de transmisión deja de aceptar video, Broadcast lo detiene y sigue guardando el archivo.
 
-Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. Como punto de partida, 720p30 con dos destinos usa unos 7,3 Mb/s antes de sumar la sobrecarga de red. Dos destinos a 1080p30 con Kick usan unos 12,3 Mb/s antes de esa sobrecarga.
+Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. En automático, dos destinos a 1080p30 con Kick usan unos 10,3 Mb/s antes de sumar la sobrecarga de red.
 
 ## Cámara virtual vertical para TikTok LIVE Studio
 
@@ -102,7 +102,7 @@ Si Twitch recibe una salida, el chat de ese formato muestra mensajes de Twitch. 
 
 ## Kick y registro de salidas
 
-Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. A 1080p30 envía H.264 CBR a 6 Mbps con fotogramas clave cada dos segundos. Broadcast usa NVIDIA NVENC si FFmpeg puede codificar con la GPU y x264 por CPU como alternativa. Si eliges solo **Grabar**, el codificador prioriza la calidad de la grabación. **Grabar y transmitir** guarda la misma codificación que se envía al directo.
+Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. Kick recibe H.264 CBR con fotogramas clave cada dos segundos. Broadcast prefiere capturar en H.264/AAC. Si la GPU supera la comprobación local y la salida conserva la resolución de la captura, FFmpeg entrega los fotogramas de NVDEC directamente a NVENC. Para otros casos mantiene la ruta de decodificación por CPU.
 
 Abre **Ver registro** para ver errores de validación o conexión, el codificador y los conteos de fotogramas por salida. Broadcast escribe en `logs/broadcast.log` y rota a `logs/broadcast.previous.log`. El registro guarda categorías de diagnóstico y omite claves, direcciones y mensajes sin filtrar de FFmpeg. Puedes cambiar la carpeta con `MASTERREC_LOGS`.
 

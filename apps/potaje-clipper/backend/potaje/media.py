@@ -205,7 +205,24 @@ def stamp(ms: int) -> str:
     return f"{hour:02d}:{minute:02d}:{sec:02d},{milli:03d}"
 
 
-def subtitles(segments: list[Segment], candidate: Candidate) -> str:
+def social_groups(words: list[str]) -> list[str]:
+    groups = []
+    line = ""
+    for word in words:
+        word = word.upper()
+        if line and (len(line) + len(word) >= 26 or len(line.split()) >= 5):
+            groups.append(line)
+            line = ""
+        line = f"{line} {word}".strip()
+        if word.endswith(("!", "?", ".")):
+            groups.append(line)
+            line = ""
+    if line:
+        groups.append(line)
+    return groups
+
+
+def subtitles(segments: list[Segment], candidate: Candidate, social: bool = False) -> str:
     cues = []
     prev_end = 0
     for item in segments:
@@ -214,11 +231,15 @@ def subtitles(segments: list[Segment], candidate: Candidate) -> str:
         line = re.sub(r"[<>\\{}\x00-\x1f]", " ", item.text)
         words = line.split()
         # Screen-friendly groups that divide the original segment's timing.
-        groups = [" ".join(words[i : i + 7]) for i in range(0, len(words), 7)]
+        groups = (
+            social_groups(words)
+            if social
+            else [" ".join(words[i : i + 7]) for i in range(0, len(words), 7)]
+        )
         if end - start < 120 or not groups:
             continue
         if (end - start) / len(groups) < 240:
-            groups = [line.strip()]
+            groups = [line.strip().upper() if social else line.strip()]
         for index, group in enumerate(groups):
             a = start + (end - start) * index // len(groups)
             b = start + (end - start) * (index + 1) // len(groups)
@@ -234,7 +255,7 @@ def render(
     track: int | None,
     fps: int,
     captions: str,
-    burn: bool,
+    mode: str,
     style: CaptionStyle,
     encoder: str,
     cancel: Event,
@@ -247,7 +268,13 @@ def render(
     )
     if captions:
         (directory / "clip.srt").write_text(captions, encoding="utf-8")
-    if captions and burn:
+    if captions and mode == "social":
+        filters += (
+            ",subtitles=clip.srt:force_style='Fontname=Impact,Fontsize=15,Alignment=10,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=1.6,"
+            "Shadow=0,MarginL=18,MarginR=18'"
+        )
+    elif captions and mode == "burn":
         color = "&H0000FFFF" if style.color == "yellow" else "&H00FFFFFF"
         filters += (
             f",subtitles=clip.srt:force_style='Fontname=Arial,Fontsize={style.size * 288 / 1920:.1f},"

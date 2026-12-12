@@ -211,12 +211,16 @@ function syncOutput(layout, preserveStatus = false) {
   const output = scene.outputs[layout.format];
   layout.mode.value = output.mode;
   layout.quality.value = output.quality;
-  layout.streamQuality.value = output.streamQuality ?? '';
-  layout.streamQuality.parentElement.hidden = output.mode !== 'both';
+  layout.streamQuality.value = output.streamQuality === '720' ? '720' : '';
+  layout.streamBitrate.value = output.streamBitrate ?? '';
+  for (const control of [layout.streamQuality, layout.streamBitrate]) {
+    control.parentElement.hidden = !['stream', 'both'].includes(output.mode);
+  }
   const locked = outputRunning(layout) || !output.enabled;
   layout.mode.disabled = locked;
   layout.quality.disabled = locked;
   layout.streamQuality.disabled = locked;
+  layout.streamBitrate.disabled = locked;
   layout.element.dataset.present = output.enabled || Boolean(layout.program);
   layout.element.querySelector('.config').hidden = !output.enabled;
   streamDestinations.render(layout, output, locked);
@@ -559,6 +563,10 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   });
   layout.streamQuality.addEventListener('change', () => {
     currentScene().outputs[format].streamQuality = layout.streamQuality.value;
+    queueSave();
+  });
+  layout.streamBitrate.addEventListener('change', () => {
+    currentScene().outputs[format].streamBitrate = layout.streamBitrate.value;
     queueSave();
   });
   layout.resize();
@@ -1813,11 +1821,14 @@ async function beginOutput(layout, starting, camera = false) {
     const destinations = ['stream', 'both'].includes(mode) ? await streamDestinations.resolve(settings.destinations) : [];
     if (starting.cancelled) return;
     starting.twitchChat = destinations.some(destination => destination.platform === 'twitch');
+    const lowerStreamResolution = destinations.length > 0 && settings.streamQuality === '720';
+    const videoQuality = camera || (mode === 'stream' && lowerStreamResolution) ? 720 : Number(layout.quality.value);
+    const longSide = videoQuality === 720 ? 1280 : 1920;
     const cameraMime = 'video/mp4;codecs=avc1';
     const cameraMp4 = camera && MediaRecorder.isTypeSupported(cameraMime);
     const canvas = document.createElement('canvas');
-    canvas.width = camera ? 720 : layout.canvas.width;
-    canvas.height = camera ? 1280 : layout.canvas.height;
+    canvas.width = layout.format === 'vertical' ? videoQuality : longSide;
+    canvas.height = layout.format === 'vertical' ? longSide : videoQuality;
     context = canvas.getContext('2d', { alpha: false });
     draw(layout, context, false);
     if (camera) {
@@ -1854,9 +1865,10 @@ async function beginOutput(layout, starting, camera = false) {
       [videoTrack] = stream.getVideoTracks();
     }
     if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
-    const quality = camera ? 720 : Number(layout.quality.value);
-    const videoBitsPerSecond = quality === 1080 ? 14_000_000 : 7_000_000;
-    const useMp4 = cameraMp4 || ((mode === 'record' || mode === 'both' || destinations.length > 1) && MediaRecorder.isTypeSupported(avcCaptureMime));
+    const videoBitsPerSecond = videoQuality === 1080 ? 14_000_000 : 7_000_000;
+    const preferMp4 = mode === 'record' || mode === 'both' || destinations.length > 1 ||
+      destinations.some(destination => destination.platform === 'kick');
+    const useMp4 = cameraMp4 || (preferMp4 && MediaRecorder.isTypeSupported(avcCaptureMime));
     if (useMp4) {
       try {
         recorder = new MediaRecorder(stream, { mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
@@ -1864,8 +1876,9 @@ async function beginOutput(layout, starting, camera = false) {
     }
     const input = recorder ? 'mp4' : 'webm';
     recorder ??= new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
-    output = await request('output', 'POST', { format: layout.format, quality, record: ['record', 'both'].includes(mode), camera,
-      streamQuality: mode === 'both' && settings.streamQuality === '720' ? 720 : undefined,
+    output = await request('output', 'POST', { format: layout.format, quality: videoQuality, record: ['record', 'both'].includes(mode), camera,
+      streamQuality: lowerStreamResolution ? 720 : undefined,
+      streamBitrate: destinations.length && settings.streamBitrate ? Number(settings.streamBitrate) : undefined,
       input,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
@@ -1878,7 +1891,7 @@ async function beginOutput(layout, starting, camera = false) {
     recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
     recorder.start(camera ? 80 : 300);
     if (!camera) {
-      for (const input of [layout.mode, layout.quality, layout.streamQuality]) input.disabled = true;
+      for (const input of [layout.mode, layout.quality, layout.streamQuality, layout.streamBitrate]) input.disabled = true;
       streamDestinations.render(layout, settings, true);
       layout.stop.hidden = false;
     }
@@ -2031,6 +2044,7 @@ function pollOutput(layout, camera = false) {
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
       const details = [active];
+      if (result.streamQuality) details.push(`${result.streamQuality}p30`);
       if (camera && Number.isFinite(result.cameraFps)) details.push(`${result.cameraFps} fps sin repetir`);
       else if (Number.isFinite(result.fps)) details.push(`${result.fps} fps ${camera ? 'entregados' : 'sin duplicar'}`);
       if (result.uploadKbps) details.push(`~${(result.uploadKbps / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} Mb/s de subida`);

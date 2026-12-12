@@ -192,7 +192,7 @@ def test_real_pipeline(tmp_path, size):
         settings = {
             "clips": [job["candidates"][0]["id"]],
             "fps": 30,
-            "subtitles": "burn" if whisper else "sidecar",
+            "subtitles": "social" if size == "small" else "burn" if whisper else "sidecar",
             "posting": [
                 {
                     "id": job["candidates"][0]["id"],
@@ -207,7 +207,9 @@ def test_real_pipeline(tmp_path, size):
         done = wait(client, job["id"])
         assert done["state"] == "complete"
         first_batch = exports / done["exports"][0]
-        filename = "clip-01 #GTA6 #PotajeCarcelario #Shorts.mp4"
+        glitch = re.search(r"\bglitch(?:es)?\b", job["candidates"][0]["text"], re.I)
+        suffix = "#GTA6 #Glitch #PotajeCarcelario" if glitch else "#GTA6 #PotajeCarcelario #Shorts"
+        filename = f"clip-01 {suffix}.mp4"
         clip_mp4 = first_batch / filename
         exported = media.probe(clip_mp4, Event())
         assert (exported.width, exported.height, exported.fps, exported.codec) == (
@@ -228,8 +230,10 @@ def test_real_pipeline(tmp_path, size):
         assert manifest["input_sha256"] == h1
         assert manifest["whisper_model"] == size
         assert manifest["clips"][0]["path"] == filename
-        expected_title = "¿Qué pasó acá? #GTA6 #PotajeCarcelario #Shorts"
-        expected_description = "Suscríbete para más clips. #GTA6 #PotajeCarcelario #Shorts"
+        expected_title = f"¿Qué pasó acá? {suffix}"
+        expected_description = (
+            "Suscríbete para más clips." + (" #shorts" if glitch else "") + f" {suffix}"
+        )
         assert manifest["clips"][0]["selection"]["title"] == expected_title
         assert manifest["clips"][0]["selection"]["description"] == expected_description
         tags = run(
@@ -254,6 +258,8 @@ def test_real_pipeline(tmp_path, size):
         if whisper:
             lines = clip_mp4.with_suffix(".srt").read_text(encoding="utf-8")
             assert re.search(r"00:\d\d:\d\d,\d{3} --> 00:\d\d:\d\d,\d{3}", lines)
+            if size == "small":
+                assert lines == lines.upper()
             assert any(word in lines.lower() for word in ("hill", "glitch", "chat", "country", "ask"))
         else:
             assert (

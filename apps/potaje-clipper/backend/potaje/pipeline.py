@@ -407,7 +407,11 @@ class Engine:
                 )
                 directory = self.store.directory(temp / f"{index:02d}", unique=True)
                 made.append(directory)
-                captions = media.subtitles(segments, clip) if options.subtitles != "off" else ""
+                captions = (
+                    media.subtitles(segments, clip, social=options.subtitles == "social")
+                    if options.subtitles != "off"
+                    else ""
+                )
                 try:
                     result = media.render(
                         source,
@@ -416,7 +420,7 @@ class Engine:
                         job.track,
                         options.fps,
                         captions,
-                        options.subtitles == "burn",
+                        options.subtitles,
                         job.profile.captions,
                         self.encoder,
                         cancel,
@@ -433,7 +437,7 @@ class Engine:
                         job.track,
                         options.fps,
                         captions,
-                        options.subtitles == "burn",
+                        options.subtitles,
                         job.profile.captions,
                         "libx264",
                         cancel,

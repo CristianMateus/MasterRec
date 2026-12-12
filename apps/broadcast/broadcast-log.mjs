@@ -24,6 +24,7 @@ const messages = {
   target_reconnecting: 'FFmpeg está intentando restablecer la conexión con un destino.',
   target_recovered: 'FFmpeg restableció la conexión con un destino.',
   capture_backlog: 'Se llenó la cola local entre la composición y FFmpeg.',
+  stream_frames: 'Conteo de cuadros del codificador de transmisión, antes de la entrega RTMP.',
   dns: 'No se pudo resolver el nombre del servidor.',
   tls: 'Falló la negociación o verificación TLS.',
   authorization: 'El servidor rechazó la autorización. Revisa la clave.',
@@ -51,7 +52,7 @@ export function createBroadcastLog(directory) {
   let pending = Promise.resolve();
   let available = true;
   let size;
-  function record(event, { format, platform, target, count, protocol, encoder, quality, frames, duplicate, dropped, transport, gap } = {}) {
+  function record(event, { format, platform, target, count, protocol, encoder, decoder, quality, streamQuality, bitrate, frames, duplicate, dropped, transport, gap } = {}) {
     if (!Object.hasOwn(messages, event)) return;
     const tags = [
       ['horizontal', 'vertical'].includes(format) ? format : null,
@@ -60,7 +61,10 @@ export function createBroadcastLog(directory) {
       Number.isInteger(count) && count >= 0 && count <= 8 ? `${count} destinos` : null,
       ['rtmp:', 'rtmps:'].includes(protocol) ? protocol.slice(0, -1).toUpperCase() : null,
       ['NVIDIA NVENC', 'x264 (CPU)'].includes(encoder) ? encoder : null,
+      decoder === 'NVIDIA NVDEC' ? decoder : null,
       [720, 1080].includes(quality) ? `${quality}p30` : null,
+      [720, 1080].includes(streamQuality) ? `directo ${streamQuality}p30` : null,
+      [3500, 4500, 5000, 5500, 6000].includes(bitrate) ? `${bitrate} kb/s de video por destino` : null,
       transport === 'mp4' ? 'captura H.264/AAC' : transport === 'webm' ? 'captura VP8/Opus' : null,
       Number.isSafeInteger(frames) && frames >= 0 ? `${frames} fotogramas` : null,
       Number.isSafeInteger(duplicate) && duplicate >= 0 ? `${duplicate} duplicados` : null,
