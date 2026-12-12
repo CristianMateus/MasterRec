@@ -28,6 +28,20 @@ En **Realización → Efectos**, elige la fuente y el formato. **Formatos dispon
 4. Pulsa **Girar ahora** para empezar directamente. **Presentar primero** añade cortinilla, atenuación y entrada. Espera a que termine la entrada y pulsa **Girar ahora**. Ambas salidas comparten un solo resultado.
 5. La plantilla de la ruleta usa el paso **Tiempo elegido en Ruleta**. Las secuencias personalizadas con una espera explícita conservan sus tiempos.
 
+### Desafíos con reloj opcional
+
+En **Ruleta**, deja activado **Fijar el desafío ganador arriba de la pantalla**. Abre **Tiempo por opción** y asigna los minutos y segundos a cada fila. Cero en ambos campos significa que el desafío no tiene límite de tiempo. También puedes pegar la lista directamente.
+
+```text
+Jugar sin saltar | 02:30
+El chat elige la siguiente partida
+Solo caminar | 03:00
+```
+
+El sufijo de tiempo se guarda en la línea para que viaje con ella al reordenar las opciones. El público ve el nombre del desafío y, si corresponde, la cuenta regresiva. El reloj empieza cuando se detiene la rueda. La ruleta se puede ocultar sin retirar el desafío.
+
+El rótulo se centra arriba en los formatos participantes de esa escena. Puedes pausar, reanudar, reiniciar el reloj o quitar el desafío. Al llegar a cero, se muestra **Tiempo cumplido** durante cuatro segundos. Sin reloj, el objetivo permanece hasta que lo quites o salga otro ganador. Los ajustes se guardan por escena y el desafío activo solo dura durante la sesión. Desactiva la casilla para sorteos sin rótulo.
+
 ## Crear secuencias y automatizaciones
 
 Abre **Realización → Secuencias → Editar secuencias y atajos**. Elige una plantilla o Vacía y pulsa **Crear secuencia**. Cambia el nombre, añade acciones, ordénalas con las flechas y asígnales sus recursos. La configuración se guarda en el perfil local. Los cambios durante la reproducción se aplican en la siguiente ejecución.

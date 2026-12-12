@@ -242,6 +242,14 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 #rehearsal-panel { padding: 14px 0 0; }
 #rehearsal { max-height: 155px; max-width: 100%; width: auto; border: 1px solid #82e4bb; }
 #direction #motion-empty { display: grid; gap: 8px; justify-items: start; }
+#direction .challenge-check { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+#challenge-editor { border-top: 1px solid var(--line); padding-top: 12px; }
+#challenge-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
+.challenge-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 74px auto 60px auto; gap: 6px; margin: 8px 0; font-size: .84rem; }
+.challenge-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#direction #challenge-live { grid-column: 1 / -1; border: 1px solid #42866d; border-radius: 10px; background: #142b24; padding: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#challenge-live div { flex: 1 1 160px; overflow-wrap: anywhere; }
+#challenge-time { color: var(--accent); display: block; font-variant-numeric: tabular-nums; }
 #wheel-options { width: 100%; resize: vertical; border: 1px solid var(--line); padding: 10px 13px; border-radius: 8px; color: inherit; background: #101716; font: 1rem/1.5 system-ui; }
 #wheel-count, #wheel-scope { color: var(--accent); font-size: .84rem; }
 #wheel-add { display: block; margin-top: 8px; }

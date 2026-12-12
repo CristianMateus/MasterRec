@@ -1701,6 +1701,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
       overflow.push({ source, box, text: layer.text });
     }
   }
+  if (!programCanvas && (editing || layout.program)) streamTools.drawGoal(chat.scene, context, format);
   if (overflow) drawPasteboard(layout, overflow, chat);
 }
 

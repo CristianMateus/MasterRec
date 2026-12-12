@@ -109,6 +109,19 @@
           <div class="desk-line"><h2>Rueda de la Fortuna</h2><strong id="wheel-count"></strong></div>
           <label>Escribe o pega una opción por línea<textarea id="wheel-options" name="wheelOptions" spellcheck="false" rows="6" placeholder="Premio sorpresa&#10;El chat elige&#10;Otro intento"></textarea></label>
           <p id="wheel-hint"></p>
+          <label class="check challenge-check"><input type="checkbox" id="challenge-enabled" checked> Fijar el desafío ganador arriba de la pantalla</label>
+          <details id="challenge-editor">
+            <summary>Tiempo por opción</summary>
+            <p>Deja ambos valores en cero para jugar sin reloj. También puedes pegar líneas como «Jugar sin saltar | 02:30».</p>
+            <fieldset id="challenge-fields" aria-label="Duración de cada desafío">
+              <div id="challenge-rows"></div>
+              <div class="desk-line">
+                <button id="challenge-prev">Anterior</button>
+                <small id="challenge-page"></small>
+                <button id="challenge-next">Siguiente</button>
+              </div>
+            </fieldset>
+          </details>
         </div>
         <div class="wheel-console">
           <canvas id="wheel-preview" width="480" height="480" aria-label="Vista privada de la ruleta"></canvas>
@@ -116,7 +129,7 @@
             <strong id="wheel-scope"></strong>
             <button id="wheel-add">+ Añadir ruleta a la escena</button>
             <div class="actions">
-              <label>Ocultar tras el resultado<select id="wheel-delay" name="wheelDelay">
+              <label>Ocultar solo la ruleta<select id="wheel-delay" name="wheelDelay">
                 <option value="3">3 segundos</option><option value="5">5 segundos</option><option value="10">10 segundos</option>
                 <option value="15">15 segundos</option><option value="30">30 segundos</option><option value="0">Mantener visible</option>
               </select></label>
@@ -128,6 +141,12 @@
             </div>
             <p id="wheel-status" role="status"></p>
           </div>
+        </div>
+        <div id="challenge-live" hidden>
+          <div><strong id="challenge-name"></strong><span id="challenge-time"></span></div>
+          <button id="challenge-pause">Pausar</button>
+          <button id="challenge-reset">Reiniciar reloj</button>
+          <button id="challenge-clear">Quitar desafío</button>
         </div>
       </section>
       <section data-pane="cues" hidden>

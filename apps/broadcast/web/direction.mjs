@@ -267,7 +267,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
       case 'wheel':
         streamTools.present(scene(), time);
         return 600;
-      case 'spin': return streamTools.spinPresentation(time);
+      case 'spin': return streamTools.spinPresentation(time, scope);
       case 'clear': {
         const wheel = streamTools.presentation;
         if (wheel) Object.assign(wheel, { exit: time, ms });

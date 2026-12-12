@@ -6,6 +6,41 @@ export function readWheelOptions(text) {
   return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 }
 
+const pad = value => String(value).padStart(2, '0');
+export const formatTime = seconds => pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+
+// Durations travel with their lines when a list is pasted, reordered or duplicated.
+export function parseChallenges(text) {
+  return readWheelOptions(text).map(line => {
+    const match = /\s+\|\s*(\d{1,4}):([0-5]\d)$/.exec(line);
+    return match ? { name: line.slice(0, match.index), seconds: Number(match[1]) * 60 + Number(match[2]) } :
+      { name: line, seconds: 0 };
+  });
+}
+
+export function startChallenge(entry, formats, now) {
+  return { name: entry.name, formats: new Set(formats), duration: entry.seconds * 1000,
+    end: entry.seconds ? now + entry.seconds * 1000 : null, paused: null };
+}
+
+export function remaining(goal, now) {
+  if (!goal.duration) return null;
+  return Math.max(0, Math.ceil((goal.paused ?? (goal.end - now)) / 1000));
+}
+
+export function togglePause(goal, now) {
+  if (!remaining(goal, now)) return;
+  if (goal.paused === null) goal.paused = goal.end - now;
+  else {
+    goal.end = now + goal.paused;
+    goal.paused = null;
+  }
+}
+
+export function expired(goal, now) {
+  return goal.end !== null && goal.paused === null && now >= goal.end + 4000;
+}
+
 // Large wheels draw a bounded number of proportional ranges. The winner is
 // always selected from the full list, never from the displayed groups.
 export function wheelSectors(options) {

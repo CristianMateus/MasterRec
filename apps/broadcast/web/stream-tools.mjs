@@ -1,5 +1,6 @@
+import { createChallenges, drawChallenge } from './challenges.mjs';
 import { fitText } from './chat-widget.mjs';
-import { acceptVote, createPoll, createSpin, readOptions, readWheelOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
+import { acceptVote, createPoll, createSpin, readOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
 
 const colors = ['#82e4bb', '#f4b96d', '#a8baff', '#f88bb1', '#d5dd78'];
 const labels = { poll: 'Encuesta por chat', wheel: 'Ruleta' };
@@ -16,7 +17,9 @@ export function createStreamTools({ save, configureChat, fire }) {
   const wheelButton = document.querySelector('#wheel-spin');
   const pollStatus = panel.querySelector('#poll-status');
   const wheelStatus = document.querySelector('#wheel-status');
+  const challenges = createChallenges(save);
   const states = new WeakMap();
+  let wheelFormats = [];
   let active;
   let presentation;
 
@@ -34,9 +37,10 @@ export function createStreamTools({ save, configureChat, fire }) {
     refreshWheel();
   }
 
-  function spinPresentation(now) {
+  function spinPresentation(now, scope) {
     if (!presentation || presentation.spin) throw new Error('Presenta la ruleta antes de girarla.');
     presentation.spin = createSpin(presentation.options, now);
+    challenges.prepare(presentation.spin, wheelFormats.filter(format => !scope || scope.has(format)));
     presentation.spin.confetti = confetti();
     refreshWheel();
     return presentation.spin.end - now;
@@ -71,7 +75,7 @@ export function createStreamTools({ save, configureChat, fire }) {
   let clock = performance.now();
 
   function updateList() {
-    options = readWheelOptions(wheelOptions.value);
+    options = challenges.read();
     document.querySelector('#wheel-count').textContent = options.length + (options.length === 1 ? ' opción' : ' opciones');
     document.querySelector('#wheel-hint').textContent = options.length < 2 ? 'Añade al menos dos opciones para girar.' :
       options.length <= 16 ? 'Vista privada. Puedes girar directamente o presentar la ruleta y esperar tu señal.' :
@@ -82,6 +86,7 @@ export function createStreamTools({ save, configureChat, fire }) {
   }
 
   function wheelScope(formats, exists) {
+    wheelFormats = formats;
     hasWheel = formats.length > 0;
     const add = document.querySelector('#wheel-add');
     add.hidden = hasWheel;
@@ -96,6 +101,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     const spinning = spin && performance.now() < spin.end;
     const ready = options.length >= 2 && hasWheel && !preparing;
     wheelOptions.disabled = delay.disabled = Boolean(spinning || presentation || preparing);
+    challenges.lock(wheelOptions.disabled);
     intro.disabled = !ready || Boolean(spinning || presentation);
     wheelButton.disabled = presentation ? Boolean(presentation.spin) || document.querySelector('#resume-cue').disabled :
       !ready || Boolean(spinning);
@@ -149,6 +155,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     const state = active;
     const now = performance.now();
     state.spin = createSpin(options, now, state.spin?.to % (2 * Math.PI) || 0);
+    challenges.prepare(state.spin, wheelFormats);
     state.spin.confetti = confetti();
     state.spin.delay = Number(delay.value) * 1000;
     state.wheelGraphic = graphic;
@@ -183,6 +190,7 @@ export function createStreamTools({ save, configureChat, fire }) {
     get delay() { return Number(delay.value) * 1000; },
     tick(now) {
       clock = now;
+      challenges.tick(presentation ? presentation.spin : active?.spin, now);
       const spin = active?.spin;
       if (!spin || spin.hidden || presentation) return;
       if (!spin.reported && now >= spin.end) {
@@ -194,6 +202,9 @@ export function createStreamTools({ save, configureChat, fire }) {
         spin.hidden = true;
         refreshWheel();
       }
+    },
+    drawGoal(scene, context, format) {
+      drawChallenge(context, states.get(scene)?.goal, format, clock);
     },
     get presentation() { return presentation; },
     clearPresentation() {
@@ -220,6 +231,7 @@ export function createStreamTools({ save, configureChat, fire }) {
       if (!states.has(scene)) states.set(scene, { scene });
       if (active) active.pollGraphic = undefined;
       active = states.get(scene);
+      challenges.activate(active);
       active.pollGraphic = undefined;
       for (const field of fields) field.value = scene.streamTools[field.name] ?? '';
       delay.value = scene.streamTools.wheelDelay ?? '5';
