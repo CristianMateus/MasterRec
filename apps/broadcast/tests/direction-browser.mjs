@@ -117,6 +117,7 @@ try {
   assert.equal(afterTop.vertical, beforeTop.vertical);
   assert.deepEqual(await bottom(), beforeBottom);
   assert.equal(await page.isVisible('#challenge-pause'), false);
+  assert.equal(await page.isVisible('#challenge-expand'), false);
   await click('#challenge-clear');
   await copy('Horizontal', true, false);
   assert.equal(await page.inputValue('#edit-format'), 'horizontal');
@@ -207,7 +208,9 @@ try {
   const upload = csv => page.setInputFiles('#wheel-file', {
     name: 'desafios.csv', mimeType: 'text/csv', buffer: Buffer.from(csv)
   });
-  await upload('objetivo;descripción;minutero;URL\nSin saltar;Regla A;02:30;https://example.org/a\nSolo caminar;Regla B;5;https://example.org/b');
+  const rule = ' Sigue el camino hasta el puente y regresa a la plaza sin salir del recorrido.'.repeat(3);
+  await select('#challenge-collapse', '5');
+  await upload('objetivo;descripción;minutero;URL\nSin saltar;Regla A' + rule + ';02:30;https://example.org/a\nSolo caminar;Regla B' + rule + ';5;https://example.org/b');
   await page.waitForFunction(() => document.querySelector('#wheel-import-status').textContent.includes('Lista reemplazada'));
   const imported = 'Sin saltar | 02:30\nSolo caminar | 05:00';
   assert.equal(await page.inputValue('#wheel-options'), imported);
@@ -220,6 +223,7 @@ try {
   await click('#direction summary');
   await click('[data-desk=wheel]');
   assert.equal(await page.inputValue('#wheel-options'), imported);
+  assert.equal(await page.inputValue('#challenge-collapse'), '5');
   await click('#show-preview-controls');
   await click('[data-action=wheel-show]');
   await page.waitForSelector('[data-action=resume-cue]:visible');
@@ -228,7 +232,18 @@ try {
   await page.waitForSelector('#quick-result:visible');
   assert.equal(await page.evaluate(() => scrollY), scroll);
   const winner = await page.textContent('#challenge-name');
-  assert.equal(await page.textContent('#challenge-description'), winner === 'Sin saltar' ? 'Regla A' : 'Regla B');
+  assert.equal(await page.textContent('#challenge-description'), (winner === 'Sin saltar' ? 'Regla A' : 'Regla B') + rule);
+  const toggle = '[data-action=challenge-expand]';
+  assert.equal(await page.textContent(toggle), 'Contraer alerta');
+  await page.waitForFunction(() => document.querySelector('#challenge-expand').textContent === 'Expandir alerta');
+  await wait(250);
+  const compact = await sampleRow(.19);
+  await click(toggle);
+  await wait(250);
+  assert.notEqual((await sampleRow(.19)).horizontal, compact.horizontal);
+  await click(toggle);
+  await wait(250);
+  assert.deepEqual(await sampleRow(.19), compact);
   const guide = page.locator('#quick-result [data-guide]');
   const expected = 'https://example.org/' + (winner === 'Sin saltar' ? 'a' : 'b');
   assert.equal(await guide.getAttribute('href'), expected);

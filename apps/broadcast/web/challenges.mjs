@@ -1,3 +1,4 @@
+import { currentPage, descriptionPages, openDescription } from './alert-description.mjs';
 import { expired, formatTime, parseChallenges, remaining, startChallenge, togglePause } from './stream-tools-state.mjs';
 import { attachDescriptions, guideURL, optionLine, readWheelFile } from './wheel-csv.mjs';
 import { fitText } from './chat-widget.mjs';
@@ -19,6 +20,47 @@ export function createChallenges(save) {
   const pageSize = 6;
   let state, entries = [], page = 0, writing = false;
   let lastGoal, lastLabel, lastGuide;
+  const delay = $('challenge-collapse');
+  const expand = $('challenge-expand');
+  const nextPage = $('challenge-next-page');
+  const measure = new OffscreenCanvas(1, 1).getContext('2d');
+  let lastPage = -1;
+
+  function prepareDescription(goal, now) {
+    if (!goal?.description) return;
+    const limit = goal.formats.has('vertical') ? 720 * .92 : 850;
+    measure.font = '700 23px system-ui';
+    const clock = goal.duration ? measure.measureText('00:00').width + 38 : 0;
+    const text = goal.description.replace(/\s+/g, ' ').trim();
+    measure.font = '500 18px system-ui';
+    if (measure.measureText(text).width <= limit - clock - 44) return;
+    // When expanded the timer shares the header, leaving the whole row for text.
+    goal.pages = descriptionPages(text, limit - 44, goal.formats.has('horizontal') ? 4 : 6,
+      line => measure.measureText(line).width);
+    openDescription(goal, now, Number(delay.value));
+  }
+
+  delay.onchange = () => {
+    const now = performance.now();
+    state.scene.streamTools.collapseSeconds = Number(delay.value);
+    const page = currentPage(state.goal, now);
+    if (page >= 0) openDescription(state.goal, now, Number(delay.value), page);
+    save();
+    update(now);
+  };
+  expand.onclick = () => {
+    const now = performance.now();
+    if (!state.goal?.pages) return;
+    openDescription(state.goal, now, Number(delay.value), currentPage(state.goal, now) < 0 ? 0 : -1);
+    update(now);
+  };
+  nextPage.onclick = () => {
+    const now = performance.now();
+    const page = currentPage(state.goal, now);
+    if (page < 0) return;
+    openDescription(state.goal, now, Number(delay.value), (page + 1) % state.goal.pages.length);
+    update(now);
+  };
 
   function renderGuide(guide) {
     if (lastGuide === guide) return;
@@ -135,6 +177,7 @@ export function createChallenges(save) {
   $('challenge-next').onclick = () => { page++; renderPage(); };
   enabled.onchange = () => {
     state.scene.streamTools.pinChallenge = enabled.checked;
+    delay.disabled = !enabled.checked;
     $('challenge-fields').disabled = !enabled.checked;
     if (!enabled.checked) state.goal = null;
     save();
@@ -162,11 +205,17 @@ export function createChallenges(save) {
     renderGuide(state.guide);
     const goal = state.goal;
     const label = goal ? timeLabel(goal, now) : '';
-    if (lastGoal === goal && label === lastLabel) return;
+    const page = currentPage(goal, now);
+    if (lastGoal === goal && label === lastLabel && page === lastPage) return;
+    lastPage = page;
     lastGoal = goal;
     lastLabel = label;
     $('challenge-live').hidden = !goal;
     if (!goal) return;
+    expand.hidden = !goal.pages;
+    expand.textContent = page >= 0 ? 'Contraer alerta' : 'Expandir alerta';
+    nextPage.hidden = page < 0 || goal.pages.length < 2;
+    if (!nextPage.hidden) nextPage.textContent = 'Siguiente · ' + (page + 1) + '/' + goal.pages.length;
     $('challenge-name').textContent = goal.name;
     $('challenge-description').hidden = !goal.description;
     $('challenge-description').textContent = goal.description;
@@ -181,6 +230,9 @@ export function createChallenges(save) {
       state = next;
       page = 0;
       enabled.checked = state.scene.streamTools.pinChallenge !== false;
+      delay.value = String(state.scene.streamTools.collapseSeconds ?? 10);
+      if (!delay.value) delay.value = '10';
+      delay.disabled = !enabled.checked;
       update(performance.now());
     },
     read() {
@@ -204,6 +256,7 @@ export function createChallenges(save) {
     tick(spin, now) {
       if (spin?.result && now >= spin.end) {
         state.goal = spin.result.goal;
+        prepareDescription(state.goal, spin.end);
         state.guide = spin.result.guide;
         spin.result = null;
       }
@@ -219,17 +272,20 @@ export function drawChallenge(ctx, goal, format, now) {
   const unit = Math.min(width, height) / 720;
   const max = Math.min(width / unit * .92, 850);
   const label = timeLabel(goal, now);
+  const page = currentPage(goal, now);
+  const expanded = page >= 0;
+  const lines = expanded ? goal.pages[page] : null;
   ctx.save();
   try {
     ctx.font = '700 23px system-ui';
     const clockWidth = label ? ctx.measureText(label).width + 38 : 0;
-    const available = max - clockWidth - 44;
+    const available = max - (expanded ? 0 : clockWidth) - 44;
     const name = fitText(ctx, goal.name.slice(0, 256), available);
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '500 18px system-ui';
-    const detail = goal.description ? fitText(ctx, goal.description.slice(0, 256).replace(/\s+/g, ' '), available) : '';
-    const w = Math.min(max, Math.max(230, nameWidth + 44, ctx.measureText(detail).width + 44) + clockWidth);
-    const h = detail ? 96 : 72;
+    const detail = !expanded && goal.description ? fitText(ctx, goal.description.slice(0, 256).replace(/\s+/g, ' '), available) : '';
+    const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, ctx.measureText(detail).width + 44) + clockWidth);
+    const h = expanded ? 96 + (lines.length - 1) * 23 : detail ? 96 : 72;
     const margin = height * .035;
     const y = format === 'vertical' ? height - margin - h * unit : margin;
     ctx.translate(width / 2, y);
@@ -246,22 +302,26 @@ export function drawChallenge(ctx, goal, format, now) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#94f0cd';
     ctx.font = '800 14px system-ui';
-    ctx.fillText('RULETA RUSA · DESAFÍO', 20, 19);
+    const counter = expanded && goal.pages.length > 1 ? '   ·   ' + (page + 1) + '/' + goal.pages.length : '';
+    ctx.fillText('RULETA RUSA · DESAFÍO' + counter, 20, 19);
     ctx.font = '700 23px system-ui';
     ctx.fillStyle = '#fff';
     ctx.fillText(name, 20, 46);
-    if (detail) {
+    if (expanded || detail) {
       ctx.font = '500 18px system-ui';
       ctx.fillStyle = '#c4dfd5';
-      ctx.fillText(detail, 20, 74);
+      if (expanded) lines.forEach((line, index) => ctx.fillText(line, 20, 74 + 23 * index));
+      else ctx.fillText(detail, 20, 74);
       ctx.font = '700 23px system-ui';
     }
     if (label) {
-      ctx.fillStyle = '#36544c';
-      ctx.fillRect(w - clockWidth, 14, 1.5, h - 28);
-      ctx.textAlign = 'center';
+      if (!expanded) {
+        ctx.fillStyle = '#36544c';
+        ctx.fillRect(w - clockWidth, 14, 1.5, h - 28);
+      } else ctx.font = '700 18px system-ui';
+      ctx.textAlign = expanded ? 'right' : 'center';
       ctx.fillStyle = remaining(goal, now) <= 10 ? '#ffd28b' : '#94f0cd';
-      ctx.fillText(label, w - clockWidth / 2, h / 2);
+      ctx.fillText(label, expanded ? w - 20 : w - clockWidth / 2, expanded ? 19 : h / 2);
     }
   } finally { ctx.restore(); }
 }

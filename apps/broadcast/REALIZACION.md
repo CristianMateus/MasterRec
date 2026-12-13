@@ -73,6 +73,14 @@ El sufijo de tiempo se guarda en la línea para que viaje con ella al reordenar 
 
 El rótulo aparece centrado en la parte inferior del formato vertical y en la parte superior del horizontal. Puedes pausar, reanudar, reiniciar el reloj o quitar el desafío. Al llegar a cero, se muestra **Tiempo cumplido** durante cuatro segundos. Sin reloj, el objetivo permanece hasta que lo quites o salga otro ganador. Los ajustes se guardan por escena y el desafío activo solo dura durante la sesión. Desactiva la casilla para sorteos sin rótulo.
 
+### Descripciones largas en pantalla
+
+En **Realización → Ruleta**, elige **Tiempo por página antes de contraer la alerta**. Las descripciones largas se amplían al anunciar el ganador. Cada página permanece 10 segundos por defecto. También puedes elegir 5, 15 o 30 segundos, o **Solo manual**. La preferencia se guarda por escena.
+
+En horizontal se muestran hasta cuatro líneas de descripción por página. En vertical se muestran hasta seis. Si participan ambos formatos, comparten páginas de hasta cuatro líneas. Después de la última página queda el objetivo con una línea de descripción y el reloj, si lo tiene.
+
+Usa **Expandir alerta**, **Contraer alerta** o **Siguiente** junto al desafío o en la barra de las vistas previas. Al expandir se vuelve a la primera página. Estos controles no cambian el minutero ni la duración de la ruleta. Si el desafío termina antes de completar las páginas, la alerta se retira como de costumbre.
+
 ## Crear secuencias y automatizaciones
 
 Abre **Realización → Secuencias → Editar secuencias y atajos**. Elige una plantilla o Vacía y pulsa **Crear secuencia**. Cambia el nombre, añade acciones, ordénalas con las flechas y asígnales sus recursos. La configuración se guarda en el perfil local. Los cambios durante la reproducción se aplican en la siguiente ejecución.

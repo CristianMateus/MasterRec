@@ -44,7 +44,9 @@ function previewControls(show) {
       button.hidden = original.hidden || (id.startsWith('challenge-') && !goal) ||
         (id === 'wheel-spin' && waiting) || (id === 'wheel-show' && running) ||
         (id === 'wheel-hide' && running);
-      if (id === 'resume-cue' || id === 'challenge-pause') button.textContent = original.textContent;
+      if (['resume-cue', 'challenge-pause', 'challenge-expand', 'challenge-next-page'].includes(id)) {
+        button.textContent = original.textContent;
+      }
       if (id === 'wheel-spin') button.textContent = spinning && $('wheel-status').textContent === 'Girando…' ? 'Girando…' : 'Girar';
     }
     $('quick-name').textContent = goal ? title.textContent : guide.dataset.name ?? '';
