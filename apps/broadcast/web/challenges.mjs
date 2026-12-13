@@ -221,8 +221,6 @@ export function drawChallenge(ctx, goal, format, now) {
   const label = timeLabel(goal, now);
   ctx.save();
   try {
-    ctx.translate(width / 2, height * .035);
-    ctx.scale(unit, unit);
     ctx.font = '700 23px system-ui';
     const clockWidth = label ? ctx.measureText(label).width + 38 : 0;
     const available = max - clockWidth - 44;
@@ -232,6 +230,10 @@ export function drawChallenge(ctx, goal, format, now) {
     const detail = goal.description ? fitText(ctx, goal.description.slice(0, 256).replace(/\s+/g, ' '), available) : '';
     const w = Math.min(max, Math.max(230, nameWidth + 44, ctx.measureText(detail).width + 44) + clockWidth);
     const h = detail ? 96 : 72;
+    const margin = height * .035;
+    const y = format === 'vertical' ? height - margin - h * unit : margin;
+    ctx.translate(width / 2, y);
+    ctx.scale(unit, unit);
     ctx.translate(-w / 2, 0);
     ctx.beginPath();
     ctx.roundRect(0, 0, w, h, 15);

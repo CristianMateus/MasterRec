@@ -89,10 +89,13 @@ try {
   await wait(200);
   assert.equal(await page.textContent('#wheel-sound-status'), '');
   await wait(750);
-  const top = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.program-canvas')].map(canvas => {
-    const pixel = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * .055, 1, 1);
+  const sampleRow = y => page.evaluate(row => Object.fromEntries([...document.querySelectorAll('.program-canvas')].map(canvas => {
+    const pixel = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * row, 1, 1);
     return [canvas.closest('[data-format]').dataset.format, [...pixel.data].join()];
-  })));
+  })), y);
+  const top = () => sampleRow(.055);
+  const bottom = () => sampleRow(.945);
+  const beforeBottom = await bottom();
   const beforeTop = await top();
   const before = await pixels();
   await click('#wheel-show');
@@ -112,6 +115,7 @@ try {
   const afterTop = await top();
   assert.notEqual(afterTop.horizontal, beforeTop.horizontal);
   assert.equal(afterTop.vertical, beforeTop.vertical);
+  assert.deepEqual(await bottom(), beforeBottom);
   assert.equal(await page.isVisible('#challenge-pause'), false);
   await click('#challenge-clear');
   await copy('Horizontal', true, false);
@@ -129,7 +133,8 @@ try {
   await click('#wheel-spin');
   await page.waitForFunction(() => document.querySelector('#wheel-status').textContent.includes('Ruleta oculta'));
   assert.deepEqual(await pixels(), before);
-  assert.notEqual((await top()).vertical, beforeTop.vertical);
+  assert.equal((await top()).vertical, beforeTop.vertical);
+  assert.notEqual((await bottom()).vertical, beforeBottom.vertical);
   await click('#challenge-pause');
   assert.match(await page.textContent('#challenge-time'), /Pausa/);
   await click('#challenge-reset');
@@ -137,6 +142,7 @@ try {
   await click('#challenge-clear');
   await wait(200);
   assert.deepEqual(await top(), beforeTop);
+  assert.deepEqual(await bottom(), beforeBottom);
   await click('[data-desk=scenes]');
   await select('#scenes', { index: 0 });
   await wait(750);
