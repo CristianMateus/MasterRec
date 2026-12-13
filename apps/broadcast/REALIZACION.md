@@ -45,13 +45,19 @@ El efecto comienza al girar, no al presentar. Suena una vez en los formatos part
 En **Realización → Ruleta**, pulsa **Descargar plantilla** para obtener un ejemplo. Edita el archivo y pulsa **Importar CSV**. Cada importación válida reemplaza todas las opciones de la escena actual. Un archivo con errores conserva la lista anterior. El desafío ya fijado en pantalla permanece hasta que termine, lo retires o haya otro ganador.
 
 ```csv
-objetivo,descripción,minutero
-Sin saltar,Juega sin usar el salto,02:30
-Solo caminar,Avanza sin correr,5
-El chat elige,"Espera la votación, luego empieza",
+objetivo,descripción,minutero,URL
+Sin saltar,Juega sin usar el salto,02:30,
+Solo caminar,Avanza sin correr,5,https://example.org/guia
+El chat elige,"Espera la votación, luego empieza",,
 ```
 
-Usa las tres columnas en cualquier orden y al menos dos objetivos. Se aceptan comas o punto y coma, UTF-8 o Windows-1252, y encabezados con o sin tilde. El minutero acepta minutos o MM:SS. Cero o vacío deja la opción sin reloj. La descripción puede quedar vacía. Los textos largos se acortan en el rótulo y se muestran completos en el panel. La importación es local.
+Las tres primeras columnas son obligatorias. **URL** es opcional. Puedes mantener tu CSV de tres columnas o dejar la dirección vacía en ciertas filas. Se admite cualquier orden de columnas y se necesitan al menos dos objetivos. Se aceptan comas o punto y coma, UTF-8 o Windows-1252 y encabezados con o sin tilde. El minutero acepta minutos o MM:SS. Cero o vacío deja la opción sin reloj. La descripción puede quedar vacía. Los textos largos se acortan en el rótulo y se muestran completos en el panel. La importación es local.
+
+### Consultar guías y controlar el directo
+
+Usa direcciones web completas con HTTPS o HTTP, sin credenciales. Si gana un reto con URL, **Abrir guía** muestra el dominio en el panel y abre la página en otra ventana o pestaña al pulsarlo. La guía funciona incluso con el rótulo desactivado. No se abre automáticamente ni se dibuja en el programa. Si compartes el escritorio entero, las ventanas que abras en ese escritorio podrían verse en la captura.
+
+Pulsa **Ver controles junto a las vistas** para ir a la barra de realización situada sobre las composiciones. Desde allí puedes presentar, girar, ocultar la rueda, ejecutar secuencias y controlar el desafío. **Ruleta ⚙** vuelve a los ajustes. En ventanas bajas o muy estrechas la barra no se fija para dejar espacio a las vistas.
 
 ### Desafíos con reloj opcional
 

@@ -1,5 +1,5 @@
 import { expired, formatTime, parseChallenges, remaining, startChallenge, togglePause } from './stream-tools-state.mjs';
-import { attachDescriptions, optionLine, readWheelFile } from './wheel-csv.mjs';
+import { attachDescriptions, guideURL, optionLine, readWheelFile } from './wheel-csv.mjs';
 import { fitText } from './chat-widget.mjs';
 
 const $ = id => document.getElementById(id);
@@ -18,7 +18,24 @@ export function createChallenges(save) {
   const rows = $('challenge-rows');
   const pageSize = 6;
   let state, entries = [], page = 0, writing = false;
-  let lastGoal, lastLabel;
+  let lastGoal, lastLabel, lastGuide;
+
+  function renderGuide(guide) {
+    if (lastGuide === guide) return;
+    lastGuide = guide;
+    const url = guideURL(guide?.url);
+    for (const anchor of document.querySelectorAll('[data-guide]')) {
+      anchor.hidden = !url;
+      anchor.removeAttribute('href');
+      anchor.title = '';
+      anchor.dataset.name = guide?.name ?? '';
+      anchor.textContent = '';
+      if (!url) continue;
+      anchor.href = url.href;
+      anchor.title = guide.name + ' · ' + url.href;
+      anchor.textContent = 'Abrir guía ↗ · ' + url.hostname;
+    }
+  }
 
   const csv = $('wheel-file');
   const importButton = $('wheel-import');
@@ -28,7 +45,7 @@ export function createChallenges(save) {
 
   $('wheel-template').onclick = () => {
     const link = document.createElement('a');
-    const sample = '\uFEFFobjetivo,descripción,minutero\r\nSin saltar,Juega sin usar el salto,02:30\r\nEl chat elige,Espera a que el chat decida,\r\n';
+    const sample = '\uFEFFobjetivo,descripción,minutero,URL\r\nSin saltar,Juega sin usar el salto,02:30,\r\nEl chat elige,Espera a que el chat decida,,\r\n';
     link.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
     link.download = 'desafios-ruleta.csv';
     link.click();
@@ -52,7 +69,7 @@ export function createChallenges(save) {
       }
       const text = imported.map(optionLine).join('\n');
       delete state.scene.streamTools.wheelRound;
-      state.scene.streamTools.wheelDescriptions = imported.map(({ name, description }) => ({ name, description }));
+      state.scene.streamTools.wheelDescriptions = imported.map(({ name, description, url }) => ({ name, description, url }));
       list.value = text;
       list.dispatchEvent(new Event('input', { bubbles: true }));
       message.textContent = 'Lista reemplazada · ' + imported.length + ' opciones de ' + file.name;
@@ -123,7 +140,10 @@ export function createChallenges(save) {
     save();
     update(performance.now());
   };
-  $('challenge-clear').onclick = () => { state.goal = null; update(performance.now()); };
+  $('challenge-clear').onclick = () => {
+    state.goal = state.guide = null;
+    update(performance.now());
+  };
   $('challenge-pause').onclick = () => {
     if (state.goal) togglePause(state.goal, performance.now());
     update(performance.now());
@@ -139,6 +159,7 @@ export function createChallenges(save) {
   function update(now) {
     if (!state) return;
     if (state.goal && expired(state.goal, now)) state.goal = null;
+    renderGuide(state.guide);
     const goal = state.goal;
     const label = goal ? timeLabel(goal, now) : '';
     if (lastGoal === goal && label === lastLabel) return;
@@ -176,12 +197,15 @@ export function createChallenges(save) {
       importButton.disabled = busy || reading;
     },
     prepare(spin, formats) {
-      if (enabled.checked) spin.goal = startChallenge(entries[spin.winner], formats, spin.end);
+      const entry = entries[spin.winner];
+      spin.result = { goal: enabled.checked ? startChallenge(entry, formats, spin.end) : null,
+        guide: entry.url ? { name: entry.name, url: entry.url } : null };
     },
     tick(spin, now) {
-      if (spin?.goal && now >= spin.end) {
-        state.goal = spin.goal;
-        spin.goal = null;
+      if (spin?.result && now >= spin.end) {
+        state.goal = spin.result.goal;
+        state.guide = spin.result.guide;
+        spin.result = null;
       }
       update(now);
     }

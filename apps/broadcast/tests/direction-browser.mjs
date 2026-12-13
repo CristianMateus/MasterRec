@@ -161,14 +161,16 @@ try {
     throw error;
   });
   console.log('Grabaciones activas');
-  await click('#wheel-spin');
-  await page.waitForSelector('#challenge-live');
+  await click('#show-preview-controls');
+  await click('[data-action=wheel-spin]');
+  await page.waitForSelector('#quick-result:visible');
   assert.notEqual(await page.textContent('#challenge-name'), firstWinner);
   assert.match(await page.textContent('#wheel-round'), /1998 de 2000/);
   assert.equal(await page.textContent('#wheel-sound-status'), '');
-  await click('#wheel-hide');
-  await click('#challenge-clear');
+  await click('[data-action=wheel-hide]');
+  await click('[data-action=challenge-clear]');
   await verifyCaptureRestart(page);
+  await click('#quick-settings');
   await click('[data-desk=scenes]');
   await page.locator('#scene-pads button').nth(1).click();
   await click('[data-desk=cues]');
@@ -199,7 +201,7 @@ try {
   const upload = csv => page.setInputFiles('#wheel-file', {
     name: 'desafios.csv', mimeType: 'text/csv', buffer: Buffer.from(csv)
   });
-  await upload('objetivo;descripción;minutero\nSin saltar;Regla A;02:30\nSolo caminar;Regla B;5');
+  await upload('objetivo;descripción;minutero;URL\nSin saltar;Regla A;02:30;https://example.org/a\nSolo caminar;Regla B;5;https://example.org/b');
   await page.waitForFunction(() => document.querySelector('#wheel-import-status').textContent.includes('Lista reemplazada'));
   const imported = 'Sin saltar | 02:30\nSolo caminar | 05:00';
   assert.equal(await page.inputValue('#wheel-options'), imported);
@@ -212,10 +214,29 @@ try {
   await click('#direction summary');
   await click('[data-desk=wheel]');
   assert.equal(await page.inputValue('#wheel-options'), imported);
-  await click('#wheel-spin');
-  await page.waitForSelector('#challenge-live');
+  await click('#show-preview-controls');
+  await click('[data-action=wheel-show]');
+  await page.waitForSelector('[data-action=resume-cue]:visible');
+  const scroll = await page.evaluate(() => scrollY);
+  await click('[data-action=resume-cue]');
+  await page.waitForSelector('#quick-result:visible');
+  assert.equal(await page.evaluate(() => scrollY), scroll);
   const winner = await page.textContent('#challenge-name');
   assert.equal(await page.textContent('#challenge-description'), winner === 'Sin saltar' ? 'Regla A' : 'Regla B');
+  const guide = page.locator('#quick-result [data-guide]');
+  const expected = 'https://example.org/' + (winner === 'Sin saltar' ? 'a' : 'b');
+  assert.equal(await guide.getAttribute('href'), expected);
+  assert.equal(await guide.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(page.context().pages().length, 1);
+  await page.context().route('https://example.org/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Guía</title>' }));
+  const opening = page.waitForEvent('popup');
+  await guide.click();
+  const popup = await opening;
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), expected);
+  await popup.close();
+  await click('[data-action=challenge-clear]');
+  assert.equal(await guide.isVisible(), false);
   assert.deepEqual(errors, []);
   console.log('Verificación correcta. Grabaciones de prueba en', folder);
 } finally {

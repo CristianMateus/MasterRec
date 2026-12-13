@@ -405,7 +405,7 @@ function clearSelection() {
 
 document.addEventListener('click', event => {
   if (event.button === 0 && !event.composedPath().some(node =>
-    node instanceof Element && node.matches('.screen, .sources, dialog, #undo-layout, #redo-layout, .vertical-window')
+    node instanceof Element && node.matches('.screen, .sources, #preview-controls, dialog, #undo-layout, #redo-layout, .vertical-window')
   )) clearSelection();
 });
 document.addEventListener('keydown', event => {

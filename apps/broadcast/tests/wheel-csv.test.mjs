@@ -31,6 +31,22 @@ test('rejects invalid CSV before returning a partial replacement', () => {
   assert.throws(() => parseWheelCSV(header + 'Uno,"abierto,5'), /comillas/);
 });
 
+test('optional URL follows its ticket and supports both header layouts', () => {
+  const items = parseWheelCSV('URL;minutero;objetivo;descripción\nhttps://example.org/uno;1;A;Primera\n;2;A;Segunda');
+  const entries = parseChallenges(items.map(optionLine).join('\n'));
+  attachDescriptions(entries, items);
+  assert.deepEqual(entries, items);
+  const rows = parseWheelCSV('objetivo,descripcion,minutero,URL\nA,,2,"https://example.org/a,b"\nB,,0');
+  assert.equal(rows[0].url, 'https://example.org/a,b');
+  assert.equal(rows[1].url, undefined);
+});
+
+test('a guide must be a full web URL without credentials', () => {
+  for (const bad of ['javascript:alert(1)', 'file:///test', '/relative', 'https://', 'https://user:pass@example.org', 'data:text/html']) {
+    assert.throws(() => parseWheelCSV('objetivo,descripcion,minutero,URL\nA,,0,\nB,,1,' + bad), /Fila 3. URL inválida/);
+  }
+});
+
 test('accepts local Windows CSV files with accented names', async () => {
   const bytes = Buffer.from('objetivo,descripción,minutero\nCafé,,1\nTé,,', 'latin1');
   const rows = await readWheelFile(new Blob([bytes]));

@@ -20,7 +20,14 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
   function renderBinding() {
     $('cue-bind').textContent = current ? soundboard.binding(current) : 'Asignar atajo';
   }
+  const quick = $('quick-sequence');
+  $('quick-run').onclick = () => {
+    const cue = cues.find(item => item.id === quick.value);
+    if (cue) launch(cue);
+  };
   function controls() {
+    const previous = quick.value;
+    quick.replaceChildren(...cues.map(cue => new Option(cue.name, cue.id, false, cue.id === previous)));
     $('cue-buttons').replaceChildren(...cues.map(cue => {
       const item = button(cue.name, () => launch(cue));
       item.setAttribute('aria-pressed', String(running === cue.id));

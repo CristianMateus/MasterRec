@@ -129,7 +129,7 @@
             <button id="wheel-import" disabled>Importar CSV</button>
             <button id="wheel-template">Descargar plantilla</button>
           </div>
-          <small>El CSV reemplaza las opciones de esta escena. Usa objetivo, descripción y minutero en minutos o MM:SS.</small>
+          <small>El CSV reemplaza las opciones de esta escena. Incluye objetivo, descripción y minutero. Añade URL si quieres consultar una guía al ganar.</small>
           <p id="wheel-import-status" role="status"></p>
           <label class="check challenge-check"><input type="checkbox" id="challenge-enabled" checked> Fijar el desafío ganador arriba de la pantalla</label>
           <details id="challenge-editor">
@@ -162,6 +162,8 @@
               <button id="wheel-hide" hidden>Ocultar ahora</button>
             </div>
             <p id="wheel-status" role="status"></p>
+            <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
+            <button id="show-preview-controls">Ver controles junto a las vistas ↓</button>
           </div>
         </div>
         <div id="challenge-live" hidden>
@@ -219,6 +221,27 @@
       </div>
     </details>
     <div class="editor-column">
+    <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
+      <div class="live-buttons">
+        <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
+        <button data-action="wheel-show">Presentar</button>
+        <button data-action="wheel-spin" class="primary">Girar</button>
+        <button data-action="wheel-hide">Ocultar</button>
+        <select id="quick-sequence" aria-label="Secuencia en directo"></select>
+        <button id="quick-run">Ejecutar</button>
+        <button data-action="resume-cue" class="primary">Continuar</button>
+        <button data-action="stop-cue">Cancelar</button>
+      </div>
+      <p id="quick-status" hidden></p>
+      <div class="live-buttons" id="quick-result" hidden>
+        <strong id="quick-name"></strong>
+        <span id="quick-time"></span>
+        <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
+        <button data-action="challenge-pause">Pausar</button>
+        <button data-action="challenge-reset">Reiniciar</button>
+        <button data-action="challenge-clear">Quitar</button>
+      </div>
+    </section>
     <section class="panel previews" aria-label="Vistas previas">
       <template id="preview-template">
         <section class="preview">

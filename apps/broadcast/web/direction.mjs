@@ -350,11 +350,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     $('resume-cue').hidden = $('resume-cue').disabled = true;
     runner?.resume(performance.now());
   };
-  $('wheel-show').onclick = () => {
-    $('direction').open = true;
-    launch(newCue('Ruleta', presets['Rueda de la Fortuna']));
-    $('direction').scrollIntoView({ block: 'nearest' });
-  };
+  $('wheel-show').onclick = () => launch(newCue('Ruleta', presets['Rueda de la Fortuna']));
 
   function loadStinger(id) {
     if (stinger) {
