@@ -1,6 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentPage, descriptionPages, openDescription } from '../web/alert-description.mjs';
+import { currentPage, descriptionOffset, descriptionPages, drawCompactDescription, openDescription } from '../web/alert-description.mjs';
+
+test('compact text waits four seconds after the final page and scrolls only where clipped', () => {
+  const goal = { pages: [['A'], ['B']], detailWidth: 756 };
+  openDescription(goal, 1000, 5);
+  assert.equal(descriptionOffset(goal, 15000, 600), 0);
+  assert.equal(descriptionOffset(goal, 16000, 600), 45);
+  assert.equal(descriptionOffset(goal, 16000, 756), 0);
+  assert.equal(descriptionOffset(goal, 33000, 600), 0);
+  openDescription(goal, 34000, 5, 1);
+  assert.equal(descriptionOffset(goal, 44000, 600), 45);
+});
+
+test('text moves left and the next copy enters from the right without reversing', () => {
+  const goal = { compactAt: 0, detailWidth: 756, detailLine: 'Texto largo' };
+  function positions(now) {
+    const x = [];
+    drawCompactDescription({
+      save() {}, restore() {}, beginPath() {}, rect() {}, clip() {},
+      fillText(_, left) { x.push(left); }
+    }, goal, now, 600);
+    return x;
+  }
+  assert.deepEqual(positions(4000), [20]);
+  assert.deepEqual(positions(5000), [-25]);
+  assert.deepEqual(positions(9000), [-205, 605]);
+  assert.deepEqual(positions(21000), [65]);
+  assert.deepEqual(positions(22000), [20]);
+});
+
+test('each manual collapse restarts the reading pause, including in manual page mode', () => {
+  const goal = { pages: [['A']], detailWidth: 900 };
+  openDescription(goal, 1000, 0);
+  assert.equal(descriptionOffset(goal, 99000, 600), 0);
+  openDescription(goal, 100000, 0, -1);
+  assert.equal(descriptionOffset(goal, 105000, 600), 45);
+  openDescription(goal, 106000, 0);
+  openDescription(goal, 107000, 0, -1);
+  assert.equal(descriptionOffset(goal, 110999, 600), 0);
+});
 
 test('wrapping respects words, bounds and long strings without dropping text', () => {
   const measure = line => Array.from(line).length;

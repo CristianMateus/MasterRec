@@ -52,6 +52,10 @@ El video se encuadra dentro del televisor sin recortarse y se ve en la vista pre
 
 Añade **News ticker** desde su tarjeta y usa el lápiz para escribir un mensaje por línea. Puedes mover la barra dentro de la escena y arrastrar sus bordes para cambiar el ancho y el alto. En sus ajustes también puedes cambiar la velocidad, dirección, tamaño de texto y colores. Usa **Pause scrolling** para detener el texto en su posición actual. Al usar el ancho completo, la barra se mueve solo en vertical.
 
+## Usar en MasterRec Broadcast
+
+Inicia Avatar Studio desde **Abrir Avatar Studio** en Broadcast. El lanzador usa `-Broadcast` para enviar el video directamente a la fuente **Avatar Capture** sin abrir ventanas auxiliares. La cámara y el micrófono siguen en Avatar Studio. Las reacciones están en **Avatar Control Center**, debajo de **Fuentes** en Broadcast. Puedes abrir el panel flotante con **Open live controls** y la captura con **Open avatar window**. Si inicias Avatar Studio por separado, se mantienen las ventanas habituales para OBS.
+
 ## Usar en OBS
 
 1. Abre el estudio desde el icono del escritorio. **Avatar Capture** se abre maximizada mientras se inician la cámara y el micrófono. Usa **Open avatar window** si cierras la ventana o si el navegador bloquea su apertura automática. Haz doble clic sobre un área sin widgets para entrar o salir de la pantalla completa sin bordes.

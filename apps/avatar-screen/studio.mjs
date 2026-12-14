@@ -509,6 +509,7 @@ function setCenterAvailable(available) {
   if (centerButton.disabled === !available) return;
   centerButton.disabled = !available;
   if (liveControls) liveControls.center.disabled = !available;
+  broadcastPublisher.refresh?.();
 }
 
 function centerFace() {
@@ -520,6 +521,7 @@ function centerFace() {
 centerButton.addEventListener("click", centerFace);
 
 function updateReactionControls() {
+  broadcastPublisher.refresh?.();
   if (!liveControls) return;
   for (const button of liveControls.effects) {
     button.classList.toggle("is-playing", button.dataset.reaction === reaction?.kind);
@@ -528,6 +530,18 @@ function updateReactionControls() {
   liveControls.status.textContent = reaction
     ? `Playing ${reaction.label.toLowerCase()}${reaction.continuous ? " (continuous)" : ""}`
     : "Ready";
+}
+
+function playReaction(kind, continuous) {
+  if (!reactionDurations.has(kind)) return;
+  const label = element("live-controls-template").content.querySelector(`[data-reaction="${kind}"]`).textContent;
+  reaction = { kind, label, startedAt: performance.now(), duration: reactionDurations.get(kind), continuous };
+  updateReactionControls();
+}
+
+function stopReaction() {
+  reaction = undefined;
+  updateReactionControls();
 }
 
 function bindReactionButtons(panelDocument, effects) {
@@ -585,9 +599,7 @@ function bindReactionButtons(panelDocument, effects) {
     });
     for (const choice of choices) {
       choice.addEventListener("click", () => {
-        reaction = { kind, label, startedAt: performance.now(), duration: reactionDurations.get(kind),
-          continuous: choice.dataset.mode === "continuous" };
-        updateReactionControls();
+        playReaction(kind, choice.dataset.mode === "continuous");
         close(true);
       });
     }
@@ -665,10 +677,7 @@ async function openLiveControls(fromClick = false) {
     liveControls = { center, stop, effects, status: panelDocument.querySelector(".live-status") };
     center.disabled = centerButton.disabled;
     center.addEventListener("click", centerFace);
-    stop.addEventListener("click", () => {
-      reaction = undefined;
-      updateReactionControls();
-    });
+    stop.addEventListener("click", stopReaction);
     bindReactionButtons(panelDocument, effects);
     updateReactionControls();
 
@@ -829,6 +838,15 @@ const broadcastPublisher = publishAvatar(() => {
   broadcastCanvas ??= document.createElement("canvas");
   drawPreviewAndCapture(performance.now());
   return broadcastCanvas;
+}, {
+  state: () => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
+    continuous: !!reaction?.continuous, kinds: [...reactionDurations.keys()] }),
+  run(command) {
+    if (command === "center" && !centerButton.disabled) return centerFace();
+    if (command === "stop") return stopReaction();
+    const match = /^(once|loop):([a-z]+)$/.exec(command);
+    if (match) playReaction(match[2], match[1] === "loop");
+  }
 });
 setInterval(() => { if (broadcastPublisher.active()) renderIfDue(); }, 1000 / 30);
 
@@ -843,8 +861,7 @@ function drawPreviewAndCapture(now) {
 
   const output = captureContext ?? ctx;
   if (reaction && !reaction.continuous && now - reaction.startedAt >= reaction.duration) {
-    reaction = undefined;
-    updateReactionControls();
+    stopReaction();
   }
   if (backgroundSlideshow.checked && now >= nextBackgroundAt) {
     const { items } = activePlaylist;
@@ -2200,8 +2217,10 @@ document.addEventListener("keydown", (event) => {
 syncWidgetCards();
 
 activateBackgroundPlaylist();
-openAvatarWindow();
-openLiveControls();
+if (new URLSearchParams(location.search).get("broadcast") !== "1") {
+  openAvatarWindow();
+  openLiveControls();
+}
 restoreBackground();
 startCamera();
 startMic();

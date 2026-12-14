@@ -147,6 +147,7 @@ export function createStreamDestinations({ request, changed, remove }) {
       if (!['stream', 'both'].includes(output.mode)) { layout.destinations.hidden = true; return; }
       layout.destinations.hidden = false;
       const items = layout.destinations.querySelector('.destination-toggles');
+      layout.destinations.querySelector('.light-stream').disabled = locked;
       items.replaceChildren(...[...entries.values()].map(entry => {
         const row = document.createElement('label');
         row.className = 'destination-toggle';

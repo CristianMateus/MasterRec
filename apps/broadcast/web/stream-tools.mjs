@@ -7,7 +7,7 @@ const labels = { poll: 'Encuesta por chat', wheel: 'Ruleta' };
 export const isStreamTool = kind => Object.hasOwn(labels, kind);
 export const streamToolLabel = kind => labels[kind];
 
-export function createStreamTools({ save, configureChat, fire, sound }) {
+export function createStreamTools({ save, recordEdit, configureChat, fire, sound }) {
   const panel = document.querySelector('#stream-tools');
   const question = panel.querySelector('#poll-question');
   const pollOptions = panel.querySelector('#poll-options');
@@ -17,7 +17,7 @@ export function createStreamTools({ save, configureChat, fire, sound }) {
   const wheelButton = document.querySelector('#wheel-spin');
   const pollStatus = panel.querySelector('#poll-status');
   const wheelStatus = document.querySelector('#wheel-status');
-  const challenges = createChallenges(save);
+  const challenges = createChallenges(save, recordEdit);
   const states = new WeakMap();
   let wheelFormats = [];
   let active;
@@ -137,7 +137,7 @@ export function createStreamTools({ save, configureChat, fire, sound }) {
     const spinning = spin && performance.now() < spin.end;
     const ready = options.length >= 2 && hasWheel && !preparing;
     wheelOptions.disabled = delay.disabled = Boolean(spinning || presentation || preparing);
-    challenges.lock(wheelOptions.disabled);
+    challenges.lock(wheelOptions.disabled, spinning);
     noRepeat.disabled = resetRound.disabled = wheelOptions.disabled;
     refreshRound();
     intro.disabled = !ready || Boolean(spinning || presentation);
@@ -225,6 +225,7 @@ export function createStreamTools({ save, configureChat, fire, sound }) {
       refreshWheel();
     },
     get delay() { return Number(delay.value) * 1000; },
+    get clock() { return clock; },
     tick(now) {
       clock = now;
       challenges.tick(presentation ? presentation.spin : active?.spin, now);
@@ -240,8 +241,12 @@ export function createStreamTools({ save, configureChat, fire, sound }) {
         refreshWheel();
       }
     },
+    beginAlertDrag: challenges.beginDrag,
+    restoreAlertPosition: challenges.restorePosition,
     drawGoal(scene, context, format) {
-      drawChallenge(context, states.get(scene)?.goal, format, clock);
+      const goal = states.get(scene)?.goal;
+      const rect = drawChallenge(context, goal, format, clock, scene.streamTools);
+      if (rect) return Object.assign(rect, { goal, scene });
     },
     get presentation() { return presentation; },
     clearPresentation() {

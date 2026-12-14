@@ -1,14 +1,22 @@
-export function publishAvatar(canvasForBroadcast) {
+export function publishAvatar(canvasForBroadcast, controls) {
   const token = document.querySelector('meta[name="avatar-publisher"]')?.content;
   const peers = new Map();
   let polling = false;
   if (!token || !window.RTCPeerConnection) return { active: () => false };
   const headers = { 'x-avatar-publisher': token, 'Content-Type': 'application/json' };
 
+  function notify(item) {
+    const channel = item.channel;
+    if (!item.ready || channel?.readyState !== 'open' || item.peer.connectionState !== 'connected') return;
+    try { channel.send(JSON.stringify(controls.state())); }
+    catch { channel.close(); }
+  }
+
   function close(id) {
     const item = peers.get(id);
     if (!item) return;
     peers.delete(id);
+    item.channel?.close();
     item.stream?.getTracks().forEach(track => track.stop());
     item.peer.close();
   }
@@ -18,9 +26,26 @@ export function publishAvatar(canvasForBroadcast) {
     const peer = new RTCPeerConnection({ iceServers: [] });
     const item = { peer };
     peers.set(id, item);
+    peer.addEventListener('datachannel', ({ channel }) => {
+      if (!controls || channel.label !== 'avatar-controls-v1' || item.channel || !peers.has(id)) {
+        channel.close();
+        return;
+      }
+      item.channel = channel;
+      channel.onmessage = ({ data }) => {
+        if (peers.get(id) !== item || typeof data !== 'string' || data.length > 64) return;
+        if (data === 'state') {
+          item.ready = true;
+          notify(item);
+        } else if (item.ready && peer.connectionState === 'connected') controls.run(data);
+      };
+    });
     const timeout = setTimeout(() => { if (peer.connectionState !== 'connected') close(id); }, 10000);
     peer.addEventListener('connectionstatechange', () => {
-      if (peer.connectionState === 'connected') clearTimeout(timeout);
+      if (peer.connectionState === 'connected') {
+        clearTimeout(timeout);
+        notify(item);
+      }
       if (['failed', 'closed'].includes(peer.connectionState)) close(id);
       if (peer.connectionState === 'disconnected') setTimeout(() => {
         if (peer.connectionState === 'disconnected') close(id);
@@ -52,7 +77,7 @@ export function publishAvatar(canvasForBroadcast) {
     clearInterval(timer);
     for (const id of peers.keys()) close(id);
   });
-  return { active: () => peers.size > 0 };
+  return { active: () => peers.size > 0, refresh() { peers.forEach(notify); } };
 }
 
 function waitForIce(peer) {

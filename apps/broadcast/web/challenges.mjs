@@ -1,4 +1,5 @@
-import { currentPage, descriptionPages, openDescription } from './alert-description.mjs';
+import { alertRect, movedPosition, position, setPosition } from './alert-placement.mjs';
+import { currentPage, descriptionPages, drawCompactDescription, openDescription } from './alert-description.mjs';
 import { expired, formatTime, parseChallenges, remaining, startChallenge, togglePause } from './stream-tools-state.mjs';
 import { attachDescriptions, guideURL, optionLine, readWheelFile } from './wheel-csv.mjs';
 import { fitText } from './chat-widget.mjs';
@@ -12,7 +13,7 @@ function timeLabel(goal, now) {
   return (goal.paused === null ? '' : 'Pausa · ') + formatTime(seconds);
 }
 
-export function createChallenges(save) {
+export function createChallenges(save, recordEdit) {
   const list = $('wheel-options');
   const enabled = $('challenge-enabled');
   const editor = $('challenge-editor');
@@ -24,7 +25,91 @@ export function createChallenges(save) {
   const expand = $('challenge-expand');
   const nextPage = $('challenge-next-page');
   const measure = new OffscreenCanvas(1, 1).getContext('2d');
+  const manual = $('manual-goal');
+  const form = $('manual-form');
+  const scope = $('manual-scope');
+  const name = $('manual-name');
+  const url = $('manual-url');
+  const openers = document.querySelectorAll('[data-manual-goal]');
+  const formatsFor = () => ['horizontal', 'vertical'].filter(key => state.scene.outputs[key].enabled);
+  for (const button of openers) button.onclick = () => {
+    const formats = formatsFor();
+    const previous = state.goal;
+    form.reset();
+    name.setCustomValidity('');
+    url.setCustomValidity('');
+    for (const option of scope.options) {
+      option.disabled = option.value === 'both' ? formats.length < 2 : !formats.includes(option.value);
+    }
+    const preferred = formats.filter(key => previous?.formats.has(key));
+    scope.value = preferred.length === 1 ? preferred[0] : formats.length === 2 ? 'both' : formats[0];
+    if (previous) {
+      name.value = previous.name.slice(0, name.maxLength);
+      $('manual-description').value = previous.description.slice(0, $('manual-description').maxLength);
+      $('manual-minutes').value = Math.floor(previous.duration / 60000);
+      $('manual-seconds').value = previous.duration / 1000 % 60;
+    }
+    $('manual-hint').textContent = previous ?
+      'Sustituye el objetivo actual y reinicia el reloj. La ronda de la ruleta se conserva.' :
+      'Muestra una alerta sin girar la ruleta ni cambiar la ronda.';
+    $('manual-submit').textContent = previous ? 'Reemplazar objetivo' : 'Mostrar objetivo';
+    manual.showModal();
+    name.select();
+  };
+  name.oninput = url.oninput = event => event.target.setCustomValidity('');
+  $('manual-cancel').onclick = () => manual.close();
+  form.onsubmit = event => {
+    event.preventDefault();
+    const title = name.value.trim();
+    const link = url.value.trim();
+    name.setCustomValidity(title ? '' : 'Escribe un objetivo.');
+    url.setCustomValidity(!link || guideURL(link) ? '' : 'Usa HTTP o HTTPS sin credenciales.');
+    if (!form.reportValidity() || $('manual-submit').disabled) return;
+    const formats = formatsFor().filter(key => scope.value === 'both' || key === scope.value);
+    if (!formats.length) return;
+    const seconds = Number($('manual-minutes').value) * 60 + Number($('manual-seconds').value);
+    const now = performance.now();
+    state.goal = startChallenge({ name: title, seconds, description: $('manual-description').value.trim() }, formats, now);
+    state.goal.manual = true;
+    prepareDescription(state.goal, now);
+    state.guide = link ? { name: title, url: link } : null;
+    manual.close();
+    update(now);
+  };
   let lastPage = -1;
+  const format = $('alert-format'), x = $('alert-x'), y = $('alert-y');
+  const phase = $('alert-phase');
+  let sliderEdit;
+  function beginEdit(key) {
+    const scene = state.scene;
+    const settings = scene.streamTools;
+    const snapshot = () => structuredClone(settings.alertPositions?.[key]);
+    const before = snapshot();
+    return () => {
+      if (state.scene !== scene) return;
+      const after = snapshot();
+      if (JSON.stringify(before) !== JSON.stringify(after)) recordEdit({ alertFormat: key, before, after });
+    };
+  }
+  function syncPosition() {
+    const point = position(state.scene.streamTools, format.value, phase.value);
+    x.value = point.x;
+    y.value = point.y;
+    $('alert-reset').textContent = phase.value === 'both' ? 'Restablecer posición del formato' : 'Volver a la posición común';
+  }
+  format.onchange = phase.onchange = syncPosition;
+  x.oninput = y.oninput = () => {
+    sliderEdit ??= beginEdit(format.value);
+    setPosition(state.scene.streamTools, format.value, phase.value, { x: Number(x.value), y: Number(y.value) });
+    save();
+  };
+  x.onchange = y.onchange = () => { sliderEdit?.(); sliderEdit = null; };
+  $('alert-reset').onclick = () => {
+    const commit = beginEdit(format.value);
+    setPosition(state.scene.streamTools, format.value, phase.value, null);
+    syncPosition();
+    commit();
+  };
 
   function prepareDescription(goal, now) {
     if (!goal?.description) return;
@@ -33,7 +118,10 @@ export function createChallenges(save) {
     const clock = goal.duration ? measure.measureText('00:00').width + 38 : 0;
     const text = goal.description.replace(/\s+/g, ' ').trim();
     measure.font = '500 18px system-ui';
-    if (measure.measureText(text).width <= limit - clock - 44) return;
+    goal.detailLine = text;
+    goal.detailWidth = measure.measureText(text).width;
+    goal.compactAt = now;
+    if (goal.detailWidth <= limit - clock - 44) return;
     // When expanded the timer shares the header, leaving the whole row for text.
     goal.pages = descriptionPages(text, limit - 44, goal.formats.has('horizontal') ? 4 : 6,
       line => measure.measureText(line).width);
@@ -179,7 +267,7 @@ export function createChallenges(save) {
     state.scene.streamTools.pinChallenge = enabled.checked;
     delay.disabled = !enabled.checked;
     $('challenge-fields').disabled = !enabled.checked;
-    if (!enabled.checked) state.goal = null;
+    if (!enabled.checked && !state.goal?.manual) state.goal = null;
     save();
     update(performance.now());
   };
@@ -226,8 +314,30 @@ export function createChallenges(save) {
   }
 
   return {
+    restorePosition(key, value) {
+      setPosition(state.scene.streamTools, key, 'both', structuredClone(value));
+      syncPosition();
+    },
+    beginDrag(key, rect) {
+      const { scene, goal } = state;
+      if (!goal || rect.goal !== goal || rect.scene !== scene) return;
+      const commit = beginEdit(key);
+      return {
+        move(dx, dy) {
+          if (state.scene !== scene || state.goal !== goal) return;
+          setPosition(scene.streamTools, key, rect.phase, movedPosition(rect, dx, dy));
+          format.value = key;
+          phase.value = rect.phase;
+          syncPosition();
+        },
+        commit
+      };
+    },
     activate(next) {
+      sliderEdit = null;
+      if (manual.open) manual.close();
       state = next;
+      syncPosition();
       page = 0;
       enabled.checked = state.scene.streamTools.pinChallenge !== false;
       delay.value = String(state.scene.streamTools.collapseSeconds ?? 10);
@@ -243,7 +353,9 @@ export function createChallenges(save) {
       if (!writing) { page = 0; renderPage(); }
       return entries.map(entry => entry.name);
     },
-    lock(busy) {
+    lock(busy, spinning) {
+      for (const opener of openers) opener.disabled = !!spinning;
+      $('manual-submit').disabled = !!spinning;
       $('challenge-fields').disabled = busy || !enabled.checked;
       enabled.disabled = busy;
       importButton.disabled = busy || reading;
@@ -266,7 +378,7 @@ export function createChallenges(save) {
 }
 
 // Paint after the composition so the result is independent of wheel opacity and layer order.
-export function drawChallenge(ctx, goal, format, now) {
+export function drawChallenge(ctx, goal, format, now, settings) {
   if (!goal?.formats.has(format) || expired(goal, now)) return;
   const { width, height } = ctx.canvas;
   const unit = Math.min(width, height) / 720;
@@ -283,12 +395,11 @@ export function drawChallenge(ctx, goal, format, now) {
     const name = fitText(ctx, goal.name.slice(0, 256), available);
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '500 18px system-ui';
-    const detail = !expanded && goal.description ? fitText(ctx, goal.description.slice(0, 256).replace(/\s+/g, ' '), available) : '';
-    const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, ctx.measureText(detail).width + 44) + clockWidth);
+    const detail = !expanded && goal.detailLine;
+    const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, (goal.detailWidth ?? 0) + 44) + clockWidth);
     const h = expanded ? 96 + (lines.length - 1) * 23 : detail ? 96 : 72;
-    const margin = height * .035;
-    const y = format === 'vertical' ? height - margin - h * unit : margin;
-    ctx.translate(width / 2, y);
+    const rect = alertRect(settings, format, expanded ? 'expanded' : 'compact', w * unit / width, h * unit / height);
+    ctx.translate((rect.left + rect.width / 2) * width, rect.top * height);
     ctx.scale(unit, unit);
     ctx.translate(-w / 2, 0);
     ctx.beginPath();
@@ -303,7 +414,7 @@ export function drawChallenge(ctx, goal, format, now) {
     ctx.fillStyle = '#94f0cd';
     ctx.font = '800 14px system-ui';
     const counter = expanded && goal.pages.length > 1 ? '   ·   ' + (page + 1) + '/' + goal.pages.length : '';
-    ctx.fillText('RULETA RUSA · DESAFÍO' + counter, 20, 19);
+    ctx.fillText((goal.manual ? 'OBJETIVO DEL DIRECTO' : 'RULETA RUSA · DESAFÍO') + counter, 20, 19);
     ctx.font = '700 23px system-ui';
     ctx.fillStyle = '#fff';
     ctx.fillText(name, 20, 46);
@@ -311,7 +422,7 @@ export function drawChallenge(ctx, goal, format, now) {
       ctx.font = '500 18px system-ui';
       ctx.fillStyle = '#c4dfd5';
       if (expanded) lines.forEach((line, index) => ctx.fillText(line, 20, 74 + 23 * index));
-      else ctx.fillText(detail, 20, 74);
+      else drawCompactDescription(ctx, goal, now, available);
       ctx.font = '700 23px system-ui';
     }
     if (label) {
@@ -323,5 +434,6 @@ export function drawChallenge(ctx, goal, format, now) {
       ctx.fillStyle = remaining(goal, now) <= 10 ? '#ffd28b' : '#94f0cd';
       ctx.fillText(label, expanded ? w - 20 : w - clockWidth / 2, expanded ? 19 : h / 2);
     }
+    return rect;
   } finally { ctx.restore(); }
 }

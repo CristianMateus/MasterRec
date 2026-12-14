@@ -22,6 +22,14 @@ La grabación y la transmisión siguen en marcha. Durante la reconexión faltar�
 
 Al cambiar de escena con salidas activas, Broadcast actualiza los formatos que existan en la escena seleccionada. Una salida cuyo formato no existe en esa escena conserva su programa anterior. La calidad y el destino de una salida activa se mantienen hasta detenerla, y los ajustes guardados se aplican al siguiente arranque. El micrófono principal y el soundboard se oyen en ambas salidas. Las demás entradas siguen la escena que está en programa para cada formato.
 
+### Avatar Control Center
+
+Pulsa **Abrir Avatar Studio** en la barra de aplicaciones. Desde Broadcast, Avatar Studio arranca minimizado sin abrir las ventanas auxiliares de captura y controles. Si necesitas autorizar la cámara o el micrófono, restaura el estudio desde la barra de tareas. Déjalo abierto mientras usas el avatar.
+
+Si tu escena todavía no tiene el avatar, elige **Fuentes → Añadir fuente → Avatar Capture**. Con una fuente guardada, Broadcast intenta reconectar automáticamente. **Avatar Control Center** aparece abierto debajo de **Fuentes**, encima de **Música de fondo**. Pulsa el nombre de una reacción para reproducirla una vez o **∞** para repetirla. **Detener efecto** la cancela y **Centrar rostro** está disponible cuando se detecta tu cara.
+
+El panel controla el avatar compartido y afecta a todas las salidas que lo muestran. Si elegiste una ventana manualmente, usa los controles de Avatar Studio o vuelve a añadir la fuente por enlace directo. Reinicia las dos aplicaciones tras actualizar si el video funciona pero el panel sigue esperando controles.
+
 ### Editar fuera del cuadro
 
 El contorno claro delimita lo que sale al directo. La zona rayada permite ver, seleccionar y dimensionar las partes de una fuente que sobresalen. Arrastra el cuerpo para moverla y los tiradores para cambiar el tamaño. Mantén **Alt** al arrastrar un tirador para recortar ese borde. Si arrastras desde el cuerpo con **Alt**, se recorta el borde más cercano al punto inicial. Usa **Ctrl + rueda** para ampliar o alejar la vista, el botón central para desplazarla y **Centrar vista** para recuperar el encuadre de edición.
@@ -48,6 +56,16 @@ Selecciona una fuente de imagen o video, incluida **Avatar Capture**, y elige pr
 
 Usa **Importar PNG** para añadir un marco encima de la fuente o elígelo de la biblioteca. El marco acompaña a la fuente al moverla y redimensionarla. Con la máscara circular, el marco se ajusta al cuadrado que contiene el círculo. Elige **Sin marco** para retirarlo. Los efectos se guardan por fuente, escena y formato.
 
+## Texto en pantalla
+
+Añade **Texto** y escribe hasta 280 caracteres. Enter separa líneas. El tamaño se ajusta al cuadro sin comprimir las letras. Para agrandar un título largo, dale más altura o acorta el mensaje. El texto se comparte entre formatos. Selecciona cada formato para elegir alineación y estilo por separado. **Solo contorno y texto** deja ver el juego detrás de las letras.
+
+## Cinta de noticias
+
+En **Fuentes → Añadir fuente → Cinta de noticias**, elige uno o ambos formatos. Escribe hasta 2.000 caracteres, con un mensaje por línea. Pulsa **Publicar en la cinta** para sustituir el texto visible. Mientras escribes se sigue mostrando la versión anterior. Si publicas el campo vacío, la cinta queda en blanco. También puedes ocultarla con el ojo sin borrar los mensajes.
+
+La cinta separa los mensajes con puntos y los repite de forma continua. Cambia entre horizontal y vertical en **Composición de fuentes** para elegir dirección, velocidad y estilo, o para pausar y reanudar cada formato. Arrastra la cinta para moverla y ajusta su altura para cambiar el tamaño de letra. El texto publicado se comparte entre los dos formatos de la escena. Los borradores se descartan al cerrar.
+
 ## Texto a voz
 
 Abre **Texto a voz** debajo del mezclador. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
@@ -62,6 +80,10 @@ Las alertas reales usan la conexión de **Chat combinado** de Social Stream Ninj
 
 ## Stream Tools
 
+Arrastra la alerta del ganador o del objetivo manual en la vista previa para colocarla. Puedes elegir una posición al aparecer ampliada y otra al minimizarse. Para configurar ambas sin tener que girar, abre **Realización → Ruleta → Posición de la alerta ganadora**.
+
+Para cambiar un reto con el chat, pulsa **Objetivo manual** junto a las vistas o en **Realización → Ruleta**. Puedes mostrarlo aun sin una fuente de ruleta. Elige un título, una descripción opcional, el tiempo y los formatos. Pulsa **Mostrar objetivo** o **Reemplazar objetivo**. La alerta comparte la posición y los controles del ganador de la ruleta. [Cómo usar los objetivos manuales](REALIZACION.md#objetivos-manuales).
+
 Abre **Stream Tools** junto a los controles de escena. Añade **Encuesta por chat** o **Ruleta** como fuente y elige horizontal, vertical o ambos formatos. Puedes mover y redimensionar cada fuente por separado. Ambos formatos de una escena muestran el mismo resultado. Solo la encuesta de la escena seleccionada recibe votos. Al volver a una escena durante la misma sesión, recuperas su votación y el resultado de su ruleta. Stream Tools funciona con Avatar Studio cerrado.
 
 En **Fuentes**, **H** cambia la visibilidad horizontal, **V** la vertical y el ojo cambia ambas a la vez. La visibilidad se guarda por escena y el control solo afecta los formatos donde la fuente está incluida.
@@ -73,11 +95,31 @@ Broadcast guarda la pregunta, las opciones y la posición de las fuentes por esc
 
 ## Transmitir a varios destinos
 
+### Grabar y emitir con una subida irregular
+
+Mantén **Grabar y transmitir** si necesitas conservar el archivo. El aviso **Recuperando el ritmo del directo** indica que se ha acumulado video local para el codificador. Broadcast sigue escribiendo la grabación mientras entrega esos datos en orden. Si aparece **Fallaron** con el nombre del canal, revisa **Ver registro**. El registro distingue una cola local bloqueada de una congestión del destino. Espera la confirmación **Guardado** antes de cerrar Broadcast.
+
+En el formato que vayas a emitir, elige **Grabar y transmitir** y selecciona **Calidad → 1080p** para el archivo. Para emitir con menos ancho de banda pulsa **Subida limitada · 720p30 a 3 Mb/s** antes de arrancar. Este botón cambia solo la resolución y el bitrate del directo de ese formato. Conserva los 30 fps y la calidad de la grabación. Para volver, selecciona **Usar la calidad seleccionada** y **Automático**. Si prefieres emitir a 1080p puedes ajustar solo el bitrate.
+
+Debajo de las vistas verás la subida estimada al iniciar todos los destinos seleccionados. Incluye audio y las salidas que ya están en marcha. El margen sugerido del 25 % deja espacio para fluctuaciones y sobrecarga de red. Es una referencia, no una medición de tu conexión. Un destino a 3.000 kb/s de video y 128 kb/s de audio requiere reservar unos 4,2 Mb/s con ese margen. Si usas TikTok LIVE Studio en paralelo, suma su consumo aparte.
+
+En **Grabar y transmitir**, **Archivo** y **Codificador del directo** miden procesos distintos. El valor del directo descuenta duplicados de FFmpeg antes de la entrega a la plataforma. El receptor puede perder cuadros aunque el codificador indique 30 fps. Si la conexión se corta, revisa los avisos de congestión y reconexión. Broadcast intenta recuperar el envío y mantiene la grabación independiente. El bitrate se elige antes de iniciar y no cambia por sí solo durante el directo. Una interrupción prolongada puede agotar los reintentos.
+
+### Codificación y destinos
+
 Activa Kick y YouTube en el mismo formato cuando quieras publicar la misma composición. Broadcast usa una sola codificación de salida para todos los destinos de ese formato. Para dos o más destinos, intenta capturar H.264 y AAC en el navegador. Si el navegador no admite ese formato, usa WebM.
 
 En **Transmitir** y **Grabar y transmitir**, el directo usa la resolución de **Calidad** por defecto. **Bitrate del directo** permite ajustar la subida sin cambiar esa resolución. Kick a 1080p30 usa 5.000 kb/s de video por destino en automático. Si también grabas, Broadcast escribe el archivo en un proceso separado. Si el proceso de transmisión deja de aceptar video, Broadcast lo detiene y sigue guardando el archivo.
 
 Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. En automático, dos destinos a 1080p30 con Kick usan unos 10,3 Mb/s antes de sumar la sobrecarga de red.
+
+## Ventana vertical para TikTok LIVE Studio
+
+Elige **Calidad** antes de abrir **Ventana vertical**. Empieza con 720p a 30 fps. Debajo del botón se indican los píxeles del lienzo, el tamaño aproximado de la imagen visible y los fps que compone Broadcast cada dos segundos. Estos fps incluyen imágenes repetidas si la entrada se congela y no miden el rendimiento de LIVE Studio.
+
+La ventana se ajusta al espacio disponible. Haz doble clic sobre la imagen para entrar o salir de pantalla completa. En un monitor horizontal de 1920 × 1080 caben unos 608 × 1080 píxeles de imagen vertical a pantalla completa. Si aparecen barras, recórtalas en la captura. Para aprovechar un lienzo de 1080 × 1920 busca ese tamaño visible en un monitor vertical. Si el espacio limita la nitidez, prueba la cámara virtual de 720 × 1280, que no depende del tamaño de la ventana.
+
+Broadcast compone primero la vertical cuando usas la ventana o la cámara. Si coinciden varias salidas verticales, dibuja la composición de mayor resolución una vez y la reutiliza para las demás. Si se retrasa un cuadro, el reloj puede continuar sin esperar otro periodo completo ni acumular cuadros pendientes.
 
 ## Cámara virtual vertical para TikTok LIVE Studio
 
@@ -112,7 +154,7 @@ Si Twitch recibe una salida, el chat de ese formato muestra mensajes de Twitch. 
 
 ## Kick y registro de salidas
 
-Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. Kick recibe H.264 CBR con fotogramas clave cada dos segundos. Broadcast prefiere capturar en H.264/AAC. Si la GPU supera la comprobación local y la salida conserva la resolución de la captura, FFmpeg entrega los fotogramas de NVDEC directamente a NVENC. Para otros casos mantiene la ruta de decodificación por CPU.
+Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añade `/app` si el servidor de Kick viene sin ruta y usa el puerto 443 para RTMPS cuando el enlace no trae puerto. Kick recibe H.264 CBR con fotogramas clave cada dos segundos. Broadcast prefiere capturar en H.264/AAC. Si la GPU supera la comprobación local, FFmpeg entrega los fotogramas de NVDEC a NVENC. Al reducir la resolución del directo se comprueba también el escalado bicúbico por CUDA. Si la comprobación falla, la decodificación y el escalado se hacen por CPU.
 
 Abre **Ver registro** para ver errores de validación o conexión, el codificador y los conteos de fotogramas por salida. Broadcast escribe en `logs/broadcast.log` y rota a `logs/broadcast.previous.log`. El registro guarda categorías de diagnóstico y omite claves, direcciones y mensajes sin filtrar de FFmpeg. Puedes cambiar la carpeta con `MASTERREC_LOGS`.
 

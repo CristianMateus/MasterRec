@@ -62,7 +62,7 @@ async function openApp(id, app) {
   }
   const values = { MASTERREC_APP_ENTRY: entry, MASTERREC_APP_DIR: dirname(entry), MASTERREC_POWERSHELL: powershell };
   await openWithWindows(id === 'avatar' ?
-    `$launcher = '-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f $env:MASTERREC_APP_ENTRY
+    `$launcher = '-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Broadcast' -f $env:MASTERREC_APP_ENTRY
      Start-Process -FilePath $env:MASTERREC_POWERSHELL -ArgumentList $launcher -WorkingDirectory $env:MASTERREC_APP_DIR -WindowStyle Hidden` :
     'Start-Process -FilePath $env:MASTERREC_APP_ENTRY -WorkingDirectory $env:MASTERREC_APP_DIR', values);
   const deadline = Date.now() + 14000;

@@ -34,6 +34,31 @@ export function openDescription(goal, now, seconds, page = 0) {
   goal.detailStart = now;
   goal.detailInterval = seconds * 1000;
   goal.detailPage = page;
+  goal.compactAt = page < 0 ? now : seconds ? now + (goal.pages.length - page) * goal.detailInterval : Infinity;
+}
+
+// The production clock drives both outputs. Only the clipped text moves, in 720p units.
+export function descriptionOffset(goal, now, available) {
+  if (goal.detailWidth <= available) return 0;
+  const elapsed = Math.max(0, now - goal.compactAt - 4000);
+  return (elapsed * 45 / 1000) % (goal.detailWidth + 54);
+}
+
+export function drawCompactDescription(ctx, goal, now, available) {
+  const shift = descriptionOffset(goal, now, available);
+  if (goal.detailWidth <= available) {
+    ctx.fillText(goal.detailLine, 20, 74);
+    return;
+  }
+  ctx.save();
+  try {
+    ctx.beginPath();
+    ctx.rect(20, 60, available, 30);
+    ctx.clip();
+    const next = goal.detailWidth + 54 - shift;
+    if (shift < goal.detailWidth) ctx.fillText(goal.detailLine, 20 - shift, 74);
+    if (next < available) ctx.fillText(goal.detailLine, 20 + next, 74);
+  } finally { ctx.restore(); }
 }
 
 export function currentPage(goal, now) {

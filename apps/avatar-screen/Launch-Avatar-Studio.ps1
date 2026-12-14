@@ -1,6 +1,7 @@
 param(
     [int]$ServerProcessId,
-    [string]$BrowserControlsTitle
+    [string]$BrowserControlsTitle,
+    [switch]$Broadcast
 )
 
 $ErrorActionPreference = 'Stop'
@@ -301,8 +302,9 @@ try {
     if (!$port) { throw 'Avatar Studio could not start on port 4173 or 4174.' }
 
     $profile = Join-Path $env:LOCALAPPDATA 'AvatarStudio\Browser'
+    $query = if ($Broadcast) { 'pin-controls=1&broadcast=1' } else { 'pin-controls=1' }
     $arguments = @(
-        "--app=http://127.0.0.1:$port/?pin-controls=1"
+        "--app=http://127.0.0.1:$port/?$query"
         ('--user-data-dir="{0}"' -f $profile)
         '--no-first-run'
         '--disable-popup-blocking'

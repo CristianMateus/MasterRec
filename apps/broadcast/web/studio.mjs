@@ -1,9 +1,12 @@
 import { bounded, reopenCapture } from './capture-restart.mjs';
+import { plannedUpload } from './stream-rate.mjs';
+import { createTicker } from './ticker.mjs';
+import { drawTitle } from './titles.mjs';
 import { createWheelSound } from './wheel-sound.mjs';
 import { createDirection } from './direction.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
-import { connectAvatar } from './avatar-link.mjs';
+import { connectAvatar, createAvatarControls } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
 import { createChatWidget } from './chat-widget.mjs';
 import { createFollowerAlerts } from './follower-alerts.mjs';
@@ -41,6 +44,8 @@ const mimeType = 'video/webm;codecs=vp8,opus';
 const avcCaptureMime = 'video/mp4;codecs=avc1,mp4a.40.2';
 const library = new Map();
 const liveSources = new Map();
+const avatarControls = createAvatarControls();
+const ticker = createTicker();
 const restarting = new Set();
 const restartMessages = new WeakMap();
 const scenes = new Map();
@@ -151,7 +156,21 @@ function outputAction(button) {
   return { start, stop, enabled, stopping, text: `${stopping ? enabled ? 'Detener' : 'Deteniendo' : 'Iniciar'} ${label}` };
 }
 
+function updateUploadEstimate() {
+  const scene = currentScene();
+  if (!scene) return;
+  const kbps = plannedUpload([...layouts.values()].map(layout => ({
+    settings: scene.outputs[layout.format], session: layout.session
+  })), streamDestinations.serialize());
+  const note = $('#upload-estimate');
+  note.hidden = !kbps;
+  if (!kbps) return;
+  const mbps = value => (Math.ceil(value / 100) / 10).toLocaleString('es');
+  note.textContent = `Subida estimada de Broadcast con todos los destinos: ${mbps(kbps)} Mb/s. Con un 25 % de margen, reserva ${mbps(kbps / .75)} Mb/s. Suma aparte TikTok LIVE Studio.`;
+}
+
 function updateOutputButtons() {
+  updateUploadEstimate();
   $('#follower-test').disabled = [...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout));
   for (const button of outputButtons) {
     const { enabled, stopping, text } = outputAction(button);
@@ -281,13 +300,17 @@ function refreshHistory() {
 }
 
 function commitLayout(before) {
-  const history = currentHistory();
-  if (!history) return;
   const originals = new Map(before.map(state => [state.id, state]));
   const after = layoutState().filter(state => originals.has(state.id) &&
     JSON.stringify(originals.get(state.id)) !== JSON.stringify(state));
   if (!after.length) return;
-  history.undo.push({ before: after.map(state => originals.get(state.id)), after });
+  recordEdit({ before: after.map(state => originals.get(state.id)), after });
+}
+
+function recordEdit(entry) {
+  const history = currentHistory();
+  if (!history) return;
+  history.undo.push(entry);
   if (history.undo.length > 40) history.undo.shift();
   history.redo.length = 0;
   refreshHistory();
@@ -305,7 +328,14 @@ function replayLayout(redo) {
   const history = currentHistory();
   const entry = (redo ? history.redo : history.undo).pop();
   (redo ? history.undo : history.redo).push(entry);
-  const entries = new Map((redo ? entry.after : entry.before).map(state => [state.id, state]));
+  const value = redo ? entry.after : entry.before;
+  if (entry.alertFormat) {
+    streamTools.restoreAlertPosition(entry.alertFormat, value);
+    refreshHistory();
+    queueSave();
+    return true;
+  }
+  const entries = new Map(value.map(state => [state.id, state]));
   for (const source of sources) {
     const state = entries.get(source.id);
     if (!state) continue;
@@ -345,7 +375,7 @@ const soundboard = createSoundboard({ request, getAudio, library, save: queueSav
 const tts = createTextToSpeech({ request, getAudio, save: queueSave });
 const followerAlerts = createFollowerAlerts({ request });
 const wheelSound = createWheelSound({ getAudio, layouts, library, monitor: () => soundboard.serialize().monitor, save: queueSave });
-const streamTools = createStreamTools({ sound: wheelSound, fire: event => direction.fire(event), save: queueSave, configureChat: () => chatWidget.open() });
+const streamTools = createStreamTools({ sound: wheelSound, fire: event => direction.fire(event), save: queueSave, recordEdit, configureChat: () => chatWidget.open() });
 const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages, messageReceived: streamTools.vote,
   followerReceived: item => { followerAlerts.push(item); direction.fire('follower'); }, sessionChanged: followerAlerts.reset });
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
@@ -376,7 +406,7 @@ $('#follower-configure').addEventListener('click', () => chatWidget.open());
 $('#open-stream-tools').addEventListener('click', streamTools.open);
 
 function isCanvasWidget(kind) {
-  return ['text', 'chat', 'followers'].includes(kind) || isStreamTool(kind);
+  return ['text', 'ticker', 'chat', 'followers'].includes(kind) || isStreamTool(kind);
 }
 
 function paintOverlay(layout) {
@@ -405,7 +435,7 @@ function clearSelection() {
 
 document.addEventListener('click', event => {
   if (event.button === 0 && !event.composedPath().some(node =>
-    node instanceof Element && node.matches('.screen, .sources, #preview-controls, dialog, #undo-layout, #redo-layout, .vertical-window')
+    node instanceof Element && node.matches('.screen, .sources, #avatar-controls, #preview-controls, dialog, #undo-layout, #redo-layout, .vertical-window')
   )) clearSelection();
 });
 document.addEventListener('keydown', event => {
@@ -470,6 +500,17 @@ function editingView(layout) {
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) * 100 / bounds.width;
     const y = (event.clientY - bounds.top) * 100 / bounds.height;
+    if (event.target === layout.alertHandle && layout.alertRect && !layout.program) {
+      const alert = streamTools.beginAlertDrag(layout.format, layout.alertRect);
+      if (!alert) return;
+      event.preventDefault();
+      drag = { alert, bounds, x, y, phase: layout.alertRect.phase };
+      screen.dataset.alertDrag = 'true';
+      layout.editingDrag = true;
+      refreshHistory();
+      screen.setPointerCapture(event.pointerId);
+      return;
+    }
     const handle = event.target.dataset.handle;
     const source = handle ? selected : ordered(layout.format).findLast(item => {
       const box = item.boxes[layout.format];
@@ -500,6 +541,10 @@ function editingView(layout) {
     const { box, original, bounds, placement, x, y, handle } = drag;
     const dx = (event.clientX - bounds.left) * 100 / bounds.width - x;
     const dy = (event.clientY - bounds.top) * 100 / bounds.height - y;
+    if (drag.alert) {
+      if (layout.alertRect?.phase === drag.phase && !layout.program) drag.alert.move(dx / 100, dy / 100);
+      return;
+    }
     if (drag.kind === undefined) {
       if (Math.hypot(dx * bounds.width / 100, dy * bounds.height / 100) < 2) return;
       drag.kind = placement && (drag.crop || event.altKey) ? 'crop' : handle ? 'resize' : 'move';
@@ -522,12 +567,13 @@ function editingView(layout) {
       horizontalGuide.style.top = `${snap.y.guide ?? 50}%`;
       verticalGuide.dataset.snapped = snap.x.guide !== null;
       horizontalGuide.dataset.snapped = snap.y.guide !== null;
-      const left = pixels(rect.x, canvas.width);
-      const right = pixels(100 - rect.x - rect.w, canvas.width);
-      const top = pixels(rect.y, canvas.height);
-      const bottom = pixels(100 - rect.y - rect.h, canvas.height);
-      const centerX = delta(pixels(rect.x + rect.w / 2 - 50, canvas.width));
-      const centerY = delta(pixels(rect.y + rect.h / 2 - 50, canvas.height));
+      const { width, height } = layout.resolution;
+      const left = pixels(rect.x, width);
+      const right = pixels(100 - rect.x - rect.w, width);
+      const top = pixels(rect.y, height);
+      const bottom = pixels(100 - rect.y - rect.h, height);
+      const centerX = delta(pixels(rect.x + rect.w / 2 - 50, width));
+      const centerY = delta(pixels(rect.y + rect.h / 2 - 50, height));
       measure.textContent = `Izq. ${left} · Der. ${right} · Arr. ${top} · Ab. ${bottom} px\nCentro X ${centerX} · Y ${centerY} px`;
       guides.hidden = false;
       measure.hidden = false;
@@ -542,6 +588,8 @@ function editingView(layout) {
     layout.trimming = false;
     layout.editingDrag = false;
     delete screen.dataset.panning;
+    delete screen.dataset.alertDrag;
+    completed?.alert?.commit();
     paintOverlay(layout);
     if (completed?.kind && completed.scene === currentScene()) commitLayout(completed.before);
     refreshHistory();
@@ -561,6 +609,7 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   const layout = { format, title, element, canvas, overlay, screen, frame, pasteboard, destinations: element.querySelector('.destination'),
     pasteboardContext: pasteboard.getContext('2d'), context: canvas.getContext('2d', { alpha: false }) };
   for (const input of element.querySelectorAll('[data-field]')) layout[input.dataset.field] = input;
+  layout.alertHandle = element.querySelector('.alert-drag');
   layout.cameraButton = element.querySelector('.virtual-camera');
   if (format === 'vertical') {
     element.querySelector('.camera-controls').hidden = false;
@@ -577,13 +626,15 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     queueSave();
   });
   layout.resize = () => {
+    if (layout.program && verticalWindowOpen(layout)) return;
     const shortSide = Number(layout.quality.value);
     const longSide = shortSide === 720 ? 1280 : 1920;
     const width = format === 'horizontal' ? longSide : shortSide;
     const height = format === 'horizontal' ? shortSide : longSide;
-    if (canvas.width === width && canvas.height === height) return;
-    canvas.width = width;
-    canvas.height = height;
+    if (layout.resolution?.width === width) return;
+    layout.resolution = { width, height };
+    sizePreview(layout, false);
+    layout.projector?.report();
     layout.pasteboardPosition = null;
   };
   layout.quality.addEventListener('change', () => {
@@ -600,11 +651,23 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     queueSave();
   });
   layout.resize();
+  new ResizeObserver(([entry]) => { layout.previewWidth = entry.contentRect.width; }).observe(frame);
   layout.stop = element.querySelector('.stop');
   layout.stop.addEventListener('click', () => stopOutput(layout));
   layouts.set(format, layout);
-  $('.previews').insertBefore(element, $('.editor-help'));
+  $('.previews').insertBefore(element, $('#upload-estimate'));
   editingView(layout);
+  for (const input of [layout.quality, layout.streamQuality, layout.streamBitrate]) {
+    input.addEventListener('change', updateUploadEstimate);
+  }
+  layout.destinations.querySelector('.light-stream').onclick = () => {
+    if (outputRunning(layout)) return;
+    const settings = currentScene().outputs[format];
+    settings.streamQuality = layout.streamQuality.value = '720';
+    settings.streamBitrate = layout.streamBitrate.value = '3000';
+    updateUploadEstimate();
+    queueSave();
+  };
 }
 
 function prepareAudio() {
@@ -658,6 +721,7 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
     const box = source.kind === 'chat' ? (key === 'horizontal' ? { x: 66, y: 46, w: 31, h: 49 } : { x: 8, y: 60, w: 84, h: 32 }) :
       source.kind === 'followers' ? (key === 'horizontal' ? { x: 4, y: 8, w: 36, h: 15 } : { x: 7, y: 9, w: 86, h: 14 }) :
       isStreamTool(source.kind) ? (key === 'horizontal' ? { x: 53, y: 12, w: 42, h: 70 } : { x: 7, y: 16, w: 86, h: 55 }) :
+      source.kind === 'ticker' ? { x: 0, y: key === 'horizontal' ? 90 : 80, w: 100, h: key === 'horizontal' ? 8 : 4 } :
       source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
     return [key, { ...box, visible: true, fit: 'contain', crop: emptyCrop(), order: (ordered(key).at(-1)?.boxes[key].order ?? -1) + 1 }];
@@ -676,6 +740,7 @@ function isVisual(source) {
 }
 
 function releaseSource(source) {
+  avatarControls.detach(source);
   if (source.stream) source.stream.getTracks().forEach(track => track.stop());
   if (source.media instanceof HTMLMediaElement) source.media.pause();
   source.audio?.disconnect();
@@ -752,12 +817,14 @@ async function attachAvatar(source, report = false) {
   let link;
   try {
     link = await connectAvatar(request);
-    if (!liveSources.has(source.id) || source.stream) {
+    const current = () => liveSources.get(source.id) === source && !source.stream && link.peer.connectionState === 'connected';
+    if (!current()) {
       link.peer.close();
       return;
     }
-    await useStream(source, link.stream);
+    await useStream(source, link.stream, current);
     source.peer = link.peer;
+    avatarControls.attach(source, link);
     link.peer.addEventListener('connectionstatechange', () => {
       const disconnect = () => {
         if (source.peer !== link.peer || link.peer.connectionState === 'connected') return;
@@ -816,6 +883,7 @@ for (const button of document.querySelectorAll('[data-add]')) {
     const formats = addFormats();
     $('#source-dialog').close();
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
+    if (kind === 'ticker') return addSource({ kind, name: 'Cinta de noticias', text: '' }, formats);
     if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
     if (isStreamTool(kind)) {
       addSource({ kind, name: streamToolLabel(kind) }, formats);
@@ -1354,6 +1422,8 @@ function sourceVisibility(source) {
 }
 
 function renderSources() {
+  ticker.sync(currentScene(), sources, streamTools.clock);
+  avatarControls.update(sources.some(source => source.kind === 'avatar'));
   direction.refresh();
   const format = $('#edit-format').value;
   const panel = $('#sources');
@@ -1491,12 +1561,22 @@ function renderLayer() {
   $('#source-name').value = selected.name;
   $('#layer-scope').value = [...layouts.keys()].every(format => included(selected, format)) ? 'both' :
     [...layouts.keys()].find(format => included(selected, format));
-  $('#text-label').hidden = selected.text === undefined;
+  $('#text-label').hidden = selected.kind !== 'text';
+  $('#ticker-options').hidden = selected.kind !== 'ticker';
+  if (selected.kind === 'ticker') {
+    $('#ticker-text').value = tickerDrafts.get(currentScene())?.get(selected.id) ?? selected.text;
+    $('#ticker-direction').value = box.tickerDirection ?? 'left';
+    $('#ticker-speed').value = String(box.tickerSpeed ?? 3);
+    $('#ticker-theme').value = box.tickerTheme ?? 'mint';
+    $('#ticker-pause').textContent = box.tickerPaused ? 'Reanudar cinta' : 'Pausar cinta';
+  }
   $('#chat-source-options').hidden = selected.kind !== 'chat';
   $('#follower-options').hidden = selected.kind !== 'followers';
   $('#fit-label').hidden = isCanvasWidget(selected.kind);
   renderMediaEffects(box);
   $('#text-value').value = selected.text ?? '';
+  $('#title-align').value = box.titleAlign ?? 'left';
+  $('#title-style').value = box.titleStyle ?? 'green';
   $('#crop-mode').disabled = isCanvasWidget(selected.kind) || !isVisual(selected);
   $('#crop-mode').setAttribute('aria-pressed', cropMode);
   $('#crop-values').hidden = !cropMode;
@@ -1563,7 +1643,33 @@ $('#fit').addEventListener('change', event => {
   });
   renderLayer();
 });
+const tickerDrafts = new WeakMap();
+$('#ticker-text').oninput = event => {
+  const scene = currentScene();
+  if (!tickerDrafts.has(scene)) tickerDrafts.set(scene, new Map());
+  tickerDrafts.get(scene).set(selected.id, event.target.value);
+};
+function editTicker(change) {
+  if (selected?.kind !== 'ticker') return;
+  editLayout(() => change(selectedBox()));
+  ticker.sync(currentScene(), sources, streamTools.clock);
+  renderLayer();
+}
+$('#ticker-apply').onclick = () => editTicker(() => {
+  selected.text = $('#ticker-text').value.trim();
+  tickerDrafts.get(currentScene())?.delete(selected.id);
+});
+$('#ticker-direction').onchange = event => editTicker(box => { box.tickerDirection = event.target.value; });
+$('#ticker-speed').onchange = event => editTicker(box => { box.tickerSpeed = Number(event.target.value); });
+$('#ticker-theme').onchange = event => editTicker(box => { box.tickerTheme = event.target.value; });
+$('#ticker-pause').onclick = () => editTicker(box => { box.tickerPaused = !box.tickerPaused; });
+
 let textBeforeEdit;
+for (const [id, key] of [['title-align', 'titleAlign'], ['title-style', 'titleStyle']]) {
+  $('#' + id).onchange = event => {
+    if (selected?.kind === 'text') editLayout(() => { selectedBox()[key] = event.target.value; });
+  };
+}
 $('#text-value').addEventListener('input', event => {
   if (!selected) return;
   if (!textBeforeEdit) textBeforeEdit = layoutState();
@@ -1609,13 +1715,12 @@ function drawLayer(context, canvas, source, box, text, chat) {
     streamTools.draw(chat.scene, source.kind, context, x, y, w, h);
     return;
   }
+  if (source.kind === 'ticker') {
+    ticker.draw(context, chat.scene, source.id, chat.format, box, streamTools.clock, x, y, w, h);
+    return;
+  }
   if (text !== undefined) {
-    context.fillStyle = '#173e33';
-    context.fillRect(x, y, w, h);
-    context.font = `700 ${Math.min(h * .42, w / 12)}px system-ui`;
-    context.fillStyle = '#f2fff8';
-    context.textBaseline = 'middle';
-    context.fillText(text, x + w * .04, y + h / 2, w * .92);
+    drawTitle(context, source, box, text, x, y, w, h);
     return;
   }
   const media = source.media;
@@ -1629,26 +1734,35 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const sw = width * (100 - crop.left - crop.right) / 100;
   const sh = height * (100 - crop.top - crop.bottom) / 100;
   const { area, visible } = placement;
-  context.save();
-  context.beginPath();
-  context.rect(x, y, w, h);
-  context.clip();
-  const destination = [area.x * canvas.width / 100, area.y * canvas.height / 100,
-    area.w * canvas.width / 100, area.h * canvas.height / 100];
+  const dx = area.x * canvas.width / 100, dy = area.y * canvas.height / 100;
+  const dw = area.w * canvas.width / 100, dh = area.h * canvas.height / 100;
   const effects = box.effects;
-  if (effects?.circle || effects?.frameId) {
-    drawMediaEffects(context, media, [sx, sy, sw, sh], destination, {
-      x: visible.x * canvas.width / 100, y: visible.y * canvas.height / 100,
-      w: visible.w * canvas.width / 100, h: visible.h * canvas.height / 100
-    }, effects, frameImage(effects.frameId));
-  } else context.drawImage(media, sx, sy, sw, sh, ...destination);
-  context.restore();
+  const decorated = effects?.circle || effects?.frameId;
+  if (!decorated && dx >= x && dy >= y && dx + dw <= x + w && dy + dh <= y + h) {
+    context.drawImage(media, sx, sy, sw, sh, dx, dy, dw, dh);
+    return;
+  }
+  context.save();
+  try {
+    context.beginPath();
+    context.rect(x, y, w, h);
+    context.clip();
+    if (decorated) {
+      drawMediaEffects(context, media, [sx, sy, sw, sh], [dx, dy, dw, dh], {
+        x: visible.x * canvas.width / 100, y: visible.y * canvas.height / 100,
+        w: visible.w * canvas.width / 100, h: visible.h * canvas.height / 100
+      }, effects, frameImage(effects.frameId));
+    } else context.drawImage(media, sx, sy, sw, sh, dx, dy, dw, dh);
+  } finally { context.restore(); }
 }
 
 function drawPasteboard(layout, layers, chat) {
   const { canvas, pasteboard, pasteboardContext: context } = layout;
   if (!layers.length) {
-    if (layout.pasteboardDrawn) context.clearRect(0, 0, pasteboard.width, pasteboard.height);
+    if (layout.pasteboardDrawn) {
+      pasteboard.width = pasteboard.height = 1;
+      layout.pasteboardPosition = null;
+    }
     layout.pasteboardDrawn = false;
     return;
   }
@@ -1680,7 +1794,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
   const overflow = showOverflow ? [] : null;
-  const chat = { scene: layout.program?.scene ?? currentScene(), preview: !outputRunning(layout) && !cameraRunning(layout) && !verticalWindowOpen(layout),
+  const chat = { format, scene: layout.program?.scene ?? currentScene(), preview: !outputRunning(layout) && !cameraRunning(layout) && !verticalWindowOpen(layout),
     twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   let directed = editing && !programCanvas && direction.active(format);
   if (directed) {
@@ -1703,7 +1817,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
       overflow.push({ source, box, text: layer.text });
     }
   }
-  if (!programCanvas && (editing || layout.program)) streamTools.drawGoal(chat.scene, context, format);
+  if (!programCanvas) layout.alertRect = (editing || layout.program) && streamTools.drawGoal(chat.scene, context, format);
   if (overflow) drawPasteboard(layout, overflow, chat);
 }
 
@@ -1825,8 +1939,9 @@ function openVerticalWindow(layout) {
     layout.projector.window.focus();
     return;
   }
-  const height = Math.min(900, Math.floor(screen.availHeight * .88));
-  const width = Math.round(height * 9 / 16);
+  const height = Math.floor(Math.min(layout.resolution.height / window.devicePixelRatio,
+    screen.availHeight - 80, (screen.availWidth - 24) * 16 / 9) / 16) * 16;
+  const width = height * 9 / 16;
   const popup = window.open('', 'MasterRecVerticalProgram', `popup,width=${width},height=${height}`);
   if (!popup) {
     feedback('Permite las ventanas emergentes de Broadcast para abrir la salida vertical.', true);
@@ -1840,12 +1955,31 @@ function openVerticalWindow(layout) {
   canvas.style.cssText = 'display:block;width:min(100vw,56.25vh);height:min(100vh,177.7778vw)';
   canvas.setAttribute('aria-label', 'Salida vertical de MasterRec');
   doc.body.replaceChildren(canvas);
-  const projector = { window: popup, context: canvas.getContext('2d', { alpha: false }) };
+  const status = layout.element.querySelector('.window-size');
+  function report() {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.round(rect.width * popup.devicePixelRatio);
+    const h = Math.round(rect.height * popup.devicePixelRatio);
+    status.textContent = `Lienzo ${layout.resolution.width} × ${layout.resolution.height} · Imagen visible ≈ ${w} × ${h}` +
+      (projector.rate ?? '') +
+      (w < layout.resolution.width ? ' · Amplía la ventana o haz doble clic para pantalla completa.' : '');
+  }
+  const projector = { window: popup, context: canvas.getContext('2d', { alpha: false }), report,
+    since: performance.now(), frames: 0 };
   layout.projector = projector;
+  popup.addEventListener('resize', report);
+  canvas.ondblclick = async () => {
+    try {
+      if (doc.fullscreenElement) await doc.exitFullscreen();
+      else await doc.documentElement.requestFullscreen();
+    } catch { feedback('No se pudo cambiar la pantalla completa de la ventana vertical.', true); }
+  };
+  report();
   layout.windowButton.setAttribute('aria-pressed', 'true');
   popup.addEventListener('pagehide', () => {
     if (layout.projector !== projector) return;
     layout.projector = null;
+    status.textContent = '';
     if (!hasProgramOutput(layout)) layout.program = null;
     layout.windowButton.setAttribute('aria-pressed', 'false');
   }, { once: true });
@@ -1857,19 +1991,60 @@ function paintVerticalWindow(layout, program) {
   if (!projector || projector.window.closed) return;
   const { context } = projector;
   const { canvas } = context;
-  if (canvas.width !== layout.canvas.width || canvas.height !== layout.canvas.height) {
-    canvas.width = layout.canvas.width;
-    canvas.height = layout.canvas.height;
+  if (canvas.width !== layout.resolution.width || canvas.height !== layout.resolution.height) {
+    canvas.width = layout.resolution.width;
+    canvas.height = layout.resolution.height;
   }
-  draw(layout, context, false, program);
+  if (program) context.drawImage(program, 0, 0, canvas.width, canvas.height);
+  else draw(layout, context, false);
+  projector.frames++;
+  const now = performance.now();
+  if (now - projector.since >= 2000) {
+    projector.rate = ` · Composición ${Math.round(projector.frames * 1000 / (now - projector.since))} fps`;
+    projector.frames = 0;
+    projector.since = now;
+    projector.report();
+  }
+}
+
+// Only shrink the editor's copy. Program, projector and recording keep their native pixels.
+function sizePreview(layout, copying) {
+  const { canvas, resolution, previewWidth } = layout;
+  const step = layout.format === 'horizontal' ? 16 : 9;
+  const width = copying && previewWidth
+    ? Math.min(resolution.width, Math.ceil(previewWidth * window.devicePixelRatio / step) * step)
+    : resolution.width;
+  if (canvas.width === width) return;
+  canvas.width = width;
+  canvas.height = Math.round(width * resolution.height / resolution.width);
+  layout.pasteboardPosition = null;
+}
+
+function paintAlertHandle(layout) {
+  const { alertHandle: handle, alertRect: rect } = layout;
+  if (!rect || layout.program || rect.scene !== currentScene()) {
+    if (!handle.hidden) handle.hidden = true;
+    return;
+  }
+  const previous = layout.handleRect;
+  if (!handle.hidden && previous?.phase === rect.phase && previous.left === rect.left && previous.top === rect.top &&
+      previous.width === rect.width && previous.height === rect.height) return;
+  layout.handleRect = rect;
+  handle.hidden = false;
+  handle.dataset.phase = rect.phase;
+  handle.title = rect.phase === 'compact' ? 'Arrastra la alerta minimizada' : 'Arrastra la alerta ampliada';
+  for (const key of ['left', 'top', 'width', 'height']) handle.style[key] = rect[key] * 100 + '%';
 }
 
 function paintPreviews() {
   previewRequest = undefined;
   for (const layout of layouts.values()) {
     if (!isPresent(layout.format) && !hasProgramOutput(layout)) continue;
-    const canvas = layout.session?.context.canvas ?? (verticalWindowOpen(layout) ? layout.projector.context.canvas : layout.cameraSession?.context.canvas);
+    const canvas = verticalWindowOpen(layout) ? layout.projector.context.canvas :
+      layout.session?.context.canvas ?? layout.cameraSession?.context.canvas;
+    sizePreview(layout, !!canvas);
     draw(layout, layout.context, true, canvas);
+    paintAlertHandle(layout);
   }
 }
 
@@ -1893,15 +2068,22 @@ function drawFrame() {
   const horizontal = layouts.get('horizontal');
   const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
   const programActive = hasProgramOutput(vertical) || hasProgramOutput(horizontal);
-  for (const layout of cameraActive ? [vertical, horizontal] : [horizontal, vertical]) {
+  for (const layout of cameraActive || verticalWindowOpen(vertical) ? [vertical, horizontal] : [horizontal, vertical]) {
     const output = layout.session;
     const camera = layout.cameraSession;
     const program = output && !output.stopping ? output.context : null;
-    if (program) draw(layout, program, false);
+    // Compose once at the largest active size, even for a 720p stream with a 1080p window.
+    const cameraCanvas = camera && !camera.stopping ? camera.context.canvas : null;
+    const windowFirst = verticalWindowOpen(layout) &&
+      layout.resolution.width > (program?.canvas.width ?? cameraCanvas?.width ?? 0);
+    if (windowFirst) paintVerticalWindow(layout);
+    const master = windowFirst ? layout.projector.context : program;
+    if (program && windowFirst) program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
+    else if (program) draw(layout, program, false);
     if (camera && !camera.stopping) {
-      if (program) {
+      if (master) {
         const { width, height } = camera.context.canvas;
-        camera.context.drawImage(program.canvas, 0, 0, width, height);
+        camera.context.drawImage(master.canvas, 0, 0, width, height);
       } else draw(layout, camera.context, false);
       markFrame(camera);
       if (camera.fastCamera) {
@@ -1915,15 +2097,15 @@ function drawFrame() {
       markFrame(output);
       output.requestFrame?.();
     }
-    paintVerticalWindow(layout, program?.canvas ?? (camera && !camera.stopping && camera.context.canvas.width === layout.canvas.width ? camera.context.canvas : undefined));
+    if (!windowFirst) paintVerticalWindow(layout, program?.canvas ?? cameraCanvas);
   }
   previewTick = (previewTick + 1) % 3;
   if (!document.hidden && (!programActive || previewTick === 0) && previewRequest === undefined) {
     previewRequest = requestAnimationFrame(paintPreviews);
   }
   const now = performance.now();
-  nextFrame += framePeriod;
-  if (nextFrame <= now) nextFrame += Math.ceil((now - nextFrame) / framePeriod) * framePeriod;
+  // A slightly late frame can resume immediately. Never accumulate catch-up work.
+  nextFrame = Math.max(nextFrame + framePeriod, now);
   setTimeout(drawFrame, Math.max(1, nextFrame - now));
 }
 setTimeout(drawFrame, framePeriod);
@@ -1942,7 +2124,12 @@ function sendOutputChunk(layout, session, data, camera) {
     return;
   }
   session.sending = session.sending.then(async () => {
-    if (!session.error) await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', data);
+    // Keep a large MediaRecorder fragment within the HTTP body limit.
+    const block = 2 * 1024 * 1024;
+    for (let start = 0; !session.error && start < data.size; start += block) {
+      const part = data.size <= block ? data : data.slice(start, start + block);
+      await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', part);
+    }
   }).catch(error => failOutput(layout, session, error.message, camera)).finally(() => { session.queued -= data.size; });
 }
 
@@ -2007,9 +2194,7 @@ async function beginOutput(layout, starting, camera = false) {
     }
     if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
     const videoBitsPerSecond = videoQuality === 1080 ? 14_000_000 : 7_000_000;
-    const preferMp4 = mode === 'record' || mode === 'both' || destinations.length > 1 ||
-      destinations.some(destination => destination.platform === 'kick');
-    const useMp4 = cameraMp4 || (preferMp4 && MediaRecorder.isTypeSupported(avcCaptureMime));
+    const useMp4 = cameraMp4 || (!camera && MediaRecorder.isTypeSupported(avcCaptureMime));
     if (useMp4) {
       try {
         recorder = new MediaRecorder(stream, { mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
@@ -2189,9 +2374,15 @@ function pollOutput(layout, camera = false) {
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
       const details = [active];
       if (result.streamQuality) details.push(`${result.streamQuality}p30`);
-      if (camera && Number.isFinite(result.cameraFps)) details.push(`${result.cameraFps} fps sin repetir`);
+      if (session.mode === 'both') {
+        if (Number.isFinite(result.fps)) details.push(`Archivo: ${result.fps} fps`);
+        if (failed.length < session.names.length) details.push(Number.isFinite(result.streamFps)
+          ? `Codificador del directo: ${result.streamFps} fps sin duplicar` : 'Midiendo fps del directo…');
+      } else if (camera && Number.isFinite(result.cameraFps)) details.push(`${result.cameraFps} fps sin repetir`);
       else if (Number.isFinite(result.fps)) details.push(`${result.fps} fps ${camera ? 'entregados' : 'sin duplicar'}`);
-      if (result.uploadKbps) details.push(`~${(result.uploadKbps / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} Mb/s de subida`);
+      if (result.uploadKbps && failed.length < session.names.length) details.push(`~${(result.uploadKbps / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} Mb/s de subida`);
+      if (result.deliveryBlocked) details.push('Cola local del directo llena. La grabación continúa');
+      else if (result.buffering) details.push('Recuperando el ritmo del directo. La grabación continúa');
       if (session.recentFrameGap >= 100) details.push(`Pausa al componer: ${session.recentFrameGap} ms`);
       session.recentFrameGap = 0;
       if (failed.length) details.push(`Fallaron: ${failed.join(', ')}`);

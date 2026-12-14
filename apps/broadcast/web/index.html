@@ -107,6 +107,7 @@
       <section data-pane="wheel" class="desk-split" hidden>
         <div>
           <div class="desk-line"><h2>Rueda de la Fortuna</h2><strong id="wheel-count"></strong></div>
+          <button type="button" data-manual-goal>Objetivo manual</button>
           <label>Escribe o pega una opción por línea<textarea id="wheel-options" name="wheelOptions" spellcheck="false" rows="6" placeholder="Premio sorpresa&#10;El chat elige&#10;Otro intento"></textarea></label>
           <p id="wheel-hint"></p>
           <label class="check challenge-check"><input type="checkbox" id="wheel-no-repeat" checked> Sin repetir hasta terminar la ronda</label>
@@ -132,6 +133,15 @@
           <small>El CSV reemplaza las opciones de esta escena. Incluye objetivo, descripción y minutero. Añade URL si quieres consultar una guía al ganar.</small>
           <p id="wheel-import-status" role="status"></p>
           <label class="check challenge-check"><input type="checkbox" id="challenge-enabled" checked> Fijar el desafío ganador en pantalla</label>
+          <details id="alert-position">
+            <summary>Posición de la alerta ganadora</summary>
+            <small>Arrastra la alerta en la vista previa para mover solo el estado visible. Usa los controles para preparar su posición antes del directo.</small>
+            <label>Formato<select id="alert-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+            <label>Colocar<select id="alert-phase"><option value="both">Ambos estados</option><option value="expanded">Ampliada</option><option value="compact">Minimizada</option></select></label>
+            <label>Izquierda ↔ Derecha<input type="range" id="alert-x" min="0" max="100" step="0.1"></label>
+            <label>Arriba ↕ Abajo<input type="range" id="alert-y" min="0" max="100" step="0.1"></label>
+            <button type="button" id="alert-reset">Restablecer posición del formato</button>
+          </details>
           <label>Tiempo por página antes de contraer la alerta
             <select id="challenge-collapse">
               <option value="5">5 segundos</option><option value="10" selected>10 segundos</option>
@@ -234,6 +244,7 @@
     <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
       <div class="live-buttons">
         <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
+        <button type="button" data-manual-goal>Objetivo manual</button>
         <button data-action="wheel-show">Presentar</button>
         <button data-action="wheel-spin" class="primary">Girar</button>
         <button data-action="wheel-hide">Ocultar</button>
@@ -265,6 +276,7 @@
               <canvas class="program-canvas" aria-label="Vista previa"></canvas>
               <div class="alignment-guides" hidden aria-hidden="true"><span></span><span></span></div>
               <div class="transform" hidden aria-hidden="true"></div>
+              <div class="alert-drag" hidden aria-hidden="true"></div>
             </div>
             <output class="alignment-measure" hidden aria-live="off"></output>
           </div>
@@ -272,9 +284,15 @@
             <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
             <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
             <label hidden>Calidad del directo<select data-field="streamQuality"><option value="">Usar la calidad seleccionada</option><option value="720">720p · 30 fps</option></select></label>
-            <label hidden>Bitrate del directo<select data-field="streamBitrate"><option value="">Automático</option><option value="4500">4.500 kb/s</option><option value="5000">5.000 kb/s</option><option value="6000">6.000 kb/s</option></select></label>
+            <label hidden>Bitrate del directo<select data-field="streamBitrate">
+              <option value="">Automático</option>
+              <option value="2500">2.500 kb/s</option><option value="3000">3.000 kb/s</option>
+              <option value="3500">3.500 kb/s</option><option value="4500">4.500 kb/s</option>
+              <option value="5000">5.000 kb/s</option><option value="6000">6.000 kb/s</option>
+            </select></label>
             <fieldset class="destination" hidden><legend>Destinos de transmisión</legend>
               <div class="destination-toggles"></div><button type="button">Administrar destinos</button>
+              <button type="button" class="light-stream">Subida limitada · 720p30 a 3 Mb/s</button>
             </fieldset>
           </div>
           <div class="camera-controls actions" hidden>
@@ -284,9 +302,11 @@
             <span class="camera-status" role="status"></span>
             <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
           </div>
+          <small class="window-size"></small>
           <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
         </section>
       </template>
+      <p id="upload-estimate" class="editor-help" hidden></p>
       <p class="editor-help">Alt + arrastrar para recortar. Shift + tirador para estirar. Ctrl + rueda para acercar. Botón central para desplazar. Ctrl+Z para deshacer y Ctrl+Y para rehacer.</p>
     </section>
     <section class="panel audio-panel" aria-labelledby="sound-title">
@@ -340,7 +360,22 @@
       <form id="layer" hidden>
         <label>Nombre<input type="text" id="source-name" maxlength="100"></label>
         <label>Usar fuente en<select id="layer-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
-        <label id="text-label" hidden>Texto del widget<input id="text-value" maxlength="140" type="text"></label>
+        <div id="text-label" hidden>
+          <label>Texto del widget<textarea id="text-value" rows="4" maxlength="280"></textarea></label>
+          <div class="row">
+            <label>Alineación<select id="title-align"><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option></select></label>
+            <label>Estilo<select id="title-style"><option value="green">Verde</option><option value="dark">Fondo oscuro</option><option value="outline">Solo contorno y texto</option></select></label>
+          </div>
+        </div>
+        <div id="ticker-options" hidden>
+          <label>Mensajes de la cinta<textarea id="ticker-text" maxlength="2000" rows="5" placeholder="Objetivo de hoy: 10 victorias&#10;Gracias por acompañarnos"></textarea></label>
+          <small>Un mensaje por línea. El texto se comparte entre formatos.</small>
+          <button type="button" id="ticker-apply" class="primary">Publicar en la cinta</button>
+          <label>Dirección<select id="ticker-direction"><option value="left">← Hacia la izquierda</option><option value="right">Hacia la derecha →</option></select></label>
+          <label>Velocidad<select id="ticker-speed"><option value="1.5">Lenta</option><option value="3">Normal</option><option value="5">Rápida</option></select></label>
+          <label>Estilo<select id="ticker-theme"><option value="mint">Verde oscuro</option><option value="red">Rojo noticiero</option><option value="light">Fondo claro</option><option value="outline">Sin fondo</option></select></label>
+          <button type="button" id="ticker-pause">Pausar cinta</button>
+        </div>
         <div id="chat-source-options" hidden>
           <button id="chat-configure" type="button">Configurar chat combinado</button>
           <p id="chat-source-status" role="status"></p>
@@ -380,6 +415,15 @@
         <div class="actions"><button type="button" id="raise">Subir</button><button type="button" id="lower">Bajar</button><button type="button" id="remove">Quitar</button></div>
       </form>
     </aside>
+    <details class="panel" id="avatar-controls" open>
+      <summary>Avatar Control Center</summary>
+      <p id="avatar-status" role="status"></p>
+      <div id="avatar-effects"></div>
+      <div class="actions">
+        <button type="button" id="avatar-center" disabled>Centrar rostro</button>
+        <button type="button" id="avatar-stop" disabled>Detener efecto</button>
+      </div>
+    </details>
     <section class="panel audio-panel" aria-labelledby="music-title">
       <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Añadir pistas</button></div>
       <input id="music-file" type="file" accept="audio/*" multiple hidden>
@@ -404,6 +448,25 @@
       <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
     </footer>
   </main>
+  <dialog id="manual-goal" aria-labelledby="manual-heading">
+    <form id="manual-form">
+      <h2 id="manual-heading">Objetivo manual</h2>
+      <p id="manual-hint"></p>
+      <label>Objetivo<input id="manual-name" maxlength="180" required placeholder="Ganar la siguiente partida" autofocus></label>
+      <label>Descripción opcional<textarea id="manual-description" rows="3" maxlength="2000"></textarea></label>
+      <div class="config">
+        <label>Minutos<input id="manual-minutes" type="number" min="0" max="9999" step="1" value="0"></label>
+        <label>Segundos<input id="manual-seconds" type="number" min="0" max="59" step="1" value="0"></label>
+      </div>
+      <small>Deja ambos valores en cero para mostrarlo sin reloj.</small>
+      <label>Mostrar en<select id="manual-scope"><option value="both">Ambos formatos</option><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+      <label>Enlace de guía opcional<input type="url" id="manual-url" maxlength="2048" placeholder="https://…"></label>
+      <div class="actions">
+        <button type="button" id="manual-cancel">Cancelar</button>
+        <button type="submit" id="manual-submit" class="primary">Mostrar objetivo</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="destinations-dialog">
     <form method="dialog" class="row"><h2>Destinos de transmisión</h2><button value="close">Cerrar</button></form>
     <div id="destination-library"></div>
@@ -450,6 +513,7 @@
       <button type="button" data-add="broll">Salida B-roll</button>
       <button type="button" data-add="media">Archivo de imagen, video o audio</button>
       <button type="button" data-add="text">Texto</button>
+      <button type="button" data-add="ticker">Cinta de noticias</button>
       <button type="button" data-add="chat">Chat combinado</button>
       <button type="button" data-add="followers">Alertas de seguidores</button>
       <button type="button" data-add="poll">Encuesta por chat</button>

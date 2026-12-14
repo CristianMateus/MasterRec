@@ -73,11 +73,27 @@ El sufijo de tiempo se guarda en la línea para que viaje con ella al reordenar 
 
 El rótulo aparece centrado en la parte inferior del formato vertical y en la parte superior del horizontal. Puedes pausar, reanudar, reiniciar el reloj o quitar el desafío. Al llegar a cero, se muestra **Tiempo cumplido** durante cuatro segundos. Sin reloj, el objetivo permanece hasta que lo quites o salga otro ganador. Los ajustes se guardan por escena y el desafío activo solo dura durante la sesión. Desactiva la casilla para sorteos sin rótulo.
 
+Arrastra la tarjeta del ganador o del objetivo manual directamente en la vista previa. Si está ampliada, cambias la posición de la alerta ampliada. Pulsa **Contraer alerta** y arrástrala de nuevo para colocar la versión minimizada. Las alertas cortas usan la posición minimizada desde el principio. Cada escena conserva las posiciones por separado para horizontal y vertical.
+
+En **Realización → Ruleta → Posición de la alerta ganadora** puedes preparar la posición incluso sin un desafío activo. Escoge el formato y elige **Ampliada**, **Minimizada** o **Ambos estados**. Mover los deslizadores con **Ambos estados** reemplaza las dos posiciones por una común. **Volver a la posición común** quita solo el ajuste del estado elegido. **Restablecer posición del formato** recupera los valores iniciales de ese formato.
+
+El movimiento se ve al aire. El contorno al pasar el cursor solo se ve en el editor. Se puede deshacer con **Ctrl+Z** y rehacer con **Ctrl+Y**. La tarjeta conserva un margen dentro del lienzo. Si ocupa casi todo el ancho, el recorrido horizontal será corto.
+
+### Objetivos manuales
+
+Pulsa **Objetivo manual** en la barra de las vistas o en **Realización → Ruleta**. Si hay un desafío activo, el editor carga su título, descripción y duración inicial. Puedes cancelar y conservarlo. Al confirmar, se reemplaza la alerta de la escena en los formatos elegidos y se retira de los demás. El reloj vuelve a empezar. Si dejas ambos campos de tiempo en cero, se mantiene hasta que lo quites o lo reemplaces.
+
+El objetivo usa el encabezado **Objetivo del directo** y comparte posición, páginas de descripción, reloj y controles con el ganador. Para añadir una guía pega un enlace HTTP o HTTPS. La guía anterior se retira al reemplazar el objetivo. El enlace solo se ve en el panel del operador.
+
+Durante un giro espera a que salga el resultado. Un objetivo manual no cuenta como giro, no modifica la ronda ni dispara automatizaciones de ganador. Puedes usarlo con la opción de fijar el ganador desmarcada. El siguiente resultado de ruleta sustituye al manual según los ajustes de ese giro. Como los ganadores, los objetivos activos duran la sesión.
+
 ### Descripciones largas en pantalla
 
 En **Realización → Ruleta**, elige **Tiempo por página antes de contraer la alerta**. Las descripciones largas se amplían al anunciar el ganador. Cada página permanece 10 segundos por defecto. También puedes elegir 5, 15 o 30 segundos, o **Solo manual**. La preferencia se guarda por escena.
 
 En horizontal se muestran hasta cuatro líneas de descripción por página. En vertical se muestran hasta seis. Si participan ambos formatos, comparten páginas de hasta cuatro líneas. Después de la última página queda el objetivo con una línea de descripción y el reloj, si lo tiene.
+
+Cada vez que la alerta se contrae, automáticamente o con **Contraer alerta**, la primera parte de la descripción permanece quieta cuatro segundos. Si el texto no cabe, se desplaza suavemente de derecha a izquierda en bucle. El título y el reloj permanecen en su sitio. Cada formato calcula su propio espacio, así que la misma descripción puede moverse solo en vertical. También funciona con objetivos manuales.
 
 Usa **Expandir alerta**, **Contraer alerta** o **Siguiente** junto al desafío o en la barra de las vistas previas. Al expandir se vuelve a la primera página. Estos controles no cambian el minutero ni la duración de la ruleta. Si el desafío termina antes de completar las páginas, la alerta se retira como de costumbre.
 
@@ -92,7 +108,35 @@ Abre **Realización → Secuencias → Editar secuencias y atajos**. Elige una p
 - Puedes asociar una secuencia a cada evento de inicio de salidas, cierre de encuesta, final de giro normal o seguidor recibido. Una asignación nueva reemplaza la anterior para ese evento. Los eventos de widgets requieren una fuente visible. Los cambios de escena siguen la configuración propia de la escena de destino.
 - Solo se ejecuta una secuencia a la vez. Los eventos durante otra secuencia se descartan. Ninguna secuencia comienza a emitir o detiene una grabación por sí sola.
 
+## Avatar Control Center
+
+El panel debajo de Fuentes usa el canal de datos `avatar-controls-v1` de la conexión WebRTC de Avatar Capture. `web/avatar-link.mjs` solicita el estado cuando se conecta. `../avatar-screen/link-publisher.mjs` envía únicamente disponibilidad de centrado, reacción y modo. Avatar Studio valida las órdenes y mantiene un único estado para el panel flotante y Broadcast. El video funciona aunque el emisor anterior no responda a las órdenes. El panel se desactiva al perder el enlace. No se guardan órdenes ni se captura otra cámara.
+
+Desde la raíz, ejecuta `node apps/broadcast/tests/avatar-browser.mjs` con Edge y Playwright. Usa los puertos locales 24880 y 24881, un perfil temporal y dispositivos bloqueados. Comprueba el arranque web integrado, los controles externos, reacción temporal, bucle, parada, retirada y reconexión de fuente y cierre. El arranque real minimizado de Windows, el centrado con cámara física y versiones anteriores requieren pruebas aparte.
+
 ## Verificación
+
+### Carga de grabación y RTMP
+
+Desde la raíz ejecuta `node apps/broadcast/tests/load-browser.mjs --minute` con Node 24, Edge, Playwright y los binarios de FFmpeg y FFprobe de Potaje Clipper. Usa el puerto local 24882 para Broadcast y el 24883 para el receptor RTMP. El perfil, las claves sintéticas, los registros y los archivos de la prueba se aíslan del perfil habitual. La prueba crea una capturadora sintética con movimiento y audio, abre la ventana vertical, graba dos MKV de 1080p y emite el horizontal a un receptor en el mismo equipo. FFprobe valida dimensiones, códecs, duración y paquetes de video por segundo. Este último dato incluye los cuadros que FFmpeg pueda repetir.
+
+Ejecuta por separado `node apps/broadcast/tests/load-browser.mjs --720` para el ajuste de subida limitada, `node apps/broadcast/tests/load-browser.mjs --drop` para perder el receptor y `node apps/broadcast/tests/load-browser.mjs --recover` para restaurarlo. El último caso requiere un archivo nuevo en el receptor y confirmación de recuperación en el registro. Los ensayos locales no reproducen la compresión de las plataformas, la pérdida de paquetes de internet ni las cargas de una sesión larga con juego y capturadora físicos.
+
+Los fragmentos MP4 pueden llegar en ráfagas. Al grabar y transmitir, el proceso del directo lee a velocidad normal con recuperación de hasta 1,25 veces. La escritura del MKV sigue sin esa espera. La captura se envía por HTTP en partes de hasta 2 MiB. El proceso del directo las recibe en orden, con una sola escritura de hasta 64 KiB en curso. Superar 8 MiB pendientes avisa de una ráfaga local y bajar de 4 MiB retira el aviso. Si el lector se bloquea hasta superar 32 MiB por formato, se cierra solo el envío para proteger la grabación. No se descartan fragmentos intermedios de MP4 o WebM. Se permiten hasta ocho reintentos de recuperación por destino y hasta 12 segundos para vaciar el envío al finalizar el archivo. La ruta NVDEC → escalado bicúbico CUDA → NVENC solo se usa para reducir resolución si pasa la prueba de arranque. La alternativa escala por CPU.
+
+Para comprobar las ráfagas usa `node --test apps/broadcast/tests/delivery-input.test.mjs` y `node apps/broadcast/tests/load-browser.mjs --burst --sustained`. Esta última prueba usa el perfil de codificación de Kick a 1080p30 y 5.000 kb/s contra el receptor local. Retiene una petición durante 6,5 segundos, conserva el orden de los datos, graba ambos formatos y comprueba más de dos minutos de audio y video en los archivos y en la recepción local. No usa credenciales de emisión.
+
+Las vistas de edición que copian un programa ya compuesto adaptan su búfer al tamaño visible y al zoom. Las mediciones del editor usan la resolución del programa. En una ventana de Edge de 1440 × 1000, las vistas ocuparon 624 × 351 y 279 × 496 en lugar de dos superficies de 1920 × 1080. Esto reduce los píxeles de las copias de edición, sin cuantificar la memoria total que reserve el controlador gráfico.
+
+En la prueba local de 63 segundos con GTX 1660 SUPER, NVDEC y NVENC, ambos MKV a 1080p promediaron 29,8 fps. El receptor RTMP local recibió 30,0 fps incluyendo 15 cuadros duplicados por FFmpeg de 1.894. El compositor registró una pausa máxima de 73 ms. Son mediciones de una ejecución con fuentes sintéticas.
+
+Con la GTX 1660 SUPER, la prueba de ráfaga que antes interrumpía el envío produjo 143 segundos de grabación por formato a 29,9 fps y 30 fps en el receptor local, incluidos 11 cuadros repetidos. Los datos pendientes terminaron de enviarse aproximadamente ocho segundos después de detener la captura. En otra prueba, el receptor se desconectó y volvió a aceptar video sin interrumpir los dos archivos. No se probó una emisión pública.
+
+### Pruebas de regresión
+
+Las pruebas unitarias de `tests/ticker.test.mjs` cubren separación de mensajes y continuidad al pausar, reanudar o invertir el movimiento. La integración de Edge comprueba objetivos sin ruleta, sustitución de un ganador sin alterar la ronda, temporizador, movimiento y pausa de la cinta, independencia de formatos y restauración del texto publicado. La cinta se dibuja con el reloj de producción y se recorta al cuadro de la fuente, sin crear un lienzo del ancho del texto.
+
+Ejecuta también `node --test apps/broadcast/tests/*.test.mjs` con Node 24. La integración de Edge comprueba el tamaño interno y visible de la ventana, el cambio de calidad, la edición de texto y las posiciones de alerta por formato tras recargar. Para evaluar nitidez y fluidez reales, compara el mismo movimiento de juego en la ventana y en la vista previa local de LIVE Studio, con la misma disposición de fuentes. Comprueba el tamaño visible y los fps del compositor con y sin grabación horizontal. La prueba sintética no mide el escalado de TikTok ni la carga de la GPU con el juego abierto.
 
 Desde la raíz del repositorio ejecuta `node --test apps/broadcast/tests/direction.test.mjs apps/broadcast/tests/wheel.test.mjs`. Para la prueba opcional de integración usa `node apps/broadcast/tests/direction-browser.mjs` con Edge, Node compatible con Playwright y el paquete playwright disponible. Puedes definir PLAYWRIGHT_PATH con su directorio absoluto y FFPROBE con la ruta del ejecutable. Se usa el FFmpeg local de Broadcast.
 

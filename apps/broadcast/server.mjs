@@ -5,6 +5,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bitrates, uploadKbps, videoRateKbps } from './web/stream-rate.mjs';
+import { deliveryInput } from './delivery-input.mjs';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
 import { transformDestination, transformDestinations } from './destinations.mjs';
@@ -34,6 +36,9 @@ const nvenc = h264Probe?.status === 0;
 const cudaDecode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'];
 const nvdec = nvenc && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f', 'h264', '-i', 'pipe:0',
   '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { ...probeOptions, input: h264Probe.stdout }).status === 0;
+const cudaScale = nvdec && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f', 'h264', '-i', 'pipe:0',
+  '-vf', 'scale_cuda=1280:720:interp_algo=bicubic', '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'],
+  { ...probeOptions, input: h264Probe.stdout }).status === 0;
 const encoder = nvenc ? 'NVIDIA NVENC' : 'x264 (CPU)';
 const sessions = new Map();
 const hotkeys = createHotkeys();
@@ -43,6 +48,10 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
   '/capture-restart.mjs': ['capture-restart.mjs', 'text/javascript'],
   '/motion.mjs': ['motion.mjs', 'text/javascript'],
+  '/stream-rate.mjs': ['stream-rate.mjs', 'text/javascript'],
+  '/alert-placement.mjs': ['alert-placement.mjs', 'text/javascript'],
+  '/ticker.mjs': ['ticker.mjs', 'text/javascript'],
+  '/titles.mjs': ['titles.mjs', 'text/javascript'],
   '/sequences.mjs': ['sequences.mjs', 'text/javascript'],
   '/desk.mjs': ['desk.mjs', 'text/javascript'],
   '/direction.mjs': ['direction.mjs', 'text/javascript'],
@@ -88,7 +97,7 @@ async function body(req, max) {
   }
   const data = [];
   for await (const chunk of req) data.push(chunk);
-  return Buffer.concat(data, length);
+  return data.length === 1 ? data[0] : Buffer.concat(data, length);
 }
 
 function rtmp(value) {
@@ -125,10 +134,16 @@ function joinDestination(server, key, platform) {
   return { address: rtmp(`${base}/${streamKey}`), serverLength: base.length, protocol: url.protocol };
 }
 
+function videoRate(stats) {
+  if (!stats) return;
+  return stats.lastVideo && Date.now() - stats.lastVideo > 3500 ? 0 : stats.fps;
+}
+
 function summary(session) {
   return { id: session.id, state: session.state, file: session.file, message: session.message,
-    fps: (session.cameraH264 || !session.camera) && session.state === 'active' &&
-      Date.now() - (session.camera ? session.last : session.lastProgress) > 3500 ? 0 : session.fps,
+    fps: session.camera ? (session.cameraH264 && Date.now() - session.last > 3500 ? 0 : session.fps) : videoRate(session),
+    streamFps: session.delivery ? videoRate(session.deliveryStats) : undefined,
+    buffering: session.buffering, deliveryBlocked: session.deliveryBlocked,
     uploadKbps: session.uploadKbps, streamQuality: session.streamQuality, congested: session.congested, reconnecting: session.reconnecting,
     cameraFps: session.cameraFps,
     failedTargets: [...session.failedTargets] };
@@ -146,7 +161,7 @@ async function start(req) {
     target, targets = target ? [target] : [], platforms } = config ?? {};
   if (!['horizontal', 'vertical'].includes(format) || ![720, 1080].includes(quality) ||
     ![720, 1080].includes(streamQuality) || streamQuality > quality || typeof record !== 'boolean' ||
-    (streamBitrate !== undefined && ![4500, 5000, 6000].includes(streamBitrate)) ||
+    (streamBitrate !== undefined && !bitrates.includes(streamBitrate)) ||
     typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera) ||
     !['webm', 'mp4'].includes(input) || (cameraH264 && input !== 'webm')) {
     throw new RequestError(400, 'Formato de salida inválido.');
@@ -171,9 +186,9 @@ async function start(req) {
   const copyRecording = record && input === 'mp4';
   const separateRecording = copyRecording || (record && destinations.length > 0);
   const kick = providers.includes('kick');
-  const videoKbps = streamBitrate ?? (streamQuality === 1080 ? (kick ? 5000 : 5500) : 3500);
+  const videoKbps = videoRateKbps(streamQuality, kick, streamBitrate);
   const bitrate = `${videoKbps}k`;
-  const gpuDecode = destinations.length > 0 && nvdec && input === 'mp4' && streamQuality === quality;
+  const gpuDecode = destinations.length > 0 && nvdec && input === 'mp4' && (streamQuality === quality || cudaScale);
   const id = randomUUID();
   const file = record ? `${new Date().toISOString().replace(/[:.]/g, '-')}-${format}-${id.slice(0, 8)}.mkv` : null;
   const path = file ? join(recordings, file) : null;
@@ -193,14 +208,17 @@ async function start(req) {
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
   if (camera || input === 'mp4') args.push('-probesize', '32768', '-analyzeduration', '0');
-  if (input === 'mp4' && destinations.length && !copyRecording) args.push('-readrate', '1', '-readrate_initial_burst', '0.25', '-readrate_catchup', '1.1');
   if (cameraH264) args.push('-r', '30');
   if (camera) args.push('-threads', '2', '-filter_threads', '1', '-flags', 'low_delay');
   const color = camera ? ':in_range=auto:out_range=tv:in_color_matrix=auto:out_color_matrix=bt709' : '';
   const inputArgument = args.length;
   args.push('-protocol_whitelist', 'pipe', '-f', cameraH264 ? 'h264' : input === 'mp4' ? 'mov' : 'webm', '-i', 'pipe:0');
   const streamArgs = separateRecording && destinations.length ? [...args] : args;
-  if (gpuDecode) streamArgs.splice(inputArgument, 0, ...cudaDecode);
+  // Pace MediaRecorder bursts only on the RTMP reader, never on the MKV writer.
+  if (destinations.length && input === 'mp4') {
+    streamArgs.splice(inputArgument, 0, '-readrate', '1', '-readrate_initial_burst', '0.25',
+      '-readrate_catchup', separateRecording ? '1.25' : '1.1', ...(gpuDecode ? [...cudaDecode, '-threads', '2'] : []));
+  }
   if (copyRecording) {
     args.push('-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
       '-cluster_time_limit', '1000', '-flush_packets', '1', '-f', 'matroska', path);
@@ -212,8 +230,13 @@ async function start(req) {
   if (!separateRecording || destinations.length) {
     const [outWidth, outHeight] = destinations.length ? sizes[format][streamQuality] : [width, height];
     streamArgs.push('-map', '0:v:0');
-    if (gpuDecode) streamArgs.push('-aspect', format === 'horizontal' ? '16:9' : '9:16');
-    else streamArgs.push('-vf', `scale=${outWidth}:${outHeight}:flags=fast_bilinear${color},setsar=1`);
+    if (gpuDecode) {
+      if (streamQuality !== quality) streamArgs.push('-vf', `scale_cuda=${outWidth}:${outHeight}:interp_algo=bicubic`);
+      streamArgs.push('-aspect', format === 'horizontal' ? '16:9' : '9:16');
+    } else {
+      const filter = streamQuality < quality ? 'bicubic' : 'fast_bilinear';
+      streamArgs.push('-vf', `scale=${outWidth}:${outHeight}:flags=${filter}${color},setsar=1`);
+    }
     if (camera) {
       args.push('-an', '-fps_mode', 'passthrough', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
     } else {
@@ -231,7 +254,7 @@ async function start(req) {
     targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0,
     delivery,
     streamQuality: destinations.length ? streamQuality : undefined,
-    uploadKbps: destinations.length * (videoKbps + 128) };
+    uploadKbps: uploadKbps(videoKbps, destinations.length) };
   const bridge = camera ? openVirtualCamera(width, height, {
     buffered: input === 'mp4',
     live() {
@@ -262,6 +285,8 @@ async function start(req) {
     log.record('target_failed', { format, platform: providers[index], target: index + 1 });
   }
   function observeOutput(process, primary) {
+    const stats = primary ? session : (session.deliveryStats = { frames: 0, duplicate: 0, dropped: 0 });
+    let sample;
     process.stdin.on('error', () => {});
     process.stderr.setEncoding('utf8');
     let progress = '';
@@ -270,28 +295,18 @@ async function start(req) {
       progress = lines.pop().slice(-1600);
       for (const line of lines) {
         const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
-        if (primary && stat) {
+        if (stat) {
           const value = Number(stat[2]);
-          if (stat[1] === 'frame' && value > session.frames) session.lastVideo = Date.now();
-          session[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = value;
+          if (stat[1] === 'frame' && value > stats.frames) stats.lastVideo = Date.now();
+          stats[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = value;
         }
-        if (!primary && stat) {
-          session.deliveryStats ??= {};
-          session.deliveryStats[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = Number(stat[2]);
-        }
-        if (primary && !camera && line.startsWith('progress=')) {
-          session.lastProgress = Date.now();
-          const now = performance.now();
-          const unique = session.frames - session.duplicate;
-          if (session.fpsTime === undefined || now - session.fpsTime >= 2500) {
-            const frameCount = session.frames - (session.fpsTotal ?? session.frames);
-            if (frameCount > 0) {
-              const elapsed = now - session.fpsTime;
-              session.fps = Math.min(30, Math.round(1000 * (unique - session.fpsFrames) / elapsed));
-            }
-            session.fpsTime = now;
-            session.fpsFrames = unique;
-            session.fpsTotal = session.frames;
+        if (!camera && line.startsWith('progress=') && stats.lastVideo) {
+          // MP4 fragments arrive in batches. Don't end a sample on an idle progress report.
+          const now = stats.lastVideo;
+          const unique = stats.frames - stats.duplicate;
+          if (!sample || now - sample.time >= 3000) {
+            if (sample) stats.fps = Math.max(0, Math.min(30, Math.round(1000 * (unique - sample.unique) / (now - sample.time))));
+            sample = { time: now, unique };
           }
         }
         if (!session.congested && /fifo queue (?:full|overflow)/i.test(line)) {
@@ -324,8 +339,19 @@ async function start(req) {
   observeOutput(child, true);
   if (delivery) {
     observeOutput(delivery, false);
+    session.deliveryInput = deliveryInput(delivery.stdin, event => {
+      session.buffering = event === 'delivery_buffering';
+      session.deliveryBlocked = event === 'delivery_blocked';
+      log.record(event, { format });
+    }, () => {
+      delivery.stdin.destroy();
+      delivery.kill();
+    });
     delivery.on('error', () => {});
     session.deliveryClosed = new Promise(done => delivery.once('close', code => {
+      session.deliveryInput.close();
+      session.deliveryInput = null;
+      session.buffering = false;
       session.delivery = null;
       if (code !== 0 || !session.closing) destinations.forEach((_, index) => failedTarget(index));
       if (session.deliveryStats) log.record('stream_frames', { format, ...session.deliveryStats });
@@ -339,7 +365,7 @@ async function start(req) {
       const cameraExit = bridge ? await bridge.finish() : 0;
       if (session.delivery) {
         if (!session.closing) session.delivery.kill();
-        const deadline = setTimeout(() => session.delivery?.kill(), 2500);
+        const deadline = setTimeout(() => session.delivery?.kill(), 12000);
         await session.deliveryClosed;
         clearTimeout(deadline);
       }
@@ -392,7 +418,7 @@ function configureH264(args, { bitrate, kick, destinations, path }) {
     const outputs = destinations.map(url => `[f=flv:onfail=${failure}:rw_timeout=8000000]${url}`);
     args.push('-loglevel', 'info');
     args.push('-flags', '+global_header', '-use_fifo', '1',
-      '-fifo_options', 'queue_size=240:drop_pkts_on_overflow=1:attempt_recovery=1:max_recovery_attempts=4:recovery_wait_time=2:restart_with_keyframe=1',
+      '-fifo_options', 'queue_size=240:drop_pkts_on_overflow=1:attempt_recovery=1:max_recovery_attempts=8:recovery_wait_time=2:restart_with_keyframe=1',
       '-f', 'tee', outputs.join('|'));
   } else {
     args.push('-cluster_time_limit', '1000', '-flush_packets', '1', '-f', 'matroska', path);
@@ -404,7 +430,7 @@ async function stop(session) {
     session.closing = true;
     session.state = 'stopping';
     session.child.stdin.end();
-    session.delivery?.stdin.end();
+    session.deliveryInput?.end();
     const deadline = setTimeout(() => session.child.kill(), 12000);
     session.closed.then(() => clearTimeout(deadline));
   }
@@ -567,16 +593,7 @@ const server = createServer(async (req, res) => {
       session.writing = true;
       try {
         const chunk = await body(req, 8 * 1024 * 1024);
-        const delivery = session.delivery;
-        // An RTMP sink may stall indefinitely. Only the file can apply backpressure to capture.
-        if (delivery && !delivery.stdin.writableEnded && !delivery.stdin.destroyed) {
-          if (delivery.stdin.writableLength + chunk.length > 4 * 1024 * 1024) {
-            if (!session.congested) log.record('target_congested', { format: session.format });
-            session.congested = true;
-            delivery.stdin.destroy();
-            delivery.kill();
-          } else delivery.stdin.write(chunk);
-        }
+        session.deliveryInput?.push(chunk);
         await new Promise((ok, fail) => session.child.stdin.write(chunk, error => error ? fail(error) : ok()));
         session.sequence += 1;
         session.last = Date.now();
