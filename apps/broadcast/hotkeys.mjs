@@ -14,7 +14,7 @@ export function createHotkeys() {
   function stop() {
     const old = current;
     current = undefined;
-    if (!old || old.child.exitCode !== null) return Promise.resolve();
+    if (!old || old.child.exitCode !== null || old.child.signalCode !== null || !old.child.pid) return Promise.resolve();
     return new Promise(resolve => {
       old.child.once('close', resolve);
       old.child.kill();
@@ -39,14 +39,14 @@ export function createHotkeys() {
     child.stdin.end(JSON.stringify(config.bindings) + '\n');
     const lines = createInterface({ input: child.stdout });
     return new Promise((resolve, reject) => {
-      const failure = () => {
+      const failure = message => {
         clearTimeout(deadline);
         if (current === state) stop();
-        reject(Object.assign(new Error('Windows no pudo registrar los atajos.'), { status: 503 }));
+        reject(Object.assign(new Error(message), { status: 503 }));
       };
-      const deadline = setTimeout(failure, 6500);
-      child.once('error', failure);
-      child.once('close', failure);
+      const deadline = setTimeout(() => failure('Windows tardó demasiado en iniciar los atajos.'), 12000);
+      child.once('error', () => failure('Windows no pudo iniciar PowerShell para los atajos.'));
+      child.once('close', code => failure(`El proceso de atajos se cerró antes de iniciar (código ${code ?? 'desconocido'}).`));
       lines.on('line', line => {
         if (line === 'READY' || line.startsWith('READY ')) {
           clearTimeout(deadline);

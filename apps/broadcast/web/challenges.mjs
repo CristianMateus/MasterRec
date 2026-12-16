@@ -112,7 +112,13 @@ export function createChallenges(save, recordEdit) {
   };
 
   function prepareDescription(goal, now) {
-    if (!goal?.description) return;
+    if (!goal?.description) {
+      if (goal?.manual) {
+        goal.pages = [[]];
+        goal.detailPage = -1;
+      }
+      return;
+    }
     const limit = goal.formats.has('vertical') ? 720 * .92 : 850;
     measure.font = '700 23px system-ui';
     const clock = goal.duration ? measure.measureText('00:00').width + 38 : 0;
@@ -121,7 +127,13 @@ export function createChallenges(save, recordEdit) {
     goal.detailLine = text;
     goal.detailWidth = measure.measureText(text).width;
     goal.compactAt = now;
-    if (goal.detailWidth <= limit - clock - 44) return;
+    if (goal.detailWidth <= limit - clock - 44) {
+      if (goal.manual) {
+        goal.pages = [[text]];
+        goal.detailPage = -1;
+      }
+      return;
+    }
     // When expanded the timer shares the header, leaving the whole row for text.
     goal.pages = descriptionPages(text, limit - 44, goal.formats.has('horizontal') ? 4 : 6,
       line => measure.measureText(line).width);
@@ -300,6 +312,7 @@ export function createChallenges(save, recordEdit) {
     lastLabel = label;
     $('challenge-live').hidden = !goal;
     if (!goal) return;
+    $('challenge-live').dataset.formats = [...goal.formats].map(f => f === 'horizontal' ? 'Horizontal' : 'Vertical').join(' + ');
     expand.hidden = !goal.pages;
     expand.textContent = page >= 0 ? 'Contraer alerta' : 'Expandir alerta';
     nextPage.hidden = page < 0 || goal.pages.length < 2;
@@ -397,7 +410,7 @@ export function drawChallenge(ctx, goal, format, now, settings) {
     ctx.font = '500 18px system-ui';
     const detail = !expanded && goal.detailLine;
     const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, (goal.detailWidth ?? 0) + 44) + clockWidth);
-    const h = expanded ? 96 + (lines.length - 1) * 23 : detail ? 96 : 72;
+    const h = expanded ? 96 + Math.max(0, lines.length - 1) * 23 : detail ? 96 : 72;
     const rect = alertRect(settings, format, expanded ? 'expanded' : 'compact', w * unit / width, h * unit / height);
     ctx.translate((rect.left + rect.width / 2) * width, rect.top * height);
     ctx.scale(unit, unit);
@@ -417,7 +430,8 @@ export function drawChallenge(ctx, goal, format, now, settings) {
     ctx.fillText((goal.manual ? 'OBJETIVO DEL DIRECTO' : 'RULETA RUSA · DESAFÍO') + counter, 20, 19);
     ctx.font = '700 23px system-ui';
     ctx.fillStyle = '#fff';
-    ctx.fillText(name, 20, 46);
+    if (expanded && !lines.length) ctx.font = '700 32px system-ui';
+    ctx.fillText(name, 20, expanded && !lines.length ? 59 : 46, available);
     if (expanded || detail) {
       ctx.font = '500 18px system-ui';
       ctx.fillStyle = '#c4dfd5';

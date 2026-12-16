@@ -9,7 +9,7 @@ El objetivo es dirigir un programa mientras juegas. Una transición cambia de es
 3. Pulsa **Inteligente** para ver una simulación privada. Prueba 600 ms. Pulsa el nombre de la escena de destino para cambiar al aire. La cámara se moverá entre los dos encuadres si comparte identificador en ambas escenas.
 4. Para cambiar sin salir del juego, selecciona la escena y pulsa **Asignar atajo a esta escena**. Presiona la combinación. Retroceso la quita y Escape cancela. El soundboard comparte el interruptor y el límite de 64 atajos.
 
-El estilo se guarda para todos los cambios. Los proyectos anteriores empiezan con corte directo. Deslizar y barrer se adaptan al eje del lienzo. Una salida con otra escena retenida conserva sus capas y audio. El modo Desactivada permite preparar un formato habilitado sin emitir.
+El estilo global se aplica a las escenas que indican **Usar global**. En **Entrada** puedes configurar y probar una transición para volver a la escena actual. Los proyectos existentes mantienen su estilo global y los que carecen de ajustes empiezan con corte directo. Un [segmento de episodio](EPISODIOS.md) puede elegir otra entrada. Deslizar y barrer se adaptan al eje del lienzo. Una salida con otra escena retenida conserva sus capas y audio. El modo Desactivada permite preparar un formato habilitado sin emitir.
 
 Para un stinger, elige el estilo correspondiente e importa un WebM de duración finita de hasta 10 segundos. Se reproduce silenciado y centrado, cubriendo el lienzo. Coloca el cambio donde la cortinilla tape la imagen. Si el archivo no está listo, se usa fundido.
 
@@ -134,6 +134,10 @@ Con la GTX 1660 SUPER, la prueba de ráfaga que antes interrumpía el envío pro
 
 ### Pruebas de regresión
 
+La prueba de Edge en `node apps/broadcast/tests/direction-browser.mjs` simula un error 503 al registrar los atajos y una pulsación después del reintento. Comprueba que el efecto entre en reproducción con la escucha local activada. No mide los altavoces ni pulsa teclas físicas. Para comprobar el registro en Windows se usó `createHotkeys().configure` con Ctrl+Alt+Mayús+F24, una asignación duplicada y un nuevo registro, liberando las teclas al terminar.
+
+Para el Soundboard, `node apps/broadcast/tests/direction-browser.mjs` abre el selector de archivos con datos sintéticos. Comprueba que un archivo inválido conserve el efecto, que el reemplazo mantenga el bucle y que la búsqueda encuentre un audio reciente tras recargar, incluso sin tildes. La prueba automatiza la selección sin teclear una ruta en Windows ni usar atajos físicos.
+
 Las pruebas unitarias de `tests/ticker.test.mjs` cubren separación de mensajes y continuidad al pausar, reanudar o invertir el movimiento. La integración de Edge comprueba objetivos sin ruleta, sustitución de un ganador sin alterar la ronda, temporizador, movimiento y pausa de la cinta, independencia de formatos y restauración del texto publicado. La cinta se dibuja con el reloj de producción y se recorta al cuadro de la fuente, sin crear un lienzo del ancho del texto.
 
 Ejecuta también `node --test apps/broadcast/tests/*.test.mjs` con Node 24. La integración de Edge comprueba el tamaño interno y visible de la ventana, el cambio de calidad, la edición de texto y las posiciones de alerta por formato tras recargar. Para evaluar nitidez y fluidez reales, compara el mismo movimiento de juego en la ventana y en la vista previa local de LIVE Studio, con la misma disposición de fuentes. Comprueba el tamaño visible y los fps del compositor con y sin grabación horizontal. La prueba sintética no mide el escalado de TikTok ni la carga de la GPU con el juego abierto.
@@ -141,3 +145,40 @@ Ejecuta también `node --test apps/broadcast/tests/*.test.mjs` con Node 24. La i
 Desde la raíz del repositorio ejecuta `node --test apps/broadcast/tests/direction.test.mjs apps/broadcast/tests/wheel.test.mjs`. Para la prueba opcional de integración usa `node apps/broadcast/tests/direction-browser.mjs` con Edge, Node compatible con Playwright y el paquete playwright disponible. Puedes definir PLAYWRIGHT_PATH con su directorio absoluto y FFPROBE con la ruta del ejecutable. Se usa el FFmpeg local de Broadcast.
 
 La prueba reserva el puerto local 24879, usa un perfil temporal sin permisos de dispositivo y guarda dos MKV sintéticos en la carpeta temporal que imprime al terminar. Comprueba formatos, pausa, resultado, cancelación, persistencia y una salida vertical retenida mientras cambia la horizontal. Durante la grabación reinicia una capturadora simulada con pistas activas y después de una desconexión. Verifica ambas imágenes, el medidor de sonido, el volumen y la escucha local. Antes de un directo prueba también la capturadora, atajos, cámara virtual, consumo de GPU y sincronía de audio con tu configuración real.
+## Voz y comprobación de las salidas
+
+El nivelador filtra por debajo de 65 Hz y permite hasta 6 dB de refuerzo tras 120 ms de señal suficiente. Cada formato usa un limitador estéreo con 4 ms de anticipación. Si falla el procesador de mezcla se usa el compresor del navegador. El contexto solicita 48 kHz. La captura solicita 192 kb/s de audio y el directo codifica AAC a 128 kb/s.
+
+Con Node 24, Edge y FFmpeg, ejecuta desde la raíz `node apps/broadcast/tests/voice-browser.mjs`, `node apps/broadcast/tests/load-browser.mjs --dual --voices` y `node apps/broadcast/tests/load-browser.mjs --vertical-voice` por separado. La primera compara picos independientes. Las otras decodifican el audio sintético y comprueban cuatro cambios de voz. La última prueba usa el perfil TikTok con receptor local, entrada duplicada, nivel principal inferior y silencio final. No comprueba el micrófono físico ni el retorno real de TikTok. Para objetivos manuales sin descripción y breves, y botones H/V, ejecuta `node apps/broadcast/tests/direction-browser.mjs`.
+
+## Diagnóstico de grabación
+
+Para comprobar el micrófono sin usar dispositivos físicos ejecuta `node --test apps/broadcast/tests/voice.test.mjs` y `node apps/broadcast/tests/voice-browser.mjs`. El procesador local usa una anticipación de 4 ms, reducción a partir de un pico de 0,5 y dos líneas de retardo para los cambios de tono. El detector compara huellas de bloques de 10 ms en la señal anterior al efecto. Puede avisar por señales periódicas y omitir distorsiones que no repiten muestras ni introducen silencios digitales. La prueba sintética no reproduce el controlador de un micrófono real.
+
+La prueba `node apps/broadcast/tests/episodes-browser.mjs` comprueba la desconexión explícita y la recuperación del guion. Para el auxiliar de Windows se validaron la sintaxis de PowerShell, la compilación de `WindowIdentity.cs` con Add-Type y una actualización sin ventanas objetivo. No se reprodujo el bloqueo del Explorador durante estas comprobaciones.
+
+Durante la cuenta atrás, cuando no hay otra salida ni cámara activa, se intenta inicializar H.264 en memoria con un lienzo negro sin audio. Se libera antes de arrancar las salidas. Es opcional y no se guarda en el proyecto ni en el archivo. El arranque del codificador todavía puede introducir intervalos largos que no aparecen como descartes. La prueba de grabación informa del mayor intervalo entre marcas de tiempo de video mediante FFprobe.
+
+En `logs/broadcast.log`, cada formato anota aproximadamente cada diez segundos de video los FPS calculados con el tiempo de salida de FFmpeg y los fotogramas menos los duplicados que reporta. El cierre incluye el promedio, los conteos de FFmpeg, la mayor pausa del compositor y cuántos intervalos llegaron a 50 ms. Se registra aparte la cadencia de la vista previa visible. Estos valores no detectan una fuente que repite la misma imagen antes de llegar al compositor.
+
+Las vistas copian el lienzo de salida hasta 30 veces por segundo al grabar. Durante una emisión se limitan a 15 y con cámara virtual a 10. Una pausa de 100 ms o dos de 50 ms en un segundo reducen las vistas a 15 durante dos segundos al grabar. El aviso de prioridad se muestra debajo del lienzo. El objetivo de salida sigue siendo 30 fps. La captura de pestaña o ventana se mide por separado con los cuadros entregados por la pista cuando el navegador expone esta métrica. Una página inmóvil puede producir menos fotogramas.
+
+El perfil compartido en `web/video-profile.mjs` coordina reloj, solicitud de captura, bitrate local, frecuencia de vista previa e intervalo entre cuadros clave de FFmpeg. Antes de ofrecer 60 fps hay que validar el perfil de H.264, las entradas, el uso de GPU y la recepción de cada destino a esa frecuencia. La cámara virtual mantiene su propio contrato de 720p30.
+
+Para el ensayo de carga usa `node apps/broadcast/tests/load-browser.mjs --tab`. Abre una pestaña de Edge con texto y una barra en movimiento, la captura con Multimedia, añade una fuente sintética, prueba el puntero, abre la ventana vertical, graba ambas orientaciones y envía la horizontal a RTMP local. Añade `--record720` para grabar y emitir a 720p o `--720` para reducir solo el directo. Con `--minutes=30` conserva los archivos de prueba en `logs/synthetic` y revisa las salidas cada minuto. Ejecuta cada variante por separado para evitar conflictos en los puertos locales.
+
+Verifica con `node apps/broadcast/tests/recording-browser.mjs`, `node apps/broadcast/tests/episodes-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs` usando Node 24 y Edge. Son pruebas locales con fuentes sintéticas. No miden la carga de un juego, una capturadora física ni el selector de ventanas real.
+
+### Ensayo local del 15 de diciembre de 2026
+
+Con Node 24, Edge, NVENC y NVDEC se ejecutaron las siguientes variantes de `node apps/broadcast/tests/load-browser.mjs`. Los receptores usaron exclusivamente la interfaz local del equipo. FFprobe comprobó códecs, dimensiones, duración y cantidad de paquetes de video.
+
+| Opciones | Resultado |
+| --- | --- |
+| `--tab --minutes=30` | Ambos archivos a 1080p con 54.389 cuadros cada uno y 29,99 fps. El receptor horizontal recibió 54.411 cuadros a 30 fps, incluidos 22 duplicados. La pestaña entregó 29,94 fps y las vistas promediaron 14,72 fps. |
+| `--tab --dual --minutes=8` | Dos grabaciones a 29,97 fps y dos receptores independientes a 30 fps. El codificador horizontal duplicó 18 cuadros y el vertical 13. El segundo receptor usa el puerto 24885. |
+| `--tab --record720` | Ambas grabaciones a 720p promediaron 29,3 fps durante unos 17 segundos. El receptor recibió 30 fps. |
+| `--tab --recover --720` | Se recuperó el receptor tras desconectarlo y se conservaron ambos archivos de 1080p. |
+| `--tab --burst --sustained` | Una retención de 6,5 segundos activó la cola de recuperación. En unos 144 segundos se obtuvieron 29,9 fps por grabación y 30 fps en el receptor. |
+
+El promedio no describe todos los tirones. En la prueba de 30 minutos los archivos tuvieron intervalos iniciales de hasta 472 ms entre imágenes, y más adelante hasta 112 ms. El receptor mantuvo intervalos de 33–34 ms incluyendo repeticiones. La prueba doble tuvo lecturas breves de 25–26 fps en el codificador. No se validaron sesiones de dos horas, destinos públicos ni las condiciones de subida del operador.

@@ -17,6 +17,8 @@
     <div class="actions top-actions">
       <span id="engine" role="status">Comprobando FFmpeg…</span>
       <button id="mic" type="button" aria-pressed="false">Activar micrófono</button>
+      <span id="voice-warning" role="status" hidden></span>
+      <label class="rec-delay" title="Cuenta regresiva antes de grabar"><input type="checkbox" id="rec-delay" checked> Cuenta atrás · 5 s</label>
       <div class="actions output-actions" role="group" aria-label="Controles de salida">
         <button type="button" class="primary" data-output="both" disabled>Iniciar ambas salidas</button>
         <button type="button" data-output="horizontal" disabled>Iniciar salida horizontal</button>
@@ -41,10 +43,72 @@
       <button type="button" id="rename-scene">Configurar escena</button>
       <button type="button" id="stream-destinations">Destinos de transmisión</button>
       <button type="button" id="broadcast-log">Ver registro</button>
-      <button type="button" id="open-stream-tools">Stream Tools</button>
       <button type="button" id="undo-layout" title="Ctrl+Z" disabled>Deshacer</button>
       <button type="button" id="redo-layout" title="Ctrl+Y o Ctrl+Shift+Z" disabled>Rehacer</button>
     </section>
+    <div class="setup">
+    <nav id="setup-nav" aria-label="Configuración del estudio">
+      <button type="button" aria-controls="episodes" aria-expanded="false">Episodios</button>
+      <button type="button" aria-controls="direction" aria-expanded="false">Realización</button>
+      <button type="button" id="open-stream-tools" aria-controls="stream-tools" aria-expanded="false">Stream Tools</button>
+      <button type="button" aria-controls="audio-setup" aria-expanded="false">Sonidos y música</button>
+    </nav>
+    <details class="panel" id="episodes">
+      <summary>Episodios <span id="ep-count"></span></summary>
+      <div class="ep-grid">
+        <aside>
+          <div class="actions"><button id="ep-new" class="ep-primary">+ Nuevo episodio</button><button id="ep-template">Plantilla de reacción</button>
+            <button id="ep-import">Importar guion</button><input id="ep-json" type="file" accept=".json" hidden></div>
+          <input type="search" id="ep-search" placeholder="Buscar episodio…" aria-label="Buscar episodio">
+          <div id="ep-library"></div>
+        </aside>
+        <div id="ep-edit" hidden>
+          <div class="actions">
+            <label>Nombre del episodio<input id="ep-title"></label>
+            <label>Objetivo (min)<input id="ep-target" type="number" min="1" max="1440"></label>
+            <label class="free-time"><input type="checkbox" id="ep-free">Sin objetivo de tiempo</label>
+            <button id="ep-copy">Duplicar episodio</button><button id="ep-remove">Eliminar episodio</button>
+          </div>
+          <label>Objetivo del programa<input id="ep-description"></label>
+          <details id="ep-output">
+            <summary>Grabación y guion</summary>
+            <label>Nombre del archivo<input id="ep-recordName" maxlength="100" placeholder="Usar título del episodio"></label>
+            <div class="actions">
+              <label style="flex:1">Carpeta de grabación<input id="ep-folder" placeholder="Carpeta predeterminada"></label>
+              <button id="ep-browse">Elegir carpeta…</button>
+            </div>
+            <small id="ep-filenames" style="overflow-wrap:anywhere"></small>
+            <p>Prepara el episodio antes de grabar. Deja la carpeta vacía para usar la predeterminada.</p>
+            <button id="ep-export">Exportar guion</button> <small>Incluye textos y tiempos, sin archivos ni escenas.</small>
+          </details>
+          <p id="ep-total"></p>
+          <div class="ep-grid">
+            <div><h2>Escaleta</h2><div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
+            <div id="ep-step" hidden>
+              <div class="actions">
+                <label>Nombre del segmento<input id="ep-name"></label>
+                <label>Escena<select id="ep-scene"></select></label>
+                <label>Tiempo (min:seg)<input id="ep-time" placeholder="02:30"></label>
+                <label class="free-time"><input type="checkbox" id="ep-untimed">Sin límite</label>
+              </div>
+              <details class="segment-settings">
+                <summary>Transición, aviso y prioridad</summary>
+                <div class="actions">
+                <label>Entrada<select id="ep-kind"></select></label>
+                <label>Duración (ms)<input id="ep-ms" type="number" min="100" max="5000" step="50"></label>
+                <label>Aviso previo (s)<input id="ep-warning" type="number" min="0"></label>
+                <label>Prioridad<select id="ep-priority"><option>Normal</option><option>Esencial</option><option>Opcional</option></select></label>
+                </div>
+              </details>
+              <div id="ep-widgets" class="media-panel"></div>
+              <label>Guion privado<textarea rows="6" id="ep-script" placeholder="Ideas, preguntas y cierre del segmento"></textarea></label>
+              <div class="actions"><button id="ep-up">↑ Subir</button><button id="ep-down">↓ Bajar</button><button id="ep-clone">Duplicar</button><button id="ep-delete">Quitar segmento</button></div>
+            </div>
+          </div>
+          <div class="actions"><button id="ep-prepare" class="ep-primary">Preparar desde el inicio</button><button id="ep-resume">Continuar</button><small>Se guarda en este perfil. Preparar no cambia la escena.</small></div>
+        </div>
+      </div>
+    </details>
     <details class="panel" id="direction">
       <summary>Realización <span>Escenas, efectos, ruleta y secuencias</span></summary>
       <nav class="desk-nav" aria-label="Controles de realización">
@@ -58,10 +122,11 @@
           <h2>Cambiar de escena</h2>
           <p id="scene-guide"></p>
           <div id="scene-pads"></div>
+          <div id="scene-widgets" class="media-panel"></div>
           <div class="actions"><button id="duplicate-current">Duplicar escena</button><button id="pin-scene">Asignar atajo a esta escena</button></div>
         </div>
         <div>
-          <h2>Transición entre escenas</h2>
+          <h2>Transición global</h2>
           <div id="transition-picks" class="actions"></div>
           <div class="actions">
             <label>Estilo<select id="transition"></select></label>
@@ -74,6 +139,11 @@
             <small id="stinger-name"></small>
           </div>
           <p id="transition-guide"></p>
+          <div class="actions">
+            <label><span id="entry-label">Entrada de la escena</span><select id="entry-kind"></select></label>
+            <label>Duración (ms)<input id="entry-ms" type="number" min="100" max="5000" step="50"></label>
+            <button id="test-entry">▷ Probar entrada</button>
+          </div>
         </div>
       </section>
       <section data-pane="motion" hidden>
@@ -240,79 +310,23 @@
         </section>
       </div>
     </details>
-    <div class="editor-column">
-    <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
-      <div class="live-buttons">
-        <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
-        <button type="button" data-manual-goal>Objetivo manual</button>
-        <button data-action="wheel-show">Presentar</button>
-        <button data-action="wheel-spin" class="primary">Girar</button>
-        <button data-action="wheel-hide">Ocultar</button>
-        <select id="quick-sequence" aria-label="Secuencia en directo"></select>
-        <button id="quick-run">Ejecutar</button>
-        <button data-action="resume-cue" class="primary">Continuar</button>
-        <button data-action="stop-cue">Cancelar</button>
-      </div>
-      <p id="quick-status" hidden></p>
-      <div class="live-buttons" id="quick-result" hidden>
-        <strong id="quick-name"></strong>
-        <span id="quick-time"></span>
-        <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
-        <button data-action="challenge-expand" hidden>Expandir alerta</button>
-        <button data-action="challenge-next-page" hidden>Siguiente página</button>
-        <button data-action="challenge-pause">Pausar</button>
-        <button data-action="challenge-reset">Reiniciar</button>
-        <button data-action="challenge-clear">Quitar</button>
-      </div>
-    </section>
-    <section class="panel previews" aria-label="Vistas previas">
-      <template id="preview-template">
-        <section class="preview">
-          <header class="row"><h2></h2><div class="actions"><span class="ratio"></span><button class="reset-view" type="button">Centrar vista</button></div></header>
-          <p class="program-status" hidden></p>
-          <div class="screen">
-            <canvas class="pasteboard" aria-hidden="true"></canvas>
-            <div class="canvas-frame">
-              <canvas class="program-canvas" aria-label="Vista previa"></canvas>
-              <div class="alignment-guides" hidden aria-hidden="true"><span></span><span></span></div>
-              <div class="transform" hidden aria-hidden="true"></div>
-              <div class="alert-drag" hidden aria-hidden="true"></div>
-            </div>
-            <output class="alignment-measure" hidden aria-live="off"></output>
-          </div>
-          <div class="config">
-            <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
-            <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
-            <label hidden>Calidad del directo<select data-field="streamQuality"><option value="">Usar la calidad seleccionada</option><option value="720">720p · 30 fps</option></select></label>
-            <label hidden>Bitrate del directo<select data-field="streamBitrate">
-              <option value="">Automático</option>
-              <option value="2500">2.500 kb/s</option><option value="3000">3.000 kb/s</option>
-              <option value="3500">3.500 kb/s</option><option value="4500">4.500 kb/s</option>
-              <option value="5000">5.000 kb/s</option><option value="6000">6.000 kb/s</option>
-            </select></label>
-            <fieldset class="destination" hidden><legend>Destinos de transmisión</legend>
-              <div class="destination-toggles"></div><button type="button">Administrar destinos</button>
-              <button type="button" class="light-stream">Subida limitada · 720p30 a 3 Mb/s</button>
-            </fieldset>
-          </div>
-          <div class="camera-controls actions" hidden>
-            <button class="virtual-camera" type="button" aria-label="Activar cámara virtual" aria-pressed="false" title="Activar cámara virtual" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>
-            </button>
-            <span class="camera-status" role="status"></span>
-            <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
-          </div>
-          <small class="window-size"></small>
-          <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
-        </section>
-      </template>
-      <p id="upload-estimate" class="editor-help" hidden></p>
-      <p class="editor-help">Alt + arrastrar para recortar. Shift + tirador para estirar. Ctrl + rueda para acercar. Botón central para desplazar. Ctrl+Z para deshacer y Ctrl+Y para rehacer.</p>
-    </section>
+    <details class="panel" id="audio-setup">
+      <summary>Sonidos y música</summary>
+      <div class="audio-setup-grid">
     <section class="panel audio-panel" aria-labelledby="sound-title">
       <div class="row"><h2 id="sound-title">Soundboard</h2><button type="button" id="add-sound">+ Añadir sonido</button></div>
       <div class="actions"><button type="button" id="sound-arm" aria-pressed="false">Activar atajos globales</button><button type="button" id="sound-stop">Detener sonidos</button><button type="button" id="sound-monitor" class="speaker" aria-label="Escuchar soundboard en el computador" aria-pressed="true" title="Si activas esto, también podrás escucharlo en tu computador."></button></div>
-      <input type="file" id="sound-file" accept="audio/*" hidden>
+      <dialog id="sound-picker" aria-labelledby="sound-heading">
+        <div class="row"><h3 id="sound-heading">Añadir sonido</h3><button type="button" id="sound-close">Cancelar</button></div>
+        <fieldset id="sound-options">
+          <button type="button" id="sound-local">Buscar en mi PC</button>
+          <small>En la ventana de Windows, busca en tus carpetas o pega la ruta del archivo en «Nombre».</small>
+          <input type="file" id="sound-file" accept="audio/*" hidden>
+          <label>Buscar en mi biblioteca<input id="sound-search" type="search" autocomplete="off" placeholder="Nombre del sonido o archivo"></label>
+          <div id="sound-recent"></div>
+        </fieldset>
+        <small id="sound-feedback" role="status"></small>
+      </dialog>
       <p id="sound-status" role="status"></p>
       <div id="sound-slots" tabindex="0" role="region" aria-label="Sonidos del Soundboard"></div>
       <template id="sound-template">
@@ -324,6 +338,7 @@
             <button type="button" data-sound="key">Asignar atajo</button>
             <button type="button" data-sound="play">Reproducir</button>
             <button type="button" data-sound="preview">Escuchar en privado</button>
+            <button type="button" data-sound="change">Cambiar sonido</button>
             <button type="button" data-sound="remove">Quitar</button>
           </div>
         </div>
@@ -351,14 +366,144 @@
       <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
       <ol id="tts-messages"></ol>
     </details>
+    <section class="panel audio-panel" aria-labelledby="music-title">
+      <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Añadir pistas</button></div>
+      <input id="music-file" type="file" accept="audio/*" multiple hidden>
+      <p id="music-track">Esta escena no tiene música.</p>
+      <div class="music-controls">
+        <div class="actions">
+          <button id="music-play" type="button" disabled>Reproducir música</button>
+        </div>
+        <label>Volumen <input id="music-volume" type="range" min="0" max="100" value="25"></label>
+        <label class="check"><input id="music-loop" type="checkbox" checked> Repetir lista</label>
+        <label class="check music-shuffle"><input id="music-shuffle" type="checkbox"> Orden aleatorio</label>
+      </div>
+      <ul id="music-list" aria-label="Pistas de esta escena"></ul>
+      <p id="music-status" role="status"></p>
+    </section>
+      </div>
+    </details>
     </div>
+    <div id="studio-workspace">
     <div class="editor-column">
-    <aside class="panel sources">
+    <section class="panel previews" aria-label="Vistas previas">
+      <template id="preview-template">
+        <section class="preview">
+          <header class="row"><h2></h2><div class="actions"><span class="ratio"></span>
+            <button class="pointer-tool" type="button" aria-pressed="false" title="Señala una multimedia o pantalla en ambas salidas. Esc para salir.">Puntero</button>
+            <button class="reset-view" type="button">Centrar vista</button></div></header>
+          <p class="program-status" hidden></p>
+          <div class="screen">
+            <canvas class="pasteboard" aria-hidden="true"></canvas>
+            <div class="canvas-frame">
+              <canvas class="program-canvas" aria-label="Vista previa"></canvas>
+              <div class="alignment-guides" hidden aria-hidden="true"><span></span><span></span></div>
+              <div class="transform" hidden aria-hidden="true"></div>
+              <div class="alert-drag" hidden aria-hidden="true"></div>
+            </div>
+            <output class="alignment-measure" hidden aria-live="off"></output>
+            <output class="rec-count" hidden></output>
+          </div>
+          <div class="rec-badge" role="status" hidden>● REC</div>
+          <small class="preview-priority" hidden>Vista previa reducida para priorizar la salida a 30 fps.</small>
+          <div class="config">
+            <label>Salida<select data-field="mode"><option value="off">Desactivada</option><option value="record">Grabar</option><option value="stream">Transmitir</option><option value="both">Grabar y transmitir</option></select></label>
+            <label>Calidad<select data-field="quality"><option value="720">720p · 30 fps</option><option value="1080">1080p · 30 fps</option></select></label>
+            <label hidden>Calidad del directo<select data-field="streamQuality"><option value="">Usar la calidad seleccionada</option><option value="720">720p · 30 fps</option></select></label>
+            <label hidden>Bitrate del directo<select data-field="streamBitrate">
+              <option value="">Automático</option>
+              <option value="2500">2.500 kb/s</option><option value="3000">3.000 kb/s</option>
+              <option value="3500">3.500 kb/s</option><option value="4500">4.500 kb/s</option>
+              <option value="5000">5.000 kb/s</option><option value="6000">6.000 kb/s</option>
+            </select></label>
+            <fieldset class="destination" hidden><legend>Destinos de transmisión</legend>
+              <div class="destination-toggles"></div><button type="button">Administrar destinos</button>
+              <button type="button" class="light-stream">Subida limitada · 720p30 a 3 Mb/s</button>
+            </fieldset>
+          </div>
+          <div class="camera-controls actions" hidden>
+            <button class="virtual-camera" type="button" aria-label="Activar cámara virtual" aria-pressed="false" title="Activar cámara virtual" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>
+            </button>
+            <span class="camera-status" role="status"></span>
+            <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
+          </div>
+          <small class="external-audio" hidden>La ventana y la cámara virtual solo llevan video. Si emites desde TikTok LIVE Studio, revisa allí la entrada de audio.</small>
+          <small class="window-size"></small>
+          <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
+        </section>
+      </template>
+      <p id="upload-estimate" class="editor-help" hidden></p>
+      <p class="editor-help">Alt + arrastrar para recortar. Shift + tirador para estirar. Ctrl + rueda para acercar. Botón central para desplazar. Ctrl+Z para deshacer y Ctrl+Y para rehacer.</p>
+    </section>
+    </div>
+    <div id="live-rail" class="editor-column">
+      <nav id="live-nav" aria-label="Accesos rápidos">
+        <button data-jump="presenter" hidden>Guion</button>
+        <button data-jump="sources-panel">Fuentes</button>
+        <button data-jump="avatar-controls">Avatar</button>
+        <button data-jump="preview-controls">Acciones</button>
+        <button data-jump="mixer-panel">Mezcla</button>
+      </nav>
+    <section class="panel" id="presenter" hidden>
+      <div class="actions"><h2 id="ep-now"></h2><strong id="ep-clock"></strong><small id="ep-pace"></small></div>
+      <progress id="ep-progress" aria-label="Tiempo del segmento"></progress>
+      <div id="ep-notes"></div>
+      <div id="ep-playback" class="actions"></div>
+      <p id="ep-next-label"></p>
+      <div class="actions"><button id="ep-back">Anterior</button><button id="ep-pause">Pausar tiempo</button><button id="ep-next" class="ep-primary">Siguiente</button><button id="ep-close">Cerrar presentador</button><span role="status" id="ep-status"></span></div>
+      <div class="actions" id="ep-recover" hidden></div>
+    </section>
+    <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
+      <h2>Acciones rápidas</h2>
+      <div class="live-buttons">
+        <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
+        <button type="button" data-manual-goal>Objetivo manual</button>
+        <button data-action="wheel-show">Presentar</button>
+        <button data-action="wheel-spin" class="primary">Girar</button>
+        <button data-action="wheel-hide">Ocultar</button>
+        <select id="quick-sequence" aria-label="Secuencia en directo"></select>
+        <button id="quick-run">Ejecutar</button>
+        <button data-action="resume-cue" class="primary">Continuar</button>
+        <button data-action="stop-cue">Cancelar</button>
+      </div>
+      <div id="quick-widgets"></div>
+      <div class="live-buttons" id="quick-poll" hidden>
+        <small id="quick-votes"></small>
+        <button data-action="poll-toggle"></button>
+        <button data-action="poll-clear">Quitar encuesta</button>
+      </div>
+      <p id="quick-status" hidden></p>
+      <div class="live-buttons" id="quick-result" hidden>
+        <strong id="quick-name"></strong>
+        <span id="quick-time"></span>
+        <small id="quick-scope"></small>
+        <span id="quick-description" hidden></span>
+        <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
+        <button data-action="challenge-expand" hidden>Expandir alerta</button>
+        <button data-action="challenge-next-page" hidden>Siguiente página</button>
+        <button data-action="challenge-pause">Pausar</button>
+        <button data-action="challenge-reset">Reiniciar</button>
+        <button data-action="challenge-clear">Quitar</button>
+      </div>
+    </section>
+    <details class="panel" id="avatar-controls" open>
+      <summary>Avatar Control Center</summary>
+      <p id="avatar-status" role="status"></p>
+      <div id="avatar-effects"></div>
+      <div class="actions">
+        <button type="button" id="avatar-center" disabled>Centrar rostro</button>
+        <button type="button" id="avatar-stop" disabled>Detener efecto</button>
+      </div>
+    </details>
+    <aside class="panel sources" id="sources-panel">
       <div class="row"><h2>Fuentes</h2><button type="button" id="open-sources">+ Añadir fuente</button></div>
+      <button type="button" id="release-captures" hidden title="Detiene las ventanas, pestañas y pantallas compartidas. Conserva los segmentos para reconectar.">Liberar capturas</button>
       <label>Composición de fuentes<select id="edit-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
       <div id="sources" aria-label="Capas de arriba a abajo"></div>
       <form id="layer" hidden>
         <label>Nombre<input type="text" id="source-name" maxlength="100"></label>
+        <div id="multimedia-controls" class="media-panel" hidden></div>
         <label>Usar fuente en<select id="layer-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
         <div id="text-label" hidden>
           <label>Texto del widget<textarea id="text-value" rows="4" maxlength="280"></textarea></label>
@@ -415,34 +560,25 @@
         <div class="actions"><button type="button" id="raise">Subir</button><button type="button" id="lower">Bajar</button><button type="button" id="remove">Quitar</button></div>
       </form>
     </aside>
-    <details class="panel" id="avatar-controls" open>
-      <summary>Avatar Control Center</summary>
-      <p id="avatar-status" role="status"></p>
-      <div id="avatar-effects"></div>
-      <div class="actions">
-        <button type="button" id="avatar-center" disabled>Centrar rostro</button>
-        <button type="button" id="avatar-stop" disabled>Detener efecto</button>
-      </div>
-    </details>
-    <section class="panel audio-panel" aria-labelledby="music-title">
-      <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Añadir pistas</button></div>
-      <input id="music-file" type="file" accept="audio/*" multiple hidden>
-      <p id="music-track">Esta escena no tiene música.</p>
-      <div class="music-controls">
-        <div class="actions">
-          <button id="music-play" type="button" disabled>Reproducir música</button>
-        </div>
-        <label>Volumen <input id="music-volume" type="range" min="0" max="100" value="25"></label>
-        <label class="check"><input id="music-loop" type="checkbox" checked> Repetir lista</label>
-        <label class="check music-shuffle"><input id="music-shuffle" type="checkbox"> Orden aleatorio</label>
-      </div>
-      <ul id="music-list" aria-label="Pistas de esta escena"></ul>
-      <p id="music-status" role="status"></p>
-    </section>
-    <section class="panel audio-panel" aria-labelledby="mixer-title">
+    <section class="panel audio-panel" id="mixer-panel" aria-labelledby="mixer-title">
       <h2 id="mixer-title">Mezclador</h2>
+      <section class="voice" aria-label="Voz del micrófono principal">
+        <div class="row"><strong>Micrófono principal</strong><span id="voice-db">Sin señal</span></div>
+        <label><input type="checkbox" id="voice-auto" checked> Nivelar voz y reducir picos</label>
+        <label><input type="checkbox" id="voice-noise" checked> Suprimir ruido de fondo</label>
+        <label>Efecto de voz<select id="voice-effect">
+          <option value="natural">Natural</option><option value="helium">Helio · aguda</option>
+          <option value="deep">Gigante · grave</option><option value="robot">Robot</option>
+        </select></label>
+        <div class="actions"><button type="button" id="voice-reset">Voz natural</button>
+          <button type="button" id="voice-test" disabled>Probar 5 s</button></div>
+        <small id="voice-info">Activa el micrófono. Usa audífonos para escuchar la prueba antes de salir al aire.</small>
+        <audio id="voice-review" controls hidden></audio>
+        <small id="voice-history" role="status"></small>
+      </section>
       <div id="mixer"></div>
     </section>
+    </div>
     </div>
     <footer class="panel bottom">
       <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
@@ -512,6 +648,7 @@
       <button type="button" data-add="avatar">Avatar Capture</button>
       <button type="button" data-add="broll">Salida B-roll</button>
       <button type="button" data-add="media">Archivo de imagen, video o audio</button>
+      <button type="button" data-add="multimedia">Multimedia · Lista de reacciones</button>
       <button type="button" data-add="text">Texto</button>
       <button type="button" data-add="ticker">Cinta de noticias</button>
       <button type="button" data-add="chat">Chat combinado</button>
@@ -520,6 +657,7 @@
       <button type="button" data-add="wheel">Ruleta</button>
     </div>
     <input type="file" id="media" accept="video/*,image/*,audio/*" hidden>
+    <small id="media-progress" role="status"></small>
     <label>Archivo guardado<select id="media-library"></select></label>
     <button type="button" id="reuse-media">Añadir desde la biblioteca</button>
     <label>Fuente de otra escena<select id="source-library"></select></label>

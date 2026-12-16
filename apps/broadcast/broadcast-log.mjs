@@ -10,6 +10,10 @@ const messages = {
   output_requested: 'Se solicitó iniciar una salida.',
   output_invalid: 'No se pudo preparar la salida con los ajustes indicados.',
   output_active: 'El codificador empezó a enviar fotogramas.',
+  recording_rate: 'Ritmo reciente del archivo según los tiempos de FFmpeg.',
+  stream_rate: 'Ritmo reciente del codificador del directo antes de RTMP, sin duplicados.',
+  preview_rate: 'Promedio de la vista previa mientras Broadcast estuvo visible.',
+  display_rate: 'Promedio de fotogramas de las ventanas o pestañas capturadas. Una imagen estática puede entregar menos cuadros.',
   camera_requested: 'Se solicitó iniciar OBS Virtual Camera.',
   camera_active: 'OBS Virtual Camera empezó a recibir fotogramas.',
   camera_h264: 'OBS Virtual Camera empezó a recibir fotogramas H.264 de baja latencia.',
@@ -55,7 +59,7 @@ export function createBroadcastLog(directory) {
   let pending = Promise.resolve();
   let available = true;
   let size;
-  function record(event, { format, platform, target, count, protocol, encoder, decoder, quality, streamQuality, bitrate, frames, duplicate, dropped, transport, gap } = {}) {
+  function record(event, { format, platform, target, count, protocol, encoder, decoder, quality, streamQuality, bitrate, frames, duplicate, dropped, transport, gap, fps, pauses } = {}) {
     if (!Object.hasOwn(messages, event)) return;
     const tags = [
       ['horizontal', 'vertical'].includes(format) ? format : null,
@@ -70,6 +74,8 @@ export function createBroadcastLog(directory) {
       [2500, 3000, 3500, 4500, 5000, 5500, 6000].includes(bitrate) ? `${bitrate} kb/s de video por destino` : null,
       transport === 'mp4' ? 'captura H.264/AAC' : transport === 'webm' ? 'captura VP8/Opus' : null,
       Number.isSafeInteger(frames) && frames >= 0 ? `${frames} fotogramas` : null,
+      Number.isFinite(fps) && fps >= 0 && fps <= 1000 ? `${fps.toFixed(2)} fps` : null,
+      Number.isSafeInteger(pauses) && pauses >= 0 ? `${pauses} pausas de 50 ms o más` : null,
       Number.isSafeInteger(duplicate) && duplicate >= 0 ? `${duplicate} duplicados` : null,
       Number.isSafeInteger(dropped) && dropped >= 0 ? `${dropped} descartados` : null,
       Number.isSafeInteger(gap) && gap > 0 ? `${gap} ms` : null

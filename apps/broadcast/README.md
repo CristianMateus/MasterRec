@@ -1,5 +1,33 @@
 # MasterRec Broadcast
 
+## Micrófono y diagnóstico de voz
+
+En **Mezcla → Micrófono principal**, **Nivelar voz y reducir picos** atenúa los graves profundos y los picos antes del monitor y de ambas salidas. Refuerza gradualmente hasta 6 dB una señal baja sostenida por encima del umbral. También puede elevar ruido ambiental intenso. El medidor en dBFS indica el pico de entrada y el ajuste aplicado. Cada mezcla tiene su propio limitador. Si aparece «Micrófono al límite», baja la ganancia física o el nivel de entrada de Windows. Un recorte que ya llegó desde el dispositivo no se puede reparar aquí.
+
+Durante el directo, bajo cada vista, **RTMP · Mic** muestra el estado local de la voz. Si una fuente de escena usa el mismo identificador de dispositivo que el micrófono principal, manda el control del principal aunque esté más bajo. Al silenciarlo, esa copia también queda en silencio durante la sesión. Las demás entradas independientes conservan su mezcla. Si el mismo micrófono aparece con dos identificadores diferentes, silencia la copia manualmente.
+
+Si inicias el directo desde TikTok LIVE Studio capturando la ventana o cámara virtual, revisa qué entrada escucha esa aplicación. Si seleccionas el micrófono físico, llegará la voz del dispositivo sin los efectos de Broadcast. Para enviar la mezcla de Broadcast usa su salida vertical en **Transmitir** con un destino RTMP autorizado.
+
+Pulsa **Probar 5 s** con las salidas detenidas y escucha con audífonos. La muestra incluye la protección y el efecto antes del deslizador del mezclador. Solo se conserva en memoria y se descarta al repetir, apagar el micrófono, iniciar una salida o cerrar la aplicación. Si las palabras se cortan, compara dos pruebas con y sin **Suprimir ruido de fondo**. El filtro depende del dispositivo y del navegador.
+
+Elige **Helio**, **Gigante** o **Robot** para cambiar la voz en tiempo real. **Voz natural** quita el efecto. El perfil recuerda la protección y el filtro de ruido. La voz siempre comienza en Natural al volver a abrir Broadcast.
+
+Los avisos junto al micrófono y el último aviso de Mezcla señalan picos, cortes de silencio digital entre fragmentos de voz y posibles bloques repetidos. Son indicios locales. Una voz distorsionada por la plataforma o la conexión puede sonar bien en la prueba privada. Escuchar el retorno del directo desde otro dispositivo con audífonos permite comprobar ese tramo.
+
+## Al terminar una sesión
+
+**Fuentes → Liberar capturas** detiene las pantallas, ventanas y pestañas compartidas sin borrar el contenido de los episodios. Está disponible con las salidas y la ventana vertical detenidas. Detener solo la grabación conserva las conexiones para otra toma. Cerrar Broadcast libera las capturas.
+
+En Windows se utiliza por defecto la agrupación nativa de ventanas. El auxiliar de iconos personalizados queda desactivado para aislar un problema intermitente de la búsqueda y el reproductor. La causa sigue sin confirmarse. Solo se activa con `MASTERREC_WINDOW_ICONS=1`. Las aplicaciones no reinician el Explorador ni cambian los servicios de Windows.
+
+## Producción
+
+En [Episodios · 1.6 en desarrollo](EPISODIOS.md) puedes consultar cómo preparar una escaleta, configurar transiciones por escena y presentar con guion privado y avisos de tiempo.
+
+**Puntero** permite señalar en el programa desde la vista horizontal o vertical. Actívalo en la cabecera de la vista y mueve el mouse sobre la imagen, el video o la captura. El círculo amarillo sale en la grabación y el directo sobre el mismo punto del contenido compartido en ambas orientaciones, si el recorte lo deja visible. Al salir de la vista desaparece. Pulsa Esc para volver a mover capas. Funciona desde Broadcast, incluso si el navegador omite el cursor de la pestaña original.
+
+Durante el directo Broadcast reduce el refresco del editor y muestra un aviso para dar prioridad a la salida. Consulta [Diagnóstico de grabación](REALIZACION.md#diagnóstico-de-grabación). Al grabar solicita 20 Mb/s para 1080p y 10 Mb/s para 720p al codificador del navegador. El tamaño real depende del contenido y del codificador. El bitrate de subida se configura por separado.
+
 En [Realización](REALIZACION.md) encontrarás cómo preparar Gameplay y Solo cara, presentar la ruleta, animar fuentes, usar stingers y asignar secuencias a eventos o atajos globales.
 
 App local de transmisión para Windows. Chromium compone dos lienzos independientes y un proceso FFmpeg por salida convierte la captura a H.264 y AAC para grabación MKV o emisión RTMP/RTMPS. Puede grabar y emitir la misma composición con una sola codificación de salida.
@@ -18,15 +46,27 @@ La grabación y la transmisión siguen en marcha. Durante la reconexión faltar�
 2. Crea o duplica una escena y usa **+ Añadir fuente**. En **Añadir a**, elige ambos formatos, solo horizontal o solo vertical antes de elegir la fuente. Puedes cambiarlo después desde **Usar fuente en**, conservando el encuadre de cada formato. Para la PS5, elige **Dispositivo de captura de video** y selecciona `USB2 Video` y `Digital Audio Interface (USB2 Digital Audio)` si esos son los nombres de tu capturadora. Si faltan los nombres, usa **Dar permiso para listar**. Puedes añadir el sonido de la capturadora por separado con **Entrada de audio**.
 3. Para B-roll, abre **Open output** en B-roll Studio. Para el avatar, abre **Avatar Capture** en Avatar Studio. Regresa a **Fuentes** en Broadcast y selecciona la ventana o pestaña correspondiente. También puedes añadir una pantalla, archivos de imagen, video o audio, y texto. Usa el ojo de cada fila para ocultar la capa en el formato seleccionado. Arrastra las filas para ordenar las capas y usa los tiradores de la vista previa para mover o redimensionar. Pulsa **Recortar** para ajustar sus bordes. Ambos formatos usan la misma mezcla de audio.
 4. En **Destinos de transmisión**, guarda un nombre, plataforma, URL del servidor RTMP/RTMPS y clave por canal. En Windows, Broadcast cifra la URL y la clave con la cuenta del usuario. En **Configurar escena**, elige horizontal, vertical o ambos. Cada formato guarda su modo, calidad y los interruptores de sus destinos. Elige **Transmitir** o **Grabar y transmitir** para verlos. Si vas a enviar ambos formatos a una misma plataforma, guarda dos destinos con claves distintas. **Grabar** sirve para ensayar en local.
-5. En la barra superior, inicia la salida horizontal, la vertical o ambas. Cada botón cambia a **Detener** para su salida cuando empieza el arranque. Si un formato ya está en marcha, **Iniciar ambas salidas** inicia el que falta cuando está configurado. Espera la confirmación antes de cerrar la app. Las grabaciones se guardan en `recordings\` y se pueden abrir en Potaje Clipper.
+5. En la barra superior, inicia la salida horizontal, la vertical o ambas. Cada botón cambia a **Detener** para su salida cuando empieza el arranque. Si un formato ya está en marcha, **Iniciar ambas salidas** inicia el que falta cuando está configurado. Espera la confirmación antes de cerrar la app. Las grabaciones se guardan por defecto en `recordings\` y se pueden abrir en Potaje Clipper. Para elegir carpeta y nombre por episodio, consulta [Grabación y guion](EPISODIOS.md#grabación-y-guion).
 
 Al cambiar de escena con salidas activas, Broadcast actualiza los formatos que existan en la escena seleccionada. Una salida cuyo formato no existe en esa escena conserva su programa anterior. La calidad y el destino de una salida activa se mantienen hasta detenerla, y los ajustes guardados se aplican al siguiente arranque. El micrófono principal y el soundboard se oyen en ambas salidas. Las demás entradas siguen la escena que está en programa para cada formato.
+
+### Estudio y accesos rápidos
+
+Al preparar un episodio en escritorio se sitúan las vistas horizontal y vertical junto al guion. La barra derecha permite ir a **Guion**, **Fuentes**, **Avatar**, **Acciones** y **Mezcla**. Desplázate dentro de la columna para consultar controles largos sin perder de vista el programa. Por debajo de 871 píxeles de ancho, las herramientas pasan debajo de las vistas.
+
+**Aplicaciones** permanece desplegada encima de **Escena**. Debajo de la escena, la barra conserva los cuatro accesos a **Episodios**, **Realización**, **Stream Tools** y **Sonidos y música**. Puedes abrir varios paneles a la vez. Para cerrar uno, vuelve a pulsar su botón resaltado o pulsa **Cerrar** en el encabezado del panel.
+
+Abre **Sonidos y música** para configurar el soundboard, sus atajos, el texto a voz y las pistas de fondo. Cerrar la sección conserva los atajos activos.
+
+En **Mostrar completo**, los tiradores se ajustan a la imagen visible y conservan su proporción. Al arrastrar una esquina permanece fija la opuesta. Al arrastrar un lado se conserva el centro del otro eje. Usa **Shift** para estirar libremente o **Alt** para recortar. **Llenar recuadro** mantiene el ajuste independiente del marco.
+
+Verificación desde la raíz con Node 24 y Edge en perfiles temporales. Ejecuta `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/workspace-browser.mjs`, `node apps/broadcast/tests/episodes-browser.mjs`, `node apps/broadcast/tests/avatar-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs`. La prueba del estudio guarda capturas sintéticas en una carpeta temporal y comprueba tres tamaños de escritorio. No mide el rendimiento con dispositivos físicos ni una emisión pública.
 
 ### Avatar Control Center
 
 Pulsa **Abrir Avatar Studio** en la barra de aplicaciones. Desde Broadcast, Avatar Studio arranca minimizado sin abrir las ventanas auxiliares de captura y controles. Si necesitas autorizar la cámara o el micrófono, restaura el estudio desde la barra de tareas. Déjalo abierto mientras usas el avatar.
 
-Si tu escena todavía no tiene el avatar, elige **Fuentes → Añadir fuente → Avatar Capture**. Con una fuente guardada, Broadcast intenta reconectar automáticamente. **Avatar Control Center** aparece abierto debajo de **Fuentes**, encima de **Música de fondo**. Pulsa el nombre de una reacción para reproducirla una vez o **∞** para repetirla. **Detener efecto** la cancela y **Centrar rostro** está disponible cuando se detecta tu cara.
+Si tu escena todavía no tiene el avatar, elige **Fuentes → Añadir fuente → Avatar Capture**. Con una fuente guardada, Broadcast intenta reconectar automáticamente. Pulsa **Avatar** en los accesos rápidos para abrir **Avatar Control Center**. Pulsa el nombre de una reacción para reproducirla una vez o **∞** para repetirla. **Detener efecto** la cancela y **Centrar rostro** está disponible cuando se detecta tu cara.
 
 El panel controla el avatar compartido y afecta a todas las salidas que lo muestran. Si elegiste una ventana manualmente, usa los controles de Avatar Studio o vuelve a añadir la fuente por enlace directo. Reinicia las dos aplicaciones tras actualizar si el video funciona pero el panel sigue esperando controles.
 
@@ -43,7 +83,10 @@ Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las en
 - El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. El micrófono principal se activa al abrir Broadcast si el navegador tiene permiso, y puedes desactivarlo desde la barra superior. Los archivos de audio y video nuevos, la capturadora y las entradas físicas se oyen por defecto en el computador cuando están en la mezcla. El icono de altavoz controla la escucha local. El retorno del micrófono principal y de las capturas de pantalla o ventana empieza desactivado.
 - Si dos capas usan la misma entrada física, Broadcast la mezcla una sola vez por formato y una sola vez en la salida de audio local. El selector de pantalla solicita audio de la ventana o pestaña elegida para evitar recapturar la mezcla completa del equipo.
 - En **Soundboard**, añade un audio y ajusta volumen y bucle. **Reproducir** incorpora el sonido a la mezcla y al computador. **Escuchar en privado** solo lo envía a la salida de audio local. El icono de altavoz del soundboard controla la escucha de los efectos que se disparan al aire.
+- En **+ Añadir sonido** o **Cambiar sonido**, elige uno de los últimos 32 efectos asignados, otro audio de la biblioteca o un archivo local. Cambiar conserva el atajo, el volumen, el bucle, el nombre personalizado y las referencias de las secuencias. El efecto anterior se detiene al confirmar el cambio y el nuevo espera a que lo dispares. Quitar un botón conserva el archivo.
+- Pulsa **Buscar en mi PC** para abrir el selector de Windows. Puedes explorar tus carpetas o pegar una ruta como `D:\Sonidos\Aplausos.wav` en **Nombre** y pulsar **Abrir**. Broadcast guarda una copia local del archivo elegido. Para reutilizarla, escribe parte del nombre en **Buscar en mi biblioteca** y pulsa el resultado. La búsqueda ignora mayúsculas y tildes.
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
+- Si Windows tarda en iniciar el registro de atajos, Broadcast espera hasta 12 segundos y reintenta hasta tres veces ante fallos temporales. Si el aviso persiste, pulsa **Activar atajos globales**. Si aparece una combinación ocupada, cambia solo esa combinación. Para comprobar la escucha local sin enviar el efecto al programa, usa **Escuchar en privado**. Un atajo sí envía el sonido al programa aunque el altavoz esté desactivado.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
 
 ## Deshacer y rehacer
@@ -68,7 +111,7 @@ La cinta separa los mensajes con puntos y los repite de forma continua. Cambia e
 
 ## Texto a voz
 
-Abre **Texto a voz** debajo del mezclador. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
+Abre **Sonidos y música → Texto a voz**. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
 
 La voz Ald (español de México) se sintetiza en tu PC con [Piper](https://github.com/OHF-Voice/piper1-gpl) y se mezcla en las salidas horizontal y vertical. Para instalarla en otra copia de MasterRec, usa PowerShell con Python 3.10 de 64 bits y ejecuta `powershell -ExecutionPolicy Bypass -File "apps/broadcast/Install TTS.ps1"` desde la raíz del repositorio. La descarga inicial queda en `apps/broadcast/.tts`. Se puede consultar la atribución y la procedencia de la voz en la [ficha del modelo Ald](https://huggingface.co/rhasspy/piper-voices/blob/4a409e3/es/es_MX/ald/medium/MODEL_CARD).
 
@@ -81,6 +124,8 @@ Las alertas reales usan la conexión de **Chat combinado** de Social Stream Ninj
 ## Stream Tools
 
 Arrastra la alerta del ganador o del objetivo manual en la vista previa para colocarla. Puedes elegir una posición al aparecer ampliada y otra al minimizarse. Para configurar ambas sin tener que girar, abre **Realización → Ruleta → Posición de la alerta ganadora**.
+
+En **Acciones rápidas**, puedes expandir o contraer un objetivo manual aunque solo tenga título. La tarjeta muestra el formato y el texto. Los controles H/V cambian la visibilidad de cada widget de la escena actual y el ojo actúa en ambos formatos incluidos. Una encuesta configurada se puede abrir, cerrar y retirar junto a las vistas.
 
 Para cambiar un reto con el chat, pulsa **Objetivo manual** junto a las vistas o en **Realización → Ruleta**. Puedes mostrarlo aun sin una fuente de ruleta. Elige un título, una descripción opcional, el tiempo y los formatos. Pulsa **Mostrar objetivo** o **Reemplazar objetivo**. La alerta comparte la posición y los controles del ganador de la ruleta. [Cómo usar los objetivos manuales](REALIZACION.md#objetivos-manuales).
 

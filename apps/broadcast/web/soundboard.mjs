@@ -19,6 +19,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
   const speaker = $('#sound-monitor');
   speaker.append($('#speaker-icon').content.cloneNode(true));
   let slots = [];
+  let recent = [];
   let cues = [];
   let runCue;
   let renderBinding;
@@ -35,6 +36,8 @@ export function createSoundboard({ request, getAudio, library, save }) {
   let bindingSlot;
   let preview;
   let registration = Promise.resolve();
+  let retryTimer;
+  let revision = 0;
 
   function label(binding) {
     if (!binding) return 'Asignar atajo';
@@ -66,6 +69,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       return 'stopped';
     }
     const { audio, mix } = await readyAudio();
+    if (!slots.includes(slot)) return;
     const file = library.get(slot.asset)?.file;
     if (!file) throw new Error('El archivo de este sonido no está disponible.');
     if (!buffers.has(slot.asset)) {
@@ -148,12 +152,17 @@ export function createSoundboard({ request, getAudio, library, save }) {
     finally { polling = false; }
   }
 
-  function sync() {
+  function sync(attempt = 0) {
+    clearTimeout(retryTimer);
+    const version = ++revision;
     registration = registration.then(async () => {
+      if (version !== revision) return;
       const bindings = enabled ? shortcuts().filter(slot => slot.binding).map(slot => ({ id: slot.id, ...slot.binding })) : [];
       const wasRegistered = registered;
       syncing = true;
       registered = false;
+      if (bindings.length) status.textContent = 'Registrando atajos en Windows…';
+      render();
       try {
         const result = bindings.length || wasRegistered ? await request('hotkeys', 'POST', { client, bindings }) : { conflicts: [] };
         conflicts = result.conflicts;
@@ -164,7 +173,19 @@ export function createSoundboard({ request, getAudio, library, save }) {
         status.textContent = !enabled ? 'Atajos globales en pausa.' : !bindings.length ? '' : conflicts.length ?
           `Windows no pudo registrar ${shortcuts().filter(slot => conflicts.includes(slot.id)).map(slot => label(slot.binding)).join(', ')}. Puede estar ocupado por otra app.` :
           'Atajos globales activos.';
-      } catch (error) { status.textContent = error.message; }
+      } catch (error) {
+        if (version !== revision) return;
+        clearInterval(timer);
+        timer = null;
+        conflicts = [];
+        const transient = error.status === 503 || error.name === 'TimeoutError' || error instanceof TypeError;
+        if (bindings.length && transient && attempt < 3) {
+          status.textContent = error.message + ' Reintentando…';
+          retryTimer = setTimeout(() => sync(attempt + 1), 1000 * 2 ** attempt);
+        } else {
+          status.textContent = error.message + (bindings.length ? ' Pulsa «Activar atajos globales» para reintentar.' : '');
+        }
+      }
       finally { syncing = false; render(); }
     });
   }
@@ -201,6 +222,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       input('play').textContent = playing.has(slot.id) && slot.loop ? 'Detener' : 'Reproducir';
       input('play').addEventListener('click', () => void action(() => play(slot)));
       input('preview').addEventListener('click', () => void action(() => play(slot, true)));
+      input('change').onclick = () => choose(slot);
       input('remove').addEventListener('click', () => {
         stopSound(slot.id);
         slots.splice(slots.indexOf(slot), 1);
@@ -214,9 +236,9 @@ export function createSoundboard({ request, getAudio, library, save }) {
     }));
     renderBinding?.();
     const assigned = shortcuts().some(slot => slot.binding);
-    arm.disabled = !assigned;
+    arm.disabled = !assigned || syncing;
     arm.setAttribute('aria-pressed', enabled && registered && conflicts.length < shortcuts().filter(slot => slot.binding).length);
-    arm.textContent = enabled && registered ? 'Desactivar atajos' : 'Activar atajos globales';
+    arm.textContent = syncing ? 'Actualizando atajos…' : enabled && registered ? 'Desactivar atajos' : 'Activar atajos globales';
   }
 
   document.addEventListener('keydown', event => {
@@ -253,18 +275,116 @@ export function createSoundboard({ request, getAudio, library, save }) {
     save();
   }, true);
 
-  $('#add-sound').addEventListener('click', () => $('#sound-file').click());
-  $('#sound-file').addEventListener('change', event => void action(async () => {
+  const picker = $('#sound-picker');
+  const options = $('#sound-options');
+  const history = $('#sound-recent');
+  const search = $('#sound-search');
+  const feedback = $('#sound-feedback');
+  let target;
+  let pending;
+
+  function choose(slot) {
+    bindingSlot = null;
+    target = slot;
+    $('#sound-heading').textContent = slot ? 'Cambiar sonido · ' + slot.name : 'Añadir sonido';
+    search.value = '';
+    listSounds();
+    feedback.textContent = '';
+    options.disabled = false;
+    picker.showModal();
+    if (history.querySelector('button')) search.focus();
+    else $('#sound-local').focus();
+  }
+
+  function listSounds() {
+    const normalize = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const query = normalize(search.value.trim());
+    const assets = recent.map(id => library.get(id));
+    const others = [...library.values()].filter(asset => !recent.includes(asset.id)
+      && asset.usage !== 'wheel' && (asset.usage === 'soundboard' || asset.type?.startsWith('audio/')));
+    history.replaceChildren();
+    for (const [label, items] of [['Recientes', assets], ['Otros audios de la biblioteca', others]]) {
+      const heading = document.createElement('strong');
+      heading.textContent = label;
+      for (const asset of items) {
+        if (!asset?.file || asset.id === target?.asset) continue;
+        const alias = slots.find(item => item.asset === asset.id)?.name;
+        const title = alias && alias !== asset.name.replace(/\.[^.]+$/, '') ? alias + ' · ' + asset.name : asset.name;
+        if (!normalize(title).includes(query)) continue;
+        if (!heading.parentNode) history.append(heading);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = title;
+        button.onclick = () => void assign(asset);
+        history.append(button);
+      }
+    }
+    if (!history.childElementCount) history.textContent = query ? 'Sin coincidencias en la biblioteca.' : 'Sin otros sonidos guardados.';
+    history.scrollTop = 0;
+  }
+
+  async function assign(asset, file) {
+    if (pending || !picker.open) return;
+    pending = new AbortController();
+    const { signal } = pending;
+    options.disabled = true;
+    feedback.textContent = 'Preparando sonido…';
+    try {
+      if (!target && slots.length >= 64) throw new Error('Puedes guardar hasta 64 sonidos.');
+      const source = asset?.file ?? file;
+      const { audio } = await readyAudio();
+      signal.throwIfAborted();
+      const buffer = await (buffers.get(asset?.id) ?? audio.decodeAudioData(await source.arrayBuffer()));
+      signal.throwIfAborted();
+      if (!picker.open) return;
+      if (!asset) {
+        asset = await addMedia(source, 'soundboard');
+        library.set(asset.id, asset);
+        signal.throwIfAborted();
+        if (!picker.open) return;
+      }
+      const name = asset.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'Efecto';
+      if (target) {
+        const index = slots.indexOf(target);
+        if (index < 0) throw new Error('El sonido ya no existe.');
+        stopSound(target.id);
+        const custom = target.name !== library.get(target.asset)?.name.replace(/\.[^.]+$/, '').slice(0, 100);
+        slots[index] = { ...target, asset: asset.id, name: custom ? target.name : name };
+        if (!slots.some(item => item.asset === target.asset)) buffers.delete(target.asset);
+      } else {
+        slots.push({ id: crypto.randomUUID(), name, asset: asset.id, volume: 70, loop: false, binding: null });
+      }
+      buffers.set(asset.id, Promise.resolve(buffer));
+      recent = [asset.id, ...recent.filter(id => id !== asset.id)].slice(0, 32);
+      render();
+      save();
+      picker.close();
+      if (!target) $('#sound-slots').scrollLeft = $('#sound-slots').scrollWidth;
+    } catch (error) {
+      if (signal.aborted) return;
+      feedback.textContent = error.name === 'EncodingError' ? 'El archivo no contiene audio compatible.' : error.message;
+    } finally {
+      if (!signal.aborted) {
+        pending.abort();
+        pending = null;
+        options.disabled = false;
+      }
+    }
+  }
+
+  picker.onclose = () => {
+    pending?.abort();
+    pending = null;
+  };
+  $('#sound-close').onclick = () => picker.close();
+  $('#add-sound').onclick = () => choose();
+  search.oninput = listSounds;
+  $('#sound-local').onclick = () => $('#sound-file').click();
+  $('#sound-file').onchange = event => {
     const [file] = event.target.files;
     event.target.value = '';
-    if (!file) return;
-    if (slots.length >= 64) throw new Error('Puedes guardar hasta 64 sonidos.');
-    const asset = await addMedia(file);
-    library.set(asset.id, asset);
-    slots.push({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), asset: asset.id, volume: 70, loop: false, binding: null });
-    render();
-    save();
-  }));
+    if (file) void assign(null, file);
+  };
 
   arm.addEventListener('click', () => {
     enabled = !(enabled && registered);
@@ -300,9 +420,11 @@ export function createSoundboard({ request, getAudio, library, save }) {
       if (bindingSlot === item) return 'Pulsa el atajo…';
       return label(item.binding) + (conflicts.includes(item.id) ? ' · Ocupado' : '');
     },
-    serialize: () => ({ slots, monitor, enabled }),
+    serialize: () => ({ slots, monitor, enabled, recent }),
     restore: stored => {
       slots = Array.isArray(stored) ? stored : stored?.slots ?? [];
+      recent = [...new Set([...(Array.isArray(stored?.recent) ? stored.recent : []),
+        ...slots.map(slot => slot.asset).reverse()])].filter(id => library.has(id)).slice(0, 32);
       monitor = stored?.monitor ?? true;
       enabled = stored?.enabled ?? true;
       speaker.setAttribute('aria-pressed', monitor);

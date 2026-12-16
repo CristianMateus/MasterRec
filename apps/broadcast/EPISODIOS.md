@@ -1,0 +1,96 @@
+# MasterRec Broadcast 1.6 · Episodios
+
+## Grabación y guion
+
+En la barra superior, **Cuenta atrás · 5 s** está activa por defecto y recuerda tu elección en este equipo. Si pulsas ambas salidas y alguna graba, las dos esperan la misma cuenta. Cancela con el botón de inicio durante la cuenta. Una emisión sin grabación y la cámara virtual arrancan como antes. El indicador rojo **● REC** aparece debajo de cada vista mientras su grabador está activo. La cuenta y REC solo se ven en el editor.
+
+Si al avanzar falta una captura, usa **Guion → Reconectar**, elige la ventana o pestaña y comprueba **Vista privada**. Pulsa **Reintentar** para realizar el cambio pendiente. Elegir la ventana mantiene el segmento actual en programa.
+
+Abre **Episodios → Grabación y guion**. Puedes elegir una carpeta local existente o pegar la ruta absoluta. Deja el campo vacío para usar la carpeta predeterminada de Broadcast. El nombre se toma del título salvo que escribas otro. Comprueba los nombres previstos y pulsa **Preparar** antes de iniciar la grabación. Abrir un episodio para editarlo no lo activa.
+
+Con el título «Mi episodio» se generan `Mi episodio_horizontal_raw.mkv` y `Mi episodio_vertical_raw.mkv` para las salidas que grabes. Si el nombre ya existe, se añade un número por formato, por ejemplo `Mi episodio (2)_vertical_raw.mkv`. La ruta queda fijada al iniciar cada salida. Sin episodio preparado se usa la fecha y un identificador. Si la carpeta configurada no está disponible, corrige la ruta antes de volver a grabar.
+
+El perfil local conserva los episodios. **Exportar guion** guarda un archivo privado `.masterrec-episode.json` con los textos, los tiempos y las prioridades. **Importar guion** crea un episodio independiente. Vuelve a asignar las escenas y los medios en el equipo de destino. El guion no incluye capturas, claves ni rutas.
+
+En **Multimedia → + Archivos** y **Fuentes → Archivo de imagen, video o audio**, vuelve a seleccionar los videos antiguos que no se abrían. Si el navegador no decodifica el primer fotograma, Broadcast intenta crear una copia MP4 local con FFmpeg. Conserva el original. La conversión procesa un archivo a la vez, de hasta 8 GiB, y requiere espacio temporal. El límite de conversión no afecta a videos compatibles.
+
+Desde la raíz, usa Node 24 con Edge y Playwright para ejecutar `node apps/broadcast/tests/recording-browser.mjs`. El ensayo usa un perfil temporal, grabación local y video sintético. No comprueba el selector nativo de Windows, dispositivos físicos ni emisiones externas.
+
+## Plan de trabajo
+
+| Fase | Alcance | Estado |
+| --- | --- | --- |
+| 1 | Entrada por escena, herencia global y selección por segmento | Implementada |
+| 2 | Biblioteca local, escaleta editable, guion, objetivos, plantilla de reacción y presentación manual con avisos | Implementada |
+| 3a | Multimedia por segmento, archivos, captura de pestaña o ventana, previa privada y ocultación por widget | Implementada |
+| 3b | Navegador dedicado, precarga automática del próximo segmento y atajo de emergencia global | Pendiente |
+| 4 | Atajos, automatización opcional, control de reproducción, anotaciones, encuadres, audio y ritmo acumulado | Pendiente |
+| 5 | Series, plantillas personalizadas, estados, ensayos, comprobación de recursos, tomas, historial, estadísticas y marcadores para Potaje | Pendiente |
+
+## Preparar un episodio
+
+1. En **Realización → Escenas**, selecciona una escena y configura su **Entrada**. Seleccionar una escena cambia el programa. Hazlo antes de grabar. **Probar entrada** simula el efecto en privado. Una copia de escena hereda su ajuste inicial.
+2. Abre **Episodios**. Crea un episodio, duplica uno existente o empieza con la plantilla de 15 minutos. Ponle nombre, describe el objetivo y fija el tiempo total en minutos.
+3. Selecciona un segmento y escribe el guion. Indica su duración en minutos y segundos, por ejemplo 02:30. Un número entero representa minutos. El aviso se expresa en segundos. El total planificado se compara con el objetivo al editar. La prioridad es una referencia editorial.
+4. Elige una escena o **Mantener escena** para cambiar solo las notas. Al entrar en una escena distinta se usa la entrada del segmento, la de la escena o la global, en ese orden. **Usar global** en un segmento omite la entrada personalizada de la escena. El stinger utiliza el WebM y el punto de corte configurados en el control global. Los segmentos consecutivos en la misma escena conservan las capturas.
+5. Usa **Subir**, **Bajar**, **Duplicar** y **Quitar** para ajustar la escaleta. El proyecto guarda los cambios en el perfil local junto a las escenas. El guion queda fuera de la composición. Evita capturar el escritorio o la ventana de control donde lo estás leyendo.
+
+**Sin objetivo de tiempo** elimina la comparación con el total del episodio. Los tiempos ya escritos se conservan. Los nuevos segmentos de un episodio abierto nacen sin límite. Marca **Sin límite** en cualquier segmento existente para ver solo el tiempo transcurrido, sin barra ni avisos. Desmarca la opción para recuperar su duración.
+
+## Multimedia desde un segmento
+
+1. Abre un episodio existente y elige la escena del primer segmento. Con **Mantener escena**, el editor usa la última escena explícita de la escaleta o la actual si todavía no hay ninguna. Para empezar a mitad del programa, indica la escena de ese segmento si necesita un widget concreto.
+2. En **Multimedia**, pulsa **+ Widget** una vez por recuadro. También puedes crearlo en **Realización → Escenas** o **Fuentes → Añadir fuente → Multimedia**.
+3. Selecciona el widget y el formato en **Vista privada**. Arrastra la imagen para moverla, incluso si ocupa todo el ancho. Los ocho tiradores siguen el contenido visible. Con **Encajar** se mantiene la proporción. Mantén **Mayús** para estirar. La miniatura muestra fotogramas de referencia y rótulos para capas sin imagen disponible.
+4. Pulsa **+ Archivos** para importar imágenes o videos locales. Puedes elegir varios. El primero se asigna al segmento y los demás quedan disponibles en el menú del widget. Usa **Vista privada** antes de presentar. Para un video local elige reproducción inmediata o inicio en pausa.
+5. En el siguiente segmento usa **Mantener escena** y elige otro recurso en el mismo widget. Puedes mantener, ocultar y silenciar, pausar o reanudar. El fundido de 400 ms entre archivos solo afecta al recuadro. Al cambiar de escena manda la transición de escena. Cada widget admite una instrucción independiente. La visibilidad y la inclusión por formato se respetan.
+6. Si prefieres improvisar, selecciona la capa en **Fuentes** y usa **Mostrar**, **Anterior** o **Siguiente**. Al volver a abrir Broadcast, la lista permanece guardada y empieza sin mostrar contenido hasta que lo elijas o ejecutes un segmento.
+
+**Ventanas y pestañas.** Usa **+ Ventana o pestaña** y elige una superficie concreta. La captura sigue todo lo que aparezca en esa superficie. Usa una pestaña separada, revisa la vista privada y evita capturar los controles de Broadcast. La reproducción de una web se controla en la propia página. El audio depende de lo que comparta el navegador. **Ocultar y silenciar** retira la imagen y el audio del widget. **Desconectar** también termina la captura. Tras recargar, usa **Reconectar**. El perfil conserva una referencia local, sin guardar el contenido de la captura.
+
+**Extensión.** El planificador registra módulos con editor, preparación y controles de presentación. Cada módulo resuelve sus recursos antes del cambio, aplica las acciones al entrar y libera lo que no se usó. Multimedia guarda una lista de identificadores en la capa y una instrucción por identificador de widget en el segmento. Duplicar una escena crea widgets independientes para proteger las salidas retenidas. Los archivos se reutilizan desde la biblioteca local.
+
+### Traer al frente un video del navegador
+
+La captura por sí sola no permite recuperar el foco al avanzar. La [extensión local](tab-extension/) es opcional. Se instala en el perfil de Edge o Chrome donde tienes los videos. La aplicación de Broadcast puede seguir en su propio perfil.
+
+1. Abre `edge://extensions` o `chrome://extensions`, activa el modo de desarrollador y usa **Cargar descomprimida** o **Cargar sin empaquetar**. Selecciona la carpeta `apps/broadcast/tab-extension` del repositorio. Fija **MasterRec · Enfocar pestaña** en la barra del navegador.
+2. Deja la ventana de los videos en el monitor derecho. En el segmento, elige una captura conectada en Multimedia. Usa **Vincular pestaña → Copiar código**.
+3. Antes de poner el video en pantalla completa, abre la extensión en la pestaña exacta que compartiste. Pega el código y pulsa **Vincular esta pestaña**. Es de un solo uso y caduca a los 90 segundos. Si se agota, cancela y vuelve a vincular.
+4. Comprueba **Ir a pestaña** antes de grabar. Broadcast confía en tu asociación manual. Si capturas una ventana, se verá todo lo que aparezca en ella. Dedica esa ventana a los videos de la reacción. Nunca cambies de pestaña en una ventana al aire si el contenido no debe verse.
+5. Al entrar en el segmento o mostrar el recurso manualmente, se activa la pestaña vinculada en su ventana actual. Si hay varias capturas vinculadas en un paso, solo la primera recibe el foco. No se mueve la ventana, no se inicia la reproducción ni se fuerza la pantalla completa. **Mantener contenido** conserva el foco. La vista previa privada no activa pestañas.
+
+**Desvincular** quita la activación automática y conserva la captura. Si falla la activación, el avance se cancela antes del cambio de escena. Desvincula o vuelve a vincular el recurso y repite el paso. Repite la vinculación si cierras la pestaña, cargas otra página, desconectas la captura o reinicias Broadcast. Los identificadores de pestañas se mantienen dentro del navegador. El proyecto no contiene códigos de enlace ni direcciones de los videos.
+
+Desde la raíz, `node apps/broadcast/tests/tab-focus-browser.mjs` verifica el cambio a una pestaña existente en otro perfil temporal de Edge con la extensión cargada, el puerto local 24885 y una captura simulada. No prueba monitores físicos ni el comportamiento de un reproductor a pantalla completa.
+
+### Encuadre privado
+
+- Pulsa **Recortar** o mantén **Alt** y arrastra un borde o esquina. Pulsa **Recortar** otra vez para mover. Usa **Quitar recorte** para recuperar la imagen completa. Para recortar con los tiradores hace falta una imagen, un video o una captura conectada.
+- Usa **Ctrl + rueda** para ampliar y el botón central para desplazar la vista. **Centrar vista** restablece el zoom sin alterar la imagen. **Posición, tamaño y recorte (%)** admite valores exactos.
+- Cada formato tiene su propio historial de borrador. Usa las flechas o **Ctrl+Z** y **Ctrl+Y** con la miniatura enfocada. El borrador del widget se mantiene al cambiar de recurso, segmento o formato en esta sesión. **Descartar** restaura los encuadres guardados en ambos formatos.
+- Pulsa **Aplicar a escena** para guardar los formatos pendientes antes de cerrar o recargar Broadcast. El encuadre y el recorte se comparten entre los segmentos que usen ese widget. Si la escena está en programa, se actualizará al aplicar. Las transiciones, los marcos y el orden de capas se siguen configurando en el estudio.
+
+### Quitar multimedia
+
+- **Quitar acción** vuelve a **Mantener contenido**. El segmento deja de enviar instrucciones a ese widget y puede seguir viéndose el recurso anterior.
+- **Ocultar en este segmento** retira la imagen y el sonido al llegar a ese paso. Elige otro recurso en un paso posterior para volver a mostrarlo.
+- **Eliminar de la escena** retira el widget y las acciones asociadas en los episodios. Revisa el número de segmentos afectados antes de confirmar. Los archivos quedan en la biblioteca. Para retirar una capa de una salida retenida, cambia primero la escena de esa salida.
+
+## Presentar
+
+**Preparar desde el inicio** abre una copia de la escaleta en el estudio. Los cambios posteriores de guion y orden se aplican al volver a preparar. **Comenzar** aplica el primer segmento. Inicia la grabación por separado desde las salidas de Broadcast.
+
+**Siguiente** y **Anterior** aplican el segmento y reinician su reloj. El aviso de cierre cambia a ámbar y el exceso a rojo. El avance es manual. **Pausar tiempo** solo congela el reloj. Al cerrar el presentador puedes usar **Continuar** en la biblioteca para regresar al último segmento iniciado, con su reloj a cero. **Finalizar episodio** borra ese punto de retorno. Ninguna de estas acciones detiene las salidas.
+
+## Verificación local
+
+Desde la raíz con Node 24, Edge, Playwright y el FFmpeg local de Broadcast. Si Playwright está fuera del proyecto, define PLAYWRIGHT_PATH con su carpeta.
+
+~~~powershell
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/episodes-browser.mjs
+node apps/broadcast/tests/direction-browser.mjs
+~~~
+
+La prueba de episodios usa el puerto 24883 y un perfil temporal. Crea imágenes y un WebM sintéticos y simula una pestaña con un lienzo. Comprueba píxeles, cambio de segmento, modo manual, tiempos abiertos y persistencia del encuadre. La de realización usa el 24879 y grabaciones sintéticas. Estas pruebas no verifican el selector real de ventanas, audio de pestañas, periféricos físicos, carga con juegos, cámara virtual ni emisiones a plataformas reales.

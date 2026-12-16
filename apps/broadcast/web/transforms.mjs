@@ -78,6 +78,28 @@ export function resetCrop(box, placement) {
   box.crop = emptyCrop();
 }
 
+// Anchor the opposite edge of the actual picture, excluding letterbox space.
+export function resizePicture(box, start, handle, dx, dy, placement, bounds, stretch) {
+  if (!placement || start.fit !== 'contain' || !placement.visible.w || !placement.visible.h) {
+    return resizeBox(box, start, handle, dx, dy, stretch ? placement : null);
+  }
+  const { x, y, w, h } = placement.visible;
+  if (stretch) return resizeBox(box, { ...start, x, y, w, h }, handle, dx, dy, placement);
+  const horizontal = handle.includes('w') || handle.includes('e');
+  const vertical = handle.includes('n') || handle.includes('s');
+  const vx = horizontal ? w * bounds.width * (handle.includes('w') ? -1 : 1) : 0;
+  const vy = vertical ? h * bounds.height * (handle.includes('n') ? -1 : 1) : 0;
+  const scale = Math.max(Math.min(1, 1 / w, 1 / h),
+    1 + (vx * dx * bounds.width + vy * dy * bounds.height) / (vx * vx + vy * vy));
+  box.w = w * scale;
+  box.h = h * scale;
+  box.x = x + (w - box.w) * (horizontal ? Number(handle.includes('w')) : .5);
+  box.y = y + (h - box.h) * (vertical ? Number(handle.includes('n')) : .5);
+  box.fit = start.fit;
+  if (start.content) box.content = start.content;
+  else delete box.content;
+}
+
 export function resizeBox(box, start, handle, dx, dy, stretchPlacement) {
   const right = start.x + start.w;
   const bottom = start.y + start.h;
@@ -118,4 +140,23 @@ function snapAxis(start, size, pixels, held) {
 export function snapPlacement(rect, bounds, held) {
   return { x: snapAxis(rect.x, rect.w, bounds.width, held?.x.guide),
     y: snapAxis(rect.y, rect.h, bounds.height, held?.y.guide) };
+}
+
+// Both editors work from the geometry and canvas bounds captured at pointerdown.
+export function dragPicture(drag, dx, dy, shift) {
+  const { box, original, placement, bounds, x, y, handle } = drag;
+  if (drag.kind === 'crop') {
+    trimByDrag(box, placement, handle ?? nearestEdge(placement.visible, x, y, bounds), dx, dy);
+  } else if (drag.kind === 'resize') {
+    resizePicture(box, original, handle, dx, dy, placement, bounds, shift);
+  } else {
+    const visible = placement?.visible ?? original;
+    const rect = { ...visible, x: visible.x + dx, y: visible.y + dy };
+    const snap = drag.snap = snapPlacement(rect, bounds, drag.snap);
+    box.x = original.x + dx + snap.x.shift;
+    box.y = original.y + dy + snap.y.shift;
+    rect.x += snap.x.shift;
+    rect.y += snap.y.shift;
+    return rect;
+  }
 }

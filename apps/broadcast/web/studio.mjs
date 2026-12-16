@@ -4,6 +4,11 @@ import { createTicker } from './ticker.mjs';
 import { drawTitle } from './titles.mjs';
 import { createWheelSound } from './wheel-sound.mjs';
 import { createDirection } from './direction.mjs';
+import { createEpisodes } from './episodes.mjs';
+import { createVoice } from './voice.mjs';
+import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
+import { createMultimedia } from './multimedia.mjs';
+import { displayVideo, captureBitrate, programFps, framePeriod, previewStride } from './video-profile.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar, createAvatarControls } from './avatar-link.mjs';
@@ -14,7 +19,7 @@ import { createStreamTools, isStreamTool, streamToolLabel } from './stream-tools
 import { createTextToSpeech } from './text-to-speech.mjs';
 import { createCameraEncoder } from './camera-frames.mjs';
 import { createBackgroundMusic } from './background-music.mjs';
-import { emptyCrop, nearestEdge, resetCrop, resizeBox, snapPlacement, sourcePlacement, trimByDrag, trimByValue } from './transforms.mjs';
+import { dragPicture, emptyCrop, resetCrop, sourcePlacement, trimByValue } from './transforms.mjs';
 import { drawMediaEffects } from './media-effects.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -59,26 +64,49 @@ let altHeld = false;
 let deviceRequest;
 let selected;
 let audio;
+let mixReady;
 let mix;
 let microphone;
+// Remember only previously matched scene inputs for this session so turning off
+// the primary mic cannot unexpectedly unmute a dry copy of the same device.
+const sharedMics = new WeakMap();
+function sharedMicrophone(source) {
+  if (source.master || !source.audioDevice) return false;
+  if (microphone) {
+    if (source.audioDevice !== microphone.audioDevice) {
+      sharedMics.delete(source);
+      return false;
+    }
+    sharedMics.set(source, source.audioDevice);
+  }
+  return sharedMics.get(source) === source.audioDevice;
+}
 let microphoneEnabled = true;
 let engineReady = false;
 const outputButtons = document.querySelectorAll('[data-output]');
+const recDelay = $('#rec-delay');
+try { recDelay.checked = localStorage.getItem('masterrec-rec-delay') !== 'off'; } catch {}
+recDelay.onchange = () => {
+  try { localStorage.setItem('masterrec-rec-delay', recDelay.checked ? 'on' : 'off'); } catch {}
+};
+const records = mode => mode === 'record' || mode === 'both';
 const sceneControls = ['#scenes', '#new-scene', '#copy-scene', '#rename-scene', '#open-sources'].map($);
 
 async function request(path, method = 'GET', body, signal) {
+  const keepalive = path === 'tab-focus' && body?.action === 'release';
   const headers = { 'x-masterrec-token': token };
   if (body !== undefined && !(body instanceof Blob)) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
-  const timeout = AbortSignal.timeout(20000);
-  const response = await fetch(`/api/${path}`, { method, headers, body, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+  const timeout = AbortSignal.timeout(path === 'recording-folder' ? 125000 : path === 'video-compatible' ? 1800000 : 20000);
+  const response = await fetch(`/api/${path}`, { method, headers, body, keepalive, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   if (response.status === 204) return;
+  if (response.ok && path === 'video-compatible') return response.blob();
   if (response.ok && response.headers.get('content-type') === 'audio/wav') return response.arrayBuffer();
   if (response.ok && response.headers.get('content-type')?.startsWith('image/')) return response.blob();
   const result = await response.json();
-  if (!response.ok) throw new Error(result.message);
+  if (!response.ok) throw Object.assign(new Error(result.message), { status: response.status });
   return result;
 }
 
@@ -133,6 +161,7 @@ const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.se
 const cameraRunning = layout => Boolean(layout.cameraStarting || layout.cameraSession);
 const verticalWindowOpen = layout => Boolean(layout.projector && !layout.projector.window.closed);
 const hasProgramOutput = layout => Boolean(layout.session || layout.cameraSession || verticalWindowOpen(layout));
+const voice = createVoice({ save:queueSave, busy:() => [...layouts.values()].some(l => outputRunning(l) || cameraRunning(l) || verticalWindowOpen(l)) });
 const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
   source.boxes[layout.format].visible && (isCanvasWidget(source.kind) || (isVisual(source) && source.media)));
@@ -153,6 +182,9 @@ function outputAction(button) {
   const stop = stopping ? outputs.filter(layout => !outputStopping(layout)) : [];
   const enabled = stopping ? stop.length > 0 : !outputs.some(outputStopping) && start.every(canStartOutput);
   const label = both ? 'ambas salidas' : `salida ${outputs[0].title.toLowerCase()}`;
+  if (stopping && outputs.every(item => item.starting?.countdown)) {
+    return { start, stop, stopping, enabled, text: 'Cancelar ' + label };
+  }
   return { start, stop, enabled, stopping, text: `${stopping ? enabled ? 'Detener' : 'Deteniendo' : 'Iniciar'} ${label}` };
 }
 
@@ -171,6 +203,8 @@ function updateUploadEstimate() {
 
 function updateOutputButtons() {
   updateUploadEstimate();
+  updateCaptureButton();
+  voice.controls();
   $('#follower-test').disabled = [...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout));
   for (const button of outputButtons) {
     const { enabled, stopping, text } = outputAction(button);
@@ -182,6 +216,7 @@ function updateOutputButtons() {
   const vertical = layouts.get('vertical');
   if (!vertical) return;
   const active = cameraRunning(vertical);
+  vertical.element.querySelector('.external-audio').hidden = !active && !verticalWindowOpen(vertical);
   const stopping = vertical.cameraStarting?.cancelled || vertical.cameraSession?.stopping;
   const label = active ? 'Detener cámara virtual' : 'Activar cámara virtual';
   vertical.cameraButton.setAttribute('aria-pressed', active);
@@ -275,8 +310,8 @@ function refreshSceneOutputs() {
 }
 
 function snapshot() {
-  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop }) =>
-    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop }));
+  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop, playlist }) =>
+    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop, playlist }));
 }
 
 const layoutHistory = new WeakMap();
@@ -356,7 +391,8 @@ function saveNow() {
   if (!restored || switchingScene || !sceneId) return;
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
-    direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled })
+    episodes: episodes.serialize(), direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled,
+    voice:voice.serialize() })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -379,6 +415,91 @@ const streamTools = createStreamTools({ sound: wheelSound, fire: event => direct
 const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages, messageReceived: streamTools.vote,
   followerReceived: item => { followerAlerts.push(item); direction.fire('follower'); }, sessionChanged: followerAlerts.reset });
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave });
+const multimedia = createMultimedia({
+  currentScene, sources, layouts, liveSources, library, addMedia, save: queueSave, releaseSource, drawLayer, scenes, request,
+  refresh() { renderSources(); queueSave(); },
+  applyFrame(scene, source, drafts, dirty) {
+    const apply = () => {
+      for (const format of dirty) {
+        const { x, y, w, h, fit, content, crop } = drafts[format];
+        const box = source.boxes[format];
+        Object.assign(box, { x, y, w, h, fit, crop: structuredClone(crop) });
+        if (content) box.content = structuredClone(content);
+        else delete box.content;
+      }
+    };
+    if (scene === currentScene()) editLayout(apply);
+    else apply();
+    renderSources();
+    queueSave();
+  },
+  removeWidget(scene, source) {
+    const refs = episodes.widgetReferences(source.id);
+    if ([...layouts.values()].some(l => l.program?.layers.some(item => item.source.id === source.id))) {
+      throw new Error('Este widget sigue en una salida retenida. Cambia esa salida antes de quitarlo.');
+    }
+    if (!confirm('¿Eliminar «' + source.name + '» de «' + scene.name + '»? Se quitarán sus acciones en ' +
+      refs.count + ' segmentos de la biblioteca. Los archivos se conservarán.')) return;
+    refs.clear();
+    if (scene === currentScene()) return removeSource(source);
+    scene.layers = scene.layers.filter(layer => layer.id !== source.id);
+    multimedia.remove(source);
+    const live = liveSources.get(source.id);
+    if (live) releaseSource(live);
+    liveSources.delete(source.id);
+    episodes.refreshWidgets();
+    queueSave();
+  },
+  attachAudio(source, stream) {
+    prepareAudio();
+    if (stream) connectAudio(source, stream);
+    else {
+      source.audio = audio.createMediaElementSource(source.media);
+      routeAudio(source);
+    }
+    void audio.resume();
+  },
+  add(scene, formats) {
+    const layers = scene === currentScene() ? sources : scene.layers;
+    let number = 1;
+    while (layers.some(s => s.name === 'Multimedia ' + number)) number++;
+    const source = { id: crypto.randomUUID(), kind: 'multimedia', name: 'Multimedia ' + number,
+      level: 100, audible: true, monitor: true, playlist: [], boxes: {} };
+    for (const key of layouts.keys()) {
+      const rect = key === 'horizontal' ? { x: 36, y: 18, w: 63, h: 64 } : { x: 3, y: 42, w: 94, h: 54 };
+      source.boxes[key] = { ...rect, visible: true, included: formats ? formats.includes(key) : scene.outputs[key].enabled,
+        fit: 'contain', crop: emptyCrop(), order: Math.max(-1, ...layers.map(l => l.boxes[key]?.order ?? -1)) + 1 };
+    }
+    if (scene === currentScene()) addSource(source, formats);
+    else layers.push(source);
+    episodes.refreshWidgets();
+    queueSave();
+    return source;
+  }
+});
+const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave, locked: () => switchingScene || outputsStarting() });
+function sharedScreens() {
+  return [...liveSources.values()].filter(s => s.kind === 'screen' && s.stream);
+}
+function updateCaptureButton() {
+  const button = $('#release-captures');
+  const count = multimedia.captureCount + sharedScreens().length;
+  button.hidden = !count;
+  button.textContent = 'Liberar capturas (' + count + ')';
+  button.disabled = switchingScene || [...layouts.values()].some(l => outputRunning(l) || cameraRunning(l) || verticalWindowOpen(l));
+}
+function releaseCaptures() {
+  multimedia.releaseCaptures();
+  for (const source of sharedScreens()) releaseSource(source);
+}
+$('#release-captures').onclick = () => {
+  updateCaptureButton();
+  if ($('#release-captures').disabled) return;
+  releaseCaptures();
+  renderSources();
+  episodes.refreshWidgets();
+  feedback('Capturas detenidas. Puedes reconectar cada ventana desde Guion o Fuentes.');
+};
 const direction = createDirection({
   scene: currentScene, scenes, layouts, sources, ordered, visual: isVisual, edit: editLayout,
   save: queueSave, switchScene, locked: () => switchingScene || outputsStarting(),
@@ -403,7 +524,6 @@ const direction = createDirection({
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
 $('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
 $('#follower-configure').addEventListener('click', () => chatWidget.open());
-$('#open-stream-tools').addEventListener('click', streamTools.open);
 
 function isCanvasWidget(kind) {
   return ['text', 'ticker', 'chat', 'followers'].includes(kind) || isStreamTool(kind);
@@ -415,7 +535,7 @@ function paintOverlay(layout) {
   overlay.hidden = !isPresent(layout.format) || !box?.visible || box.included === false || !isVisual(selected) || $('#edit-format').value !== layout.format;
   if (overlay.hidden) return;
   const trimming = !isCanvasWidget(selected.kind) && (cropMode || altHeld || layout.trimming);
-  const rect = trimming ? sourcePlacement(box, layout.canvas, selected.media)?.visible ?? box : box;
+  const rect = sourcePlacement(box, layout.canvas, selected.media)?.visible ?? box;
   Object.assign(overlay.style, { left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%` });
   overlay.dataset.crop = trimming;
 }
@@ -435,7 +555,7 @@ function clearSelection() {
 
 document.addEventListener('click', event => {
   if (event.button === 0 && !event.composedPath().some(node =>
-    node instanceof Element && node.matches('.screen, .sources, #avatar-controls, #preview-controls, dialog, #undo-layout, #redo-layout, .vertical-window')
+    node instanceof Element && node.matches('.screen, .sources, .media-panel, #live-rail, dialog, #undo-layout, #redo-layout, .vertical-window')
   )) clearSelection();
 });
 document.addEventListener('keydown', event => {
@@ -450,8 +570,44 @@ window.addEventListener('keydown', event => { if (event.key === 'Alt') setAlt(tr
 window.addEventListener('keyup', event => { if (event.key === 'Alt') setAlt(false); });
 window.addEventListener('blur', () => setAlt(false));
 
+let pointerLayout, pointerSpot;
+function pointFrom(layout) {
+  pointerSpot = null;
+  pointerLayout = layout;
+  for (const item of layouts.values()) {
+    item.screen.toggleAttribute('data-pointing', item === layout);
+    item.element.querySelector('.pointer-tool').setAttribute('aria-pressed', item === layout);
+  }
+}
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && pointerLayout) pointFrom(null);
+});
+window.addEventListener('blur', () => { pointerSpot = null; });
+
 function editingView(layout) {
   const { canvas, screen, frame, overlay } = layout;
+  layout.element.querySelector('.pointer-tool').onclick = () => pointFrom(pointerLayout === layout ? null : layout);
+  screen.addEventListener('pointerleave', () => { if (pointerLayout === layout) pointerSpot = null; });
+  screen.addEventListener('pointermove', event => {
+    if (pointerLayout !== layout) return;
+    pointerSpot = null;
+    const bounds = canvas.getBoundingClientRect();
+    const x = 100 * (event.clientX - bounds.left) / bounds.width;
+    const y = 100 * (event.clientY - bounds.top) / bounds.height;
+    if (x < 0 || x > 100 || y < 0 || y > 100) return;
+    const layers = layout.program?.layers ?? ordered(layout.format);
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const source = layers[i].source ?? layers[i];
+      const box = layers[i].box ?? source.boxes[layout.format];
+      if (!box.visible || !['multimedia','screen','video','image'].includes(source.kind)) continue;
+      const placement = sourcePlacement(box, canvas, source.media);
+      if (!placement) continue;
+      const { raw, visible:v } = placement;
+      if (x < v.x || x > v.x + v.w || y < v.y || y > v.y + v.h) continue;
+      pointerSpot = { media: source.media, x: (x - raw.x) / raw.w, y: (y - raw.y) / raw.h };
+      break;
+    }
+  });
   const guides = frame.querySelector('.alignment-guides');
   const [verticalGuide, horizontalGuide] = guides.children;
   const measure = screen.querySelector('.alignment-measure');
@@ -489,6 +645,7 @@ function editingView(layout) {
     overlay.append(grip);
   }
   screen.addEventListener('pointerdown', event => {
+    if (pointerLayout === layout) { event.preventDefault(); return; }
     if (drag || ![0, 1].includes(event.button) || !isPresent(layout.format)) return;
     if (event.button === 1) {
       event.preventDefault();
@@ -538,7 +695,7 @@ function editingView(layout) {
       applyView();
       return;
     }
-    const { box, original, bounds, placement, x, y, handle } = drag;
+    const { bounds, placement, x, y, handle } = drag;
     const dx = (event.clientX - bounds.left) * 100 / bounds.width - x;
     const dy = (event.clientY - bounds.top) * 100 / bounds.height - y;
     if (drag.alert) {
@@ -550,19 +707,9 @@ function editingView(layout) {
       drag.kind = placement && (drag.crop || event.altKey) ? 'crop' : handle ? 'resize' : 'move';
       layout.trimming = drag.kind === 'crop';
     }
-    if (drag.kind === 'crop') {
-      trimByDrag(box, placement, handle ?? nearestEdge(placement.visible, x, y, bounds), dx, dy);
-    } else if (drag.kind === 'resize') {
-      resizeBox(box, original, handle, dx, dy, event.shiftKey ? placement : null);
-    } else {
-      const visible = placement?.visible ?? original;
-      const rect = { ...visible, x: visible.x + dx, y: visible.y + dy };
-      const snap = snapPlacement(rect, bounds, drag.snap);
-      drag.snap = snap;
-      box.x = original.x + dx + snap.x.shift;
-      box.y = original.y + dy + snap.y.shift;
-      rect.x += snap.x.shift;
-      rect.y += snap.y.shift;
+    const rect = dragPicture(drag, dx, dy, event.shiftKey);
+    if (rect) {
+      const snap = drag.snap;
       verticalGuide.style.left = `${snap.x.guide ?? 50}%`;
       horizontalGuide.style.top = `${snap.y.guide ?? 50}%`;
       verticalGuide.dataset.snapped = snap.x.guide !== null;
@@ -672,11 +819,35 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
 
 function prepareAudio() {
   if (!audio) {
-    audio = new AudioContext();
+    audio = new AudioContext({ sampleRate:48000 });
     mix = audio.createGain();
     layouts.forEach(layout => {
-      layout.audioOutput = audio.createMediaStreamDestination();
+      layout.audioOutput = audio.createGain();
+      layout.recordBus = audio.createMediaStreamDestination();
       mix.connect(layout.audioOutput);
+    });
+    mixReady = voice.prepare(audio).then(available => {
+      for (const { audioOutput, recordBus } of layouts.values()) {
+        const fallback = () => {
+          audioOutput.disconnect();
+          const compressor = audio.createDynamicsCompressor();
+          compressor.threshold.value = -4;
+          compressor.knee.value = 0;
+          compressor.ratio.value = 20;
+          compressor.attack.value = .001;
+          compressor.release.value = .15;
+          audioOutput.connect(compressor).connect(recordBus);
+          feedback('Protección de mezcla en modo de compatibilidad.', true);
+        };
+        if (!available) { fallback(); continue; }
+        try {
+          const limiter = new AudioWorkletNode(audio, 'masterrec-mix', {
+            channelCount:2, channelCountMode:'explicit', outputChannelCount:[2]
+          });
+          limiter.onprocessorerror = fallback;
+          audioOutput.connect(limiter).connect(recordBus);
+        } catch { fallback(); }
+      }
     });
     syncMusic();
   }
@@ -701,7 +872,8 @@ function routeAudio(source) {
   source.meter = audio.createAnalyser();
   source.meter.fftSize = 256;
   source.samples = new Float32Array(source.meter.fftSize);
-  source.audio.connect(source.meter);
+  if (source.master) voice.attach(source);
+  else source.audio.connect(source.meter);
   source.meter.connect(source.headphones).connect(audio.destination);
   source.routes = new Map();
   layouts.forEach(layout => {
@@ -740,6 +912,7 @@ function isVisual(source) {
 }
 
 function releaseSource(source) {
+  if (source.master) voice.detach();
   avatarControls.detach(source);
   if (source.stream) source.stream.getTracks().forEach(track => track.stop());
   if (source.media instanceof HTMLMediaElement) source.media.pause();
@@ -800,10 +973,11 @@ async function useStream(source, stream, current) {
 async function capture(kind, previous, formats) {
   void ensureAudio();
   const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: 30, max: 30 } }, audio: { restrictOwnAudio: true },
+    video: displayVideo(), audio: { restrictOwnAudio: true },
     selfBrowserSurface: 'exclude', systemAudio: 'exclude', windowAudio: 'window', surfaceSwitching: 'exclude'
   });
   const source = previous || { kind, name: captureNames[kind], level: 100, audible: false };
+  for (const track of stream.getVideoTracks()) track.contentHint = 'motion';
   await useStream(source, stream);
   if (previous) renderSources();
   else addSource(source, formats);
@@ -882,6 +1056,7 @@ for (const button of document.querySelectorAll('[data-add]')) {
     if (kind === 'media') return $('#media').click();
     const formats = addFormats();
     $('#source-dialog').close();
+    if (kind === 'multimedia') return multimedia.add(currentScene(), formats);
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
     if (kind === 'ticker') return addSource({ kind, name: 'Cinta de noticias', text: '' }, formats);
     if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
@@ -925,7 +1100,9 @@ async function mediaElement(source) {
       media.playsInline = true;
       source.audio = audio.createMediaElementSource(media);
       routeAudio(source);
-      if (source.kind === 'video') await media.play().catch(() => {});
+      if (source.kind === 'video') await media.play().catch(error => {
+        if (error.name !== 'NotAllowedError') throw error;
+      });
     }
   } catch (error) {
     releaseSource(source);
@@ -945,16 +1122,27 @@ async function addFromLibrary(asset, formats) {
   feedback('Archivo añadido.');
 }
 
+$('#media').accept += ',' + videoExtensions;
 $('#media').addEventListener('change', async event => {
   const [file] = event.target.files;
   event.target.value = '';
   if (!file) return;
   const formats = addFormats();
   try {
-    const asset = await addMedia(file);
+    const scene = currentScene();
+    const progress = message => { $('#media-progress').textContent = message; };
+    progress('Abriendo archivo…');
+    const asset = await addMedia(await prepareImport(file, request, progress));
     library.set(asset.id, asset);
+    if (scene !== currentScene() || !$('#source-dialog').open) {
+      feedback('Archivo guardado en la biblioteca. Añádelo a la escena cuando quieras.');
+      return;
+    }
     await addFromLibrary(asset, formats);
-  } catch (error) { feedback(`No se pudo abrir el archivo: ${error.message}`, true); }
+  } catch (error) {
+    $('#source-dialog').close();
+    feedback(`No se pudo abrir el archivo: ${error.message}`, true);
+  } finally { $('#media-progress').textContent = ''; }
 });
 
 $('#reuse-media').addEventListener('click', () => void addFromLibrary(library.get($('#media-library').value), addFormats())
@@ -964,8 +1152,9 @@ $('#reuse-source').addEventListener('click', async () => {
   const saved = reusableSources().get($('#source-library').value);
   if (!saved) return;
   const formats = addFormats();
-  const source = liveSources.get(saved.id) ?? {};
+  const source = saved.kind === 'multimedia' ? {} : liveSources.get(saved.id) ?? {};
   Object.assign(source, structuredClone(saved));
+  if (source.kind === 'multimedia') source.id = crypto.randomUUID();
   for (const format of layouts.keys()) source.boxes[format].order = (ordered(format).at(-1)?.boxes[format].order ?? -1) + 1;
   try {
     if (source.asset && !source.media) await mediaElement(source);
@@ -1203,16 +1392,20 @@ async function startMic() {
   try {
     prepareAudio();
     void audio.resume().catch(() => {});
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ready = voice.prepare(audio);
+    stream = await navigator.mediaDevices.getUserMedia({ audio:voice.constraints() });
+    await ready;
     const input = { stream, name: 'Micrófono', level: 100, audible: true, master: true };
     connectAudio(input, stream);
     microphone = input;
     setMic(true);
     renderMixer();
     stream.getAudioTracks()[0].addEventListener('ended', () => {
+      if (microphone !== input) return;
       releaseSource(input);
       if (microphone === input) microphone = null;
       setMic(Boolean(microphone));
+      voice.ended();
       renderMixer();
     }, { once: true });
   } catch (error) {
@@ -1238,6 +1431,7 @@ function removeSource(source) {
   const index = sources.indexOf(source);
   if (index < 0) return;
   sources.splice(index, 1);
+  if (source.kind === 'multimedia') multimedia.remove(source);
   if (![...scenes.values()].some(scene => scene.id !== sceneId && scene.layers.some(layer => layer.id === source.id)) &&
     ![...layouts.values()].some(layout => layout.program?.layers.some(layer => layer.source === source))) {
     releaseSource(source);
@@ -1276,6 +1470,9 @@ function applyVolume() {
       const input = source.master ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
         isPresent(format) && sources.includes(source) && included(source, format) ? source : null;
       if (!input?.audible) continue;
+      // A louder scene copy of the primary mic would bypass the effects and mute.
+      if (sharedMicrophone(source)) continue;
+      if (source.kind === 'multimedia' && !(input.box ?? source.boxes[format]).visible) continue;
       const level = input.level / 100;
       const factor = source.master || source.kind === 'audioinput' ? 1 : direction.gain(layout);
       choose(track, source, level * factor, source.routes.get(format));
@@ -1297,6 +1494,12 @@ function renderMixer() {
     row.className = 'mixer-row';
     const name = document.createElement('span');
     name.textContent = source.name;
+    if (sharedMicrophone(source)) {
+      source.meterElement = undefined;
+      name.textContent += microphone ? ' · Usa el micrófono principal' : ' · Micrófono principal apagado';
+      row.append(name);
+      return row;
+    }
     const mute = document.createElement('button');
     mute.type = 'button';
     const updateMute = () => { mute.textContent = source.audible ? 'Silenciar' : 'Activar'; mute.setAttribute('aria-pressed', !source.audible); };
@@ -1412,20 +1615,29 @@ function sourceVisibility(source) {
     const show = !formats.some(format => source.boxes[format].visible);
     direction.visibility(source, show, formats);
     editLayout(() => { for (const format of formats) source.boxes[format].visible = show; });
-    refresh();
-    if (source.kind === 'wheel') direction.refresh();
-    renderLayer();
-    updateOutputButtons();
+    renderSources();
   });
   refresh();
   return group;
 }
 
 function renderSources() {
+  multimedia.scenePanel();
+  episodes.refreshWidgets();
   ticker.sync(currentScene(), sources, streamTools.clock);
   avatarControls.update(sources.some(source => source.kind === 'avatar'));
   direction.refresh();
   const format = $('#edit-format').value;
+  const widgets = sources.filter(source => (isCanvasWidget(source.kind) || source.kind === 'multimedia') && [...layouts.keys()].some(format => isPresent(format) && included(source, format)));
+  $('#quick-poll').hidden = !widgets.some(source => source.kind === 'poll');
+  $('#quick-widgets').replaceChildren(...widgets.map(source => {
+    const row = document.createElement('div');
+    row.className = 'live-buttons';
+    const label = document.createElement('span');
+    label.textContent = source.name;
+    row.append(label, sourceVisibility(source));
+    return row;
+  }));
   const panel = $('#sources');
   panel.replaceChildren(...ordered(format).reverse().map(source => {
     const row = document.createElement('div');
@@ -1553,6 +1765,7 @@ function renderLayer() {
   $('#layer').hidden = !selected || !included(selected, $('#edit-format').value);
   layouts.forEach(paintOverlay);
   if ($('#layer').hidden) return;
+  multimedia.controls(selected);
   const box = selectedBox();
   const precise = value => Math.round(value * 10) / 10;
   for (const input of geometry) input.value = precise(box[input.dataset.geometry]);
@@ -1692,7 +1905,12 @@ $('#reconnect-source').addEventListener('click', async () => {
   } catch (error) { feedback(error.message, true); }
 });
 $('#manual-avatar').addEventListener('click', () => void capture('avatar', selected).catch(error => feedback(error.message, true)));
-$('#remove').addEventListener('click', () => removeSource(selected));
+$('#remove').addEventListener('click', () => {
+  if (selected?.kind === 'multimedia') {
+    try { multimedia.removeWidget(currentScene(), selected); }
+    catch (error) { feedback(error.message, true); }
+  } else removeSource(selected);
+});
 for (const [id, delta] of [['raise', 1], ['lower', -1]]) $(`#${id}`).addEventListener('click', () => {
   const format = $('#edit-format').value;
   reorder(selected, ordered(format).indexOf(selected) + delta, format);
@@ -1723,6 +1941,20 @@ function drawLayer(context, canvas, source, box, text, chat) {
     drawTitle(context, source, box, text, x, y, w, h);
     return;
   }
+  if (source.previousMedia) {
+    const t = Math.min(1, Math.max(0, (performance.now() - source.fadeStart) / 400));
+    context.save();
+    try {
+      context.globalAlpha *= 1 - t;
+      drawLayer(context, canvas, { media: source.previousMedia }, box, text, chat);
+    } finally { context.restore(); }
+    context.save();
+    try {
+      context.globalAlpha *= t;
+      drawLayer(context, canvas, { media: source.media }, box, text, chat);
+    } finally { context.restore(); }
+    return;
+  }
   const media = source.media;
   const placement = sourcePlacement(box, canvas, media);
   if (!placement || (media instanceof HTMLVideoElement && media.readyState < 2)) return;
@@ -1738,7 +1970,8 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const dw = area.w * canvas.width / 100, dh = area.h * canvas.height / 100;
   const effects = box.effects;
   const decorated = effects?.circle || effects?.frameId;
-  if (!decorated && dx >= x && dy >= y && dx + dw <= x + w && dy + dh <= y + h) {
+  const spot = pointerSpot?.media === media ? pointerSpot : null;
+  if (!spot && !decorated && dx >= x && dy >= y && dx + dw <= x + w && dy + dh <= y + h) {
     context.drawImage(media, sx, sy, sw, sh, dx, dy, dw, dh);
     return;
   }
@@ -1753,6 +1986,27 @@ function drawLayer(context, canvas, source, box, text, chat) {
         w: visible.w * canvas.width / 100, h: visible.h * canvas.height / 100
       }, effects, frameImage(effects.frameId));
     } else context.drawImage(media, sx, sy, sw, sh, dx, dy, dw, dh);
+    if (spot) {
+      const { raw } = placement;
+      const px = raw.x + raw.w * spot.x, py = raw.y + raw.h * spot.y;
+      if (px < visible.x || py < visible.y || px > visible.x + visible.w || py > visible.y + visible.h) return;
+      context.translate(px * canvas.width / 100, py * canvas.height / 100);
+      const radius = Math.min(canvas.width, canvas.height) * .016;
+      context.beginPath();
+      context.arc(0, 0, radius, 0, 2 * Math.PI);
+      context.fillStyle = 'rgba(255,210,0,.30)';
+      context.fill();
+      context.lineWidth = radius * .32;
+      context.strokeStyle = '#151515';
+      context.stroke();
+      context.lineWidth = radius * .17;
+      context.strokeStyle = '#ffdb25';
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, radius * .22, 0, 2 * Math.PI);
+      context.fillStyle = '#ffdb25';
+      context.fill();
+    }
   } finally { context.restore(); }
 }
 
@@ -1825,13 +2079,14 @@ function renderScenes() {
   $('#scenes').replaceChildren(...[...scenes.values()].map(scene => new Option(scene.name, scene.id, false, scene.id === sceneId)));
 }
 
-async function switchScene(id, fromCue = false) {
+async function switchScene(id, fromCue = false, entry, applyWidgets) {
   if (!scenes.has(id) || switchingScene || outputsStarting()) return;
+  pointerSpot = null;
   const previous = currentScene();
   const scene = scenes.get(id);
   if (previous) {
     if (!fromCue) direction.cancel(true);
-    direction.prepare(scene);
+    direction.prepare(scene, entry);
     previous.layers = snapshot();
     updatePrograms(previous, scene.outputs);
   }
@@ -1854,6 +2109,8 @@ async function switchScene(id, fromCue = false) {
     syncMusic();
     selected = sources.at(-1);
     cropMode = false;
+    // Install predecoded media before yielding to file or hardware reconnection.
+    applyWidgets?.();
     const missing = next.filter(source => source.asset && !source.media);
     const loaded = await Promise.allSettled(missing.map(mediaElement));
     if (loaded.some(result => result.status === 'rejected')) feedback('Uno o más archivos de esta escena no se pudieron cargar.', true);
@@ -1870,6 +2127,8 @@ async function switchScene(id, fromCue = false) {
   } finally {
     direction.ready();
     switchingScene = false;
+    multimedia.pauseInactive();
+    episodes.refresh();
     refreshHistory();
     updateSceneControls();
     updateOutputButtons();
@@ -1914,6 +2173,7 @@ $('#scene-form').addEventListener('submit', async event => {
     direction.cancel(true);
     updatePrograms(previous, outputs);
     previous.name = name;
+    episodes.refresh();
     previous.outputs = outputs;
     renderScenes();
     refreshSceneOutputs();
@@ -1923,15 +2183,19 @@ $('#scene-form').addEventListener('submit', async event => {
   }
   const id = crypto.randomUUID();
   const copy = sceneOperation === 'copy';
-  scenes.set(id, { id, name, outputs, layers: copy ? snapshot() : [],
+  const layers = copy ? snapshot() : [];
+  for (const layer of layers) if (layer.kind === 'multimedia') layer.id = crypto.randomUUID();
+  scenes.set(id, { id, name, outputs, layers,
+    entry: copy ? structuredClone(previous.entry) : undefined,
     music: copy ? structuredClone(previous.music) : {}, streamTools: copy ? structuredClone(previous.streamTools) : {} });
   await switchScene(id);
 });
 
 // Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
-const framePeriod = 1000 / 30;
+const isStreaming = layout => layout.session?.mode === 'stream' || layout.session?.mode === 'both';
 let nextFrame = performance.now() + framePeriod;
 let previewTick = 0;
+let reducePreviewUntil = 0;
 let previewRequest;
 
 function openVerticalWindow(layout) {
@@ -1976,12 +2240,14 @@ function openVerticalWindow(layout) {
   };
   report();
   layout.windowButton.setAttribute('aria-pressed', 'true');
+  updateOutputButtons();
   popup.addEventListener('pagehide', () => {
     if (layout.projector !== projector) return;
     layout.projector = null;
     status.textContent = '';
     if (!hasProgramOutput(layout)) layout.program = null;
     layout.windowButton.setAttribute('aria-pressed', 'false');
+    updateOutputButtons();
   }, { once: true });
   popup.focus();
 }
@@ -2036,10 +2302,20 @@ function paintAlertHandle(layout) {
   for (const key of ['left', 'top', 'width', 'height']) handle.style[key] = rect[key] * 100 + '%';
 }
 
-function paintPreviews() {
+function paintPreviews(copiesOnly = false) {
   previewRequest = undefined;
+  const now = performance.now();
   for (const layout of layouts.values()) {
     if (!isPresent(layout.format) && !hasProgramOutput(layout)) continue;
+    const session = layout.session;
+    if (copiesOnly && !session) continue;
+    if (session && !session.stopping) {
+      if (session.previewLast && now - session.previewLast < 1000) {
+        session.previewMs = (session.previewMs ?? 0) + now - session.previewLast;
+        session.previewFrames = (session.previewFrames ?? 0) + 1;
+      }
+      session.previewLast = now;
+    }
     const canvas = verticalWindowOpen(layout) ? layout.projector.context.canvas :
       layout.session?.context.canvas ?? layout.cameraSession?.context.canvas;
     sizePreview(layout, !!canvas);
@@ -2052,6 +2328,12 @@ function markFrame(session) {
   const now = performance.now();
   if (session.lastFrame !== undefined) {
     const gap = Math.round(now - session.lastFrame);
+    if (gap >= 50) {
+      session.pauses = (session.pauses ?? 0) + 1;
+      // One late frame should not slow both previews for several seconds.
+      if (gap >= 100 || now - session.lastPause < 1000) reducePreviewUntil = now + 2000;
+      session.lastPause = now;
+    }
     session.maxFrameGap = Math.max(session.maxFrameGap ?? 0, gap);
     session.recentFrameGap = Math.max(session.recentFrameGap ?? 0, gap);
   }
@@ -2099,9 +2381,14 @@ function drawFrame() {
     }
     if (!windowFirst) paintVerticalWindow(layout, program?.canvas ?? cameraCanvas);
   }
-  previewTick = (previewTick + 1) % 3;
-  if (!document.hidden && (!programActive || previewTick === 0) && previewRequest === undefined) {
-    previewRequest = requestAnimationFrame(paintPreviews);
+  previewTick = (previewTick + 1) % 6;
+  // Only refresh copies at full cadence. Avoid recomposing idle scenes for extra preview frames.
+  const streaming = isStreaming(horizontal) || isStreaming(vertical);
+  const stride = previewStride(streaming, performance.now() < reducePreviewUntil,
+    cameraActive || !(horizontal.session || vertical.session));
+  if (!document.hidden && (!programActive || previewTick % stride === 0) && previewRequest === undefined) {
+    const copiesOnly = programActive && stride === 1 && previewTick % 3 !== 0;
+    previewRequest = requestAnimationFrame(() => paintPreviews(copiesOnly));
   }
   const now = performance.now();
   // A slightly late frame can resume immediately. Never accumulate catch-up work.
@@ -2189,20 +2476,22 @@ async function beginOutput(layout, starting, camera = false) {
     let [videoTrack] = stream.getVideoTracks();
     if (typeof videoTrack.requestFrame !== 'function') {
       videoTrack.stop();
-      stream = canvas.captureStream(30);
+      stream = canvas.captureStream(programFps);
       [videoTrack] = stream.getVideoTracks();
     }
-    if (!camera) stream.addTrack(layout.audioOutput.stream.getAudioTracks()[0].clone());
-    const videoBitsPerSecond = videoQuality === 1080 ? 14_000_000 : 7_000_000;
+    if (!camera) stream.addTrack(layout.recordBus.stream.getAudioTracks()[0].clone());
+    const captureOptions = camera ? {} : { audioBitsPerSecond:192000 };
+    const videoBitsPerSecond = captureBitrate(videoQuality, records(mode));
     const useMp4 = cameraMp4 || (!camera && MediaRecorder.isTypeSupported(avcCaptureMime));
     if (useMp4) {
       try {
-        recorder = new MediaRecorder(stream, { mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
+        recorder = new MediaRecorder(stream, { ...captureOptions, mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
       } catch {}
     }
     const input = recorder ? 'mp4' : 'webm';
-    recorder ??= new MediaRecorder(stream, { mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
+    recorder ??= new MediaRecorder(stream, { ...captureOptions, mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
     output = await request('output', 'POST', { format: layout.format, quality: videoQuality, record: ['record', 'both'].includes(mode), camera,
+      episode: ['record', 'both'].includes(mode) ? starting.episode : undefined,
       streamQuality: lowerStreamResolution ? 720 : undefined,
       streamBitrate: destinations.length && settings.streamBitrate ? Number(settings.streamBitrate) : undefined,
       input,
@@ -2217,6 +2506,7 @@ async function beginOutput(layout, starting, camera = false) {
     recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
     recorder.start(camera ? 80 : 300);
     if (!camera) {
+      layout.element.querySelector('.rec-badge').hidden = !records(mode);
       for (const input of [layout.mode, layout.quality, layout.streamQuality, layout.streamBitrate]) input.disabled = true;
       streamDestinations.render(layout, settings, true);
       layout.stop.hidden = false;
@@ -2236,13 +2526,18 @@ async function endOutput(layout, camera = false) {
   const session = layout[slot];
   if (!session || session.stopping) return;
   session.stopping = true;
-  if (!camera) layout.stop.disabled = true;
+  if (!camera) {
+    layout.stop.disabled = true;
+    layout.element.querySelector('.rec-badge').hidden = true;
+  }
   outputStatus(layout, camera ? 'Deteniendo cámara…' : 'Finalizando…', '', camera);
   updateOutputButtons();
   try {
     await drainOutput(session);
     const result = await request(`output/${session.id}/stop`, 'POST', {
-      maxFrameGap: session.maxFrameGap, inputBacklog: session.inputBacklog
+      maxFrameGap: session.maxFrameGap, inputBacklog: session.inputBacklog, pauses: session.pauses ?? 0,
+      previewFps: session.previewMs ? session.previewFrames * 1000 / session.previewMs : undefined,
+      displayFps: session.displayMs ? session.displayFrames * 1000 / session.displayMs : undefined
     });
     if (session.error || result.state !== 'finished') throw new Error(session.error || result.message || 'Salida interrumpida.');
     const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
@@ -2289,6 +2584,7 @@ function stopOutput(layout, camera = false) {
   if (starting) {
     if (starting.cancelled) return;
     starting.cancelled = true;
+    starting.cancelCountdown?.();
     outputStatus(layout, 'Cancelando inicio…', '', camera);
     updateOutputButtons();
   } else void endOutput(layout, camera);
@@ -2302,6 +2598,62 @@ function toggleCamera(layout) {
   updateSceneControls();
   updateOutputButtons();
   void startFormat(layout, undefined, true);
+}
+
+// Initialize the browser's video encoder with blank frames only. No user tracks or disk writes.
+function warmVideo(layout) {
+  let stream, recorder, timer;
+  const stop = () => {
+    clearInterval(timer);
+    if (recorder?.state === 'recording') recorder.stop();
+    stream?.getTracks().forEach(track => track.stop());
+  };
+  try {
+    if (!records(layout.mode.value) || [...layouts.values()].some(l => l.session || cameraRunning(l)) ||
+        !MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')) return stop;
+    const canvas = document.createElement('canvas');
+    const short = Number(layout.quality.value), long = short === 1080 ? 1920 : 1280;
+    canvas.width = layout.format === 'vertical' ? short : long;
+    canvas.height = layout.format === 'vertical' ? long : short;
+    const ctx = canvas.getContext('2d', { alpha:false });
+    stream = canvas.captureStream(10);
+    recorder = new MediaRecorder(stream, { mimeType: 'video/mp4;codecs=avc1' });
+    recorder.onerror = stop;
+    recorder.start();
+    timer = setInterval(() => ctx.fillRect(0, 0, canvas.width, canvas.height), 100);
+  } catch { stop(); }
+  return stop;
+}
+
+function countdown(layout, starting, deadline) {
+  const counter = layout.element.querySelector('.rec-count');
+  const stopWarmup = warmVideo(layout);
+  const warmup = setTimeout(stopWarmup, 4500);
+  return new Promise(resolve => {
+    let timer;
+    const finish = () => {
+      clearTimeout(warmup);
+      stopWarmup();
+      clearTimeout(timer);
+      counter.hidden = true;
+      starting.countdown = false;
+      delete starting.cancelCountdown;
+      if (!starting.cancelled) outputStatus(layout, 'Iniciando…');
+      updateOutputButtons();
+      resolve();
+    };
+    starting.cancelCountdown = finish;
+    function tick() {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return finish();
+      const seconds = Math.ceil(remaining / 1000);
+      counter.textContent = seconds;
+      counter.hidden = false;
+      outputStatus(layout, 'Inicio en ' + seconds + ' s');
+      timer = setTimeout(tick, Math.max(1, remaining - (seconds - 1) * 1000));
+    }
+    tick();
+  });
 }
 
 function startOutputs(outputs) {
@@ -2318,17 +2670,22 @@ function startOutputs(outputs) {
       requested.add(id);
     }
   }
+  const delayed = recDelay.checked && outputs.some(layout => records(layout.mode.value));
+  const deadline = performance.now() + 5000;
   for (const layout of outputs) {
-    layout.starting = { cancelled: false };
+    layout.starting = { cancelled: false, episode: episodes.recording(), countdown: delayed };
     syncOutput(layout, true);
     outputStatus(layout, 'Iniciando…');
   }
   updateSceneControls();
   updateOutputButtons();
-  const audioReady = ensureAudio();
-  void Promise.all(outputs.map(layout => startFormat(layout, audioReady))).then(() => {
+  const audioReady = Promise.all([ensureAudio(), mixReady]);
+  void Promise.all(outputs.map(layout => {
+    const ready = delayed ? Promise.all([audioReady, countdown(layout, layout.starting, deadline)]) : audioReady;
+    return startFormat(layout, ready);
+  })).then(() => {
     const started = outputs.filter(layout => layout.session && !layout.session.stopping);
-    direction.fire('start', new Set(started.map(layout => layout.format)));
+    if (started.length) direction.fire('start', new Set(started.map(layout => layout.format)));
   });
 }
 
@@ -2339,6 +2696,7 @@ async function startFormat(layout, audioReady, camera = false) {
     await audioReady;
     if (!starting.cancelled) await beginOutput(layout, starting, camera);
   } catch (error) {
+    starting.cancelCountdown?.();
     if (!starting.cancelled) outputStatus(layout, error.message, 'failed', camera);
   } finally {
     layout[slot] = null;
@@ -2361,6 +2719,32 @@ for (const button of outputButtons) {
   });
 }
 
+// Count frames presented by shared tabs/windows independently of the composition clock.
+function displayRates(layout, session) {
+  const layers = layout.program?.layers ?? ordered(layout.format);
+  const now = performance.now();
+  session.samples ??= new WeakMap();
+  const details = [];
+  for (const layer of layers) {
+    const source = layer.source ?? layer;
+    if (!(layer.box ?? source.boxes[layout.format]).visible) continue;
+    const media = source.media;
+    if (!media?.srcObject || !['screen','multimedia'].includes(source.kind)) continue;
+    const track = media.srcObject.getVideoTracks()[0];
+    const frames = track?.stats?.deliveredFrames ?? track?.stats?.totalFrames;
+    if (!Number.isFinite(frames)) continue;
+    const previous = session.samples.get(media);
+    session.samples.set(media, { frames, now });
+    if (!previous || now <= previous.now || now - previous.now > 5000 || frames < previous.frames) continue;
+    const elapsed = now - previous.now;
+    session.displayFrames = (session.displayFrames ?? 0) + frames - previous.frames;
+    session.displayMs = (session.displayMs ?? 0) + elapsed;
+    const fps = Math.round(1000 * (frames - previous.frames) / elapsed);
+    details.push(`Captura ${media.videoWidth}×${media.videoHeight} · ${fps} fps`);
+  }
+  return details;
+}
+
 function pollOutput(layout, camera = false) {
   const slot = camera ? 'cameraSession' : 'session';
   const session = layout[slot];
@@ -2373,7 +2757,11 @@ function pollOutput(layout, camera = false) {
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
       const details = [active];
-      if (result.streamQuality) details.push(`${result.streamQuality}p30`);
+      if (!camera && session.mode !== 'record' && failed.length < session.names.length) {
+        details.push('RTMP · ' + voice.route(microphone));
+      }
+      if (!camera) details.push(...displayRates(layout, session));
+      if (result.streamQuality) details.push(`${result.streamQuality}p${programFps}`);
       if (session.mode === 'both') {
         if (Number.isFinite(result.fps)) details.push(`Archivo: ${result.fps} fps`);
         if (failed.length < session.names.length) details.push(Number.isFinite(result.streamFps)
@@ -2397,7 +2785,12 @@ function pollOutput(layout, camera = false) {
 }
 
 setInterval(() => {
-  for (const layout of layouts.values()) pollOutput(layout);
+  const priority = [...layouts.values()].some(l => isStreaming(l) || l.cameraSession)
+    || performance.now() < reducePreviewUntil;
+  for (const layout of layouts.values()) {
+    layout.element.querySelector('.preview-priority').hidden = !priority || !hasProgramOutput(layout);
+    pollOutput(layout);
+  }
   pollOutput(layouts.get('vertical'), true);
 }, 1800);
 
@@ -2408,6 +2801,8 @@ window.addEventListener('beforeunload', event => {
 });
 window.addEventListener('pagehide', () => {
   saveNow();
+  voice.detach();
+  releaseCaptures();
   layouts.get('vertical').projector?.window.close();
 });
 
@@ -2416,7 +2811,14 @@ try {
   const [project, media] = await Promise.all([loadProject(), loadMedia()]);
   initialScene = project?.sceneId;
   microphoneEnabled = project?.microphoneEnabled ?? true;
-  for (const asset of media) library.set(asset.id, asset);
+  voice.restore(project?.voice);
+  for (const asset of media) {
+    if (asset.file) {
+      asset.file = normalizeVideo(asset.file);
+      asset.type = asset.file.type || asset.type;
+    }
+    library.set(asset.id, asset);
+  }
   const legacyMusicScene = project?.scenes?.find(scene => scene.id === initialScene) ?? project?.scenes?.[0];
   for (const scene of project?.scenes ?? []) {
     scene.outputs ??= defaultOutputs();
@@ -2431,6 +2833,7 @@ try {
   tts.restore(project?.tts);
   soundboard.restore(project?.sounds);
   direction.restore(project?.direction);
+  episodes.restore(project?.episodes);
   restored = true;
 } catch (error) {
   soundboard.restore();
@@ -2450,7 +2853,9 @@ try {
   const appStatus = $('#app-status');
   appStatus.textContent = info.canLaunchApps ? '' : info.canLaunchApps === false ?
     'Estos accesos requieren Windows.' : 'Broadcast sigue usando un servidor anterior. Cierra la consola de Broadcast y vuelve a abrir Start Broadcast.cmd.';
-  $('#recordings').textContent = `Grabaciones: ${info.recordings}`;
+  $('#recordings').textContent = `Carpeta predeterminada: ${info.recordings}`;
+  $('#ep-folder').placeholder = info.recordings;
+  $('#ep-browse').hidden = !info.canLaunchApps;
   engineReady = info.available && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mimeType);
   $('#engine').textContent = !info.available ? 'FFmpeg no disponible' : engineReady ? (info.encoder ?? 'FFmpeg listo') : 'Abre Broadcast en Chrome o Edge';
 } catch (error) {

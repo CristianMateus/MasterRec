@@ -1,0 +1,26 @@
+# Personal recordings, including custom episode destinations inside this checkout.
+*.mkv
+*.mp4
+*.m4v
+*.mov
+*.avi
+*.webm
+*.flv
+*.wmv
+*.mts
+*.m2ts
+*.mpeg
+*.mpg
+
+# Allow animated avatar assets alongside static and custom avatars.
+!apps/avatar-screen/avatars/**
+!apps/avatar-screen/custom-avatars/**
+!apps/avatar-screen/assets/avatars/**
+
+*.masterrec-episode.json
+*.masterrec-project.json
+masterrec-broadcast-project.json
+.masterrec/
+.env
+.env.local
+*.log

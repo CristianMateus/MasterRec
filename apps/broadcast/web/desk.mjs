@@ -44,13 +44,17 @@ function previewControls(show) {
       button.hidden = original.hidden || (id.startsWith('challenge-') && !goal) ||
         (id === 'wheel-spin' && waiting) || (id === 'wheel-show' && running) ||
         (id === 'wheel-hide' && running);
-      if (['resume-cue', 'challenge-pause', 'challenge-expand', 'challenge-next-page'].includes(id)) {
+      if (['poll-toggle', 'resume-cue', 'challenge-pause', 'challenge-expand', 'challenge-next-page'].includes(id)) {
         button.textContent = original.textContent;
       }
       if (id === 'wheel-spin') button.textContent = spinning && $('wheel-status').textContent === 'Girando…' ? 'Girando…' : 'Girar';
     }
     $('quick-name').textContent = goal ? title.textContent : guide.dataset.name ?? '';
     $('quick-time').textContent = goal ? time.textContent : '';
+    $('quick-scope').textContent = goal ? $('challenge-live').dataset.formats : '';
+    $('quick-description').hidden = !goal || $('challenge-description').hidden;
+    $('quick-description').textContent = goal ? $('challenge-description').textContent : '';
+    $('quick-votes').textContent = $('poll-status').textContent;
     $('quick-result').hidden = !goal && guide.hidden;
     $('quick-run').disabled = running || !$('quick-sequence').value;
     $('quick-sequence').disabled = running || !$('quick-sequence').length;
@@ -65,7 +69,7 @@ function previewControls(show) {
     observer.observe(original, { attributes: true, childList: true });
   }
   observer.observe($('quick-sequence'), { childList: true });
-  for (const item of [guide, title, time, status, $('challenge-live'), $('wheel-status')]) {
+  for (const item of [guide, title, time, status, $('challenge-description'), $('poll-status'), $('challenge-live'), $('wheel-status')]) {
     observer.observe(item, { attributes: true, childList: true });
   }
   $('quick-sequence').onchange = update;
@@ -76,15 +80,51 @@ function previewControls(show) {
   $('show-preview-controls').onclick = () => {
     // Keep edits and result rows above the previews from moving the live view.
     $('direction').open = false;
-    dock.scrollIntoView({ block: 'start' });
+    document.querySelector('[data-jump="preview-controls"]').click();
   };
   new ResizeObserver(() => {
-    dock.style.setProperty('--header-height', header.offsetHeight + 'px');
+    document.documentElement.style.setProperty('--header-height', header.offsetHeight + 'px');
   }).observe(header);
   update();
 }
 
 export function createDesk({ scene, scenes, switchScene, addWheel, openSources }) {
+  const setup = $('setup-nav');
+  for (const button of setup.querySelectorAll('button[aria-controls]')) {
+    const panel = $(button.getAttribute('aria-controls'));
+    const reflectOpen = () => button.setAttribute('aria-expanded', String(panel.open));
+    new MutationObserver(reflectOpen).observe(panel, { attributes: true, attributeFilter: ['open'] });
+    reflectOpen();
+    button.onclick = () => {
+      panel.open = !panel.open;
+      if (!panel.open) return;
+      const top = panel.getBoundingClientRect().top;
+      if (top < setup.getBoundingClientRect().bottom || top > innerHeight - 160) {
+        panel.scrollIntoView({ block: 'start' });
+      }
+    };
+    panel.querySelector('summary').addEventListener('click', () => {
+      if (panel.open) button.focus({ preventScroll: true });
+    });
+  }
+  const rail = $('live-rail');
+  const jumps = [...$('live-nav').querySelectorAll('[data-jump]')];
+  const goTo = section => {
+    const target = $(section);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    if (rail.scrollHeight > rail.clientHeight) {
+      const workspace = $('studio-workspace');
+      if (workspace.getBoundingClientRect().top > document.querySelector('.top').offsetHeight + 18 ||
+          workspace.getBoundingClientRect().top < 0) workspace.scrollIntoView({ block: 'start' });
+      rail.scrollTop += target.getBoundingClientRect().top - $('live-nav').getBoundingClientRect().bottom - 10;
+    } else target.scrollIntoView({ block: 'start' });
+  };
+  for (const button of jumps) button.onclick = () => goTo(button.dataset.jump);
+  new MutationObserver(() => {
+    const presenter = $('presenter');
+    jumps.find(b => b.dataset.jump === 'presenter').hidden = presenter.hidden;
+    if (!presenter.hidden) goTo('presenter');
+  }).observe($('presenter'), { attributes: true, attributeFilter: ['hidden'] });
   function show(name) {
     $('direction').open = true;
     for (const item of document.querySelectorAll('[data-desk]')) item.setAttribute('aria-pressed', item.dataset.desk === name);

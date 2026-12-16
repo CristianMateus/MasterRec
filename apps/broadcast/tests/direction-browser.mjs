@@ -9,6 +9,76 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 
+async function verifySoundPicker(page) {
+  await page.click('#setup-nav [aria-controls="audio-setup"]');
+  const wav = Buffer.from('524946462400000057415645666d74201000000001000100401f0000803e0000020010006461746100000000', 'hex');
+  wav.writeUInt32LE(1636, 4);
+  wav.writeUInt32LE(1600, 40);
+  const buffer = Buffer.concat([wav, Buffer.alloc(1600)]);
+  async function chooseFile(name, data = buffer) {
+    const opened = page.waitForEvent('filechooser');
+    await page.click('#sound-local');
+    await (await opened).setFiles({ name, mimeType: 'audio/wav', buffer: data });
+  }
+  const slot = page.locator('.sound-slot');
+  const name = slot.locator('[data-sound=name]');
+  await page.click('#add-sound');
+  await chooseFile('Explosión.wav');
+  await slot.locator('[data-sound=loop]').check();
+  await slot.locator('[data-sound=change]').click();
+  await chooseFile('error.wav', Buffer.from('invalid'));
+  await page.waitForSelector('#sound-feedback:text("compatible")');
+  assert.equal(await name.inputValue(), 'Explosión');
+  await chooseFile('otro.wav');
+  await page.waitForSelector('#sound-picker', { state: 'hidden' });
+  assert.equal(await name.inputValue(), 'otro');
+  assert.ok(await slot.locator('[data-sound=loop]').isChecked());
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.sounds?.recent?.length === 2);
+  await page.reload();
+  await page.click('#setup-nav [aria-controls="audio-setup"]');
+  await slot.locator('[data-sound=change]').click();
+  await page.fill('#sound-search', 'ausente');
+  assert.equal(await page.locator('#sound-recent button').count(), 0);
+  await page.fill('#sound-search', 'EXPLOSION');
+  await page.click('#sound-recent button:text("Explosión.wav")');
+  await page.waitForSelector('#sound-picker', { state: 'hidden' });
+  assert.equal(await name.inputValue(), 'Explosión');
+  await verifyHotkeyRecovery(page, slot);
+  await slot.locator('[data-sound=remove]').click();
+  await page.click('#audio-setup > summary');
+}
+
+async function verifyHotkeyRecovery(page, slot) {
+  let registrations = 0;
+  let id;
+  const route = '**/api/hotkeys*';
+  await page.route(route, async request => {
+    const req = request.request();
+    if (req.method() === 'POST') {
+      const { bindings } = req.postDataJSON();
+      if (!bindings.length) return request.fulfill({ json: { conflicts: [] } });
+      if (++registrations === 1) {
+        return request.fulfill({ status: 503, json: { message: 'Windows no pudo registrar los atajos.' } });
+      }
+      id = bindings[0].id;
+      return request.fulfill({ json: { conflicts: [] } });
+    }
+    const after = new URL(req.url()).searchParams.get('after');
+    return request.fulfill({ json: { active: true, events: after === '0' ? [{ id, sequence: 1 }] : [] } });
+  });
+  await slot.locator('[data-sound=key]').click();
+  await page.keyboard.press('Control+Alt+K');
+  await page.waitForSelector('#sound-status:text("Reintentando")');
+  await page.waitForSelector('#sound-status:text("Reproduciendo")');
+  assert.equal(registrations, 2);
+  assert.equal(await page.getAttribute('#sound-monitor', 'aria-pressed'), 'true');
+  assert.equal(await slot.locator('[data-sound=play]').textContent(), 'Detener');
+  await page.click('#sound-stop');
+  await page.click('#sound-arm');
+  await page.waitForSelector('#sound-status:text("en pausa")');
+  await page.unroute(route);
+}
+
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const folder = await mkdtemp(join(tmpdir(), 'masterrec-direction-'));
@@ -55,16 +125,32 @@ try {
   }
 
   await page.waitForSelector('#scenes option', { state: 'attached' });
+  await verifySoundPicker(page);
+  await page.waitForSelector('#scenes option', { state: 'attached' });
   await click('#preview-controls [data-manual-goal]');
   await page.fill('#manual-name', 'Meta del chat');
   await select('#manual-scope', 'vertical');
   await click('#manual-submit');
   await page.waitForSelector('#quick-result:visible');
   assert.equal(await page.textContent('#quick-name'), 'Meta del chat');
+  assert.equal(await page.textContent('#quick-scope'), 'Vertical');
+  await click('[data-action=challenge-expand]');
+  await page.waitForSelector('[data-format=vertical] .alert-drag[data-phase=expanded]');
+  await click('[data-action=challenge-expand]');
+  await click('#preview-controls [data-manual-goal]');
+  await page.fill('#manual-description', 'Una frase breve');
+  await click('#manual-submit');
+  await click('[data-action=challenge-expand]');
+  assert.equal(await page.textContent('#quick-description'), 'Una frase breve');
   await click('[data-action=challenge-clear]');
-  await click('#direction summary');
+  await click('#setup-nav [aria-controls="direction"]');
   await add('text');
   await page.fill('#text-value', 'Primera línea\nSegunda línea');
+  const quickVertical = '#quick-widgets [data-visibility=vertical]';
+  await click(quickVertical);
+  assert.equal(await page.getAttribute('#sources [data-visibility=vertical]', 'aria-pressed'), 'false');
+  assert.equal(await page.getAttribute('#quick-widgets [data-visibility=horizontal]', 'aria-pressed'), 'true');
+  await click(quickVertical);
   await select('#title-align', 'center');
   await select('#title-style', 'dark');
   const quality = '[data-format=vertical] [data-field=quality]';
@@ -72,6 +158,7 @@ try {
   const opened = page.waitForEvent('popup');
   await click('[data-format=vertical] .vertical-window');
   const projector = await opened;
+  await page.waitForSelector('[data-format=vertical] .external-audio:visible');
   await projector.waitForFunction(() => document.querySelector('canvas')?.height === 1920);
   assert.equal(await projector.locator('body > *').count(), 1);
   assert.equal(await projector.locator('canvas').evaluate(canvas => canvas.width), 1080);
@@ -193,7 +280,7 @@ try {
   await page.waitForSelector('#scenes option', { state: 'attached' });
   assert.equal(await page.inputValue('#transition'), 'smart');
   assert.equal(await page.locator('#cue-buttons button').count(), 7);
-  await click('#direction summary');
+  await click('#setup-nav [aria-controls="direction"]');
   await click('[data-desk=wheel]');
   assert.equal(await page.inputValue('#wheel-delay'), '3');
   assert.equal(await page.inputValue('#wheel-options'), list);
@@ -264,7 +351,7 @@ try {
   await wait(500);
   await page.reload();
   await page.waitForSelector('#scenes option', { state: 'attached' });
-  await click('#direction summary');
+  await click('#setup-nav [aria-controls="direction"]');
   await click('[data-desk=wheel]');
   assert.equal(await page.inputValue('#wheel-options'), imported);
   assert.equal(await page.inputValue('#challenge-collapse'), '5');

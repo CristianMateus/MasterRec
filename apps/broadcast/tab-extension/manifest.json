@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "MasterRec · Enfocar pestaña",
+  "description": "Trae al frente la pestaña que vincules a Multimedia en Broadcast.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "110",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": { "default_popup": "popup.html" },
+  "background": { "service_worker": "worker.js" }
+}

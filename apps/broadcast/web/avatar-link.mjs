@@ -39,7 +39,8 @@ export function createAvatarControls() {
   const center = panel.querySelector('#avatar-center');
   const stop = panel.querySelector('#avatar-stop');
   const labels = new Map([['zoom', 'Zoom'], ['celebrate', 'Celebrar'], ['angry', 'Enojo'],
-    ['crash', 'Choque'], ['burst', 'Ráfaga'], ['popcorn', 'Palomitas'], ['gaming', 'Jugar PS5']]);
+    ['crash', 'Choque'], ['burst', 'Ráfaga'], ['popcorn', 'Palomitas'], ['gaming', 'Jugar PS5'],
+    ['damn', 'DAMN.'], ['laptop', 'Laptop']]);
   const buttons = new Map();
   const links = new Map();
   let active;

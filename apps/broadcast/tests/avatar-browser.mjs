@@ -44,7 +44,8 @@ try {
   const page = await context.newPage();
   await page.goto(broadcast);
   await page.waitForSelector('#scenes option', { state: 'attached' });
-  await page.waitForSelector('.sources + #avatar-controls[open] + [aria-labelledby=music-title]');
+  await page.waitForSelector('#live-rail #avatar-controls[open]');
+  assert.equal(await page.locator('#audio-setup [aria-labelledby=music-title]').count(), 1);
   const add = async () => {
     await page.click('#open-sources');
     await page.click('[data-add=avatar]');
@@ -77,6 +78,13 @@ try {
   } else {
     assert.equal(await gaming.count(), 0);
   }
+  await page.getByRole('button', { name: 'DAMN. una vez' }).click();
+  await external.waitForSelector('[data-reaction=damn].is-playing');
+  await page.waitForSelector('#avatar-stop:disabled');
+  await page.getByRole('button', { name: 'Laptop en bucle' }).click();
+  await external.waitForSelector('[data-reaction=laptop].is-playing');
+  await page.click('#avatar-stop');
+  await external.waitForSelector('.live-stop:disabled');
   await page.click('#sources .source');
   await page.click('#remove');
   await page.waitForSelector('#avatar-controls[data-ready=false]');

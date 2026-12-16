@@ -1,4 +1,5 @@
 import { createDesk } from './desk.mjs';
+import { resolveEntry } from './episodes.mjs';
 import { animations, clamp, composite, interpolateBox, participates, progress, smooth, titleCard, transitions, withMotion } from './motion.mjs';
 import { newCue, presets, sequence } from './sequences.mjs';
 import { cueEditor } from './cue-editor.mjs';
@@ -90,8 +91,9 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     if (!animate(selected(), 'emphasis', targets(selected()))) status('Elige una fuente visible con énfasis.');
   };
 
-  function prepare(next) {
-    const kind = $('transition').value;
+  const entryFor = (next, override) => resolveEntry({ kind: $('transition').value, ms: duration($('duration')) }, next?.entry, override);
+  function prepare(next, override) {
+    const { kind, ms } = entryFor(next, override);
     if (!scene() || scene() === next || kind === 'cut') return;
     status('');
     const frames = new Map();
@@ -109,7 +111,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     const video = kind === 'stinger' && stinger?.readyState >= 2 && Number.isFinite(stinger.duration) ? stinger : null;
     if (kind === 'stinger' && !video) status('Stinger no disponible. Se usará fundido.');
     change = { frames, kind: kind === 'stinger' && !video ? 'fade' : kind, video, cut: Number($('cut-point').value) / 100,
-      ms: video ? video.duration * 1000 : duration($('duration')) };
+      ms: video ? video.duration * 1000 : ms };
   }
   function ready() {
     if (!change) return;
@@ -396,7 +398,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
   for (const id of ['transition', 'duration', 'cut-point']) $(id).onchange = () => { settings(); save(); };
 
   // The rehearsal has a dedicated canvas and never writes into a program or its audio.
-  function rehearse(motion) {
+  function rehearse(motion, entry) {
     cancelAnimationFrame(rehearsal);
     const layout = motion ? targets(selected())[0] : layouts.get($('edit-format').value);
     if (!layout) return;
@@ -406,10 +408,10 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     canvas.hidden = false;
     canvas.width = layout.format === 'horizontal' ? 320 : 101;
     const start = performance.now();
-    const kind = $('transition').value;
+    const kind = entry?.kind ?? $('transition').value;
     const video = !motion && kind === 'stinger' && stinger ? stinger.cloneNode() : null;
     if (video) { video.muted = true; video.play().catch(() => {}); }
-    const ms = motion ? duration($('motion-ms')) : video && stinger.duration ? stinger.duration * 1000 : duration($('duration'));
+    const ms = motion ? duration($('motion-ms')) : video && stinger.duration ? stinger.duration * 1000 : entry?.ms ?? duration($('duration'));
     const box = { x: 15, y: 25, w: 70, h: 50 };
     const image = () => ctx.drawImage(layout.canvas, 0, 0, canvas.width, canvas.height);
     const blankCrop = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -428,6 +430,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
   }
   $('test-motion').onclick = () => rehearse(true);
   $('test-transition').onclick = () => rehearse(false);
+  $('test-entry').onclick = () => rehearse(false, entryFor(scene()));
 
   return {
     show: desk.show, refresh, tick, prepare, ready, cancel, render,

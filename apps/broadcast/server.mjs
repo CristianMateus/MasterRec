@@ -1,7 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { recordingPath, pickRecordingFolder } from './recording-path.mjs';
+import { convertVideo } from './video-convert.mjs';
+import { programFps, keyframeFrames } from './web/video-profile.mjs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +12,7 @@ import { bitrates, uploadKbps, videoRateKbps } from './web/stream-rate.mjs';
 import { deliveryInput } from './delivery-input.mjs';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
+import { createTabFocus } from './tab-focus.mjs';
 import { transformDestination, transformDestinations } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
@@ -42,9 +46,15 @@ const cudaScale = nvdec && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f'
 const encoder = nvenc ? 'NVIDIA NVENC' : 'x264 (CPU)';
 const sessions = new Map();
 const hotkeys = createHotkeys();
+const tabFocus = createTabFocus();
 let synthesizing = false;
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
+  '/recording-name.mjs': ['recording-name.mjs', 'text/javascript'],
+  '/local-video.mjs': ['local-video.mjs', 'text/javascript'],
+  '/video-profile.mjs': ['video-profile.mjs', 'text/javascript'],
+  '/voice.mjs': ['voice.mjs', 'text/javascript'],
+  '/voice-processor.mjs': ['voice-processor.mjs', 'text/javascript'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
   '/capture-restart.mjs': ['capture-restart.mjs', 'text/javascript'],
   '/motion.mjs': ['motion.mjs', 'text/javascript'],
@@ -54,6 +64,10 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/titles.mjs': ['titles.mjs', 'text/javascript'],
   '/sequences.mjs': ['sequences.mjs', 'text/javascript'],
   '/desk.mjs': ['desk.mjs', 'text/javascript'],
+  '/episodes.mjs': ['episodes.mjs', 'text/javascript'],
+  '/multimedia.mjs': ['multimedia.mjs', 'text/javascript'],
+  '/tab-focus-client.mjs': ['tab-focus-client.mjs', 'text/javascript'],
+  '/segment-preview.mjs': ['segment-preview.mjs', 'text/javascript'],
   '/direction.mjs': ['direction.mjs', 'text/javascript'],
   '/cue-editor.mjs': ['cue-editor.mjs', 'text/javascript'],
   '/transforms.mjs': ['transforms.mjs', 'text/javascript'],
@@ -190,10 +204,10 @@ async function start(req) {
   const bitrate = `${videoKbps}k`;
   const gpuDecode = destinations.length > 0 && nvdec && input === 'mp4' && (streamQuality === quality || cudaScale);
   const id = randomUUID();
-  const file = record ? `${new Date().toISOString().replace(/[:.]/g, '-')}-${format}-${id.slice(0, 8)}.mkv` : null;
-  const path = file ? join(recordings, file) : null;
-  if (record) await mkdir(recordings, { recursive: true });
-  // Recheck after mkdir so two simultaneous requests cannot claim the same format.
+  const { file, path } = record ? await recordingPath(recordings, config.episode, format, id).catch(() => {
+    throw new RequestError(400, 'Comprueba que la carpeta de grabación exista y permita escribir.');
+  }) : { file: null, path: null };
+  // Recheck after resolving the destination so concurrent starts cannot claim the same format.
   if ([...sessions.values()].some(session => session.format === format && session.camera === camera && session.active)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
@@ -207,6 +221,7 @@ async function start(req) {
     streamQuality: destinations.length && record ? streamQuality : undefined
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
+  if (record) args.push('-n');
   if (camera || input === 'mp4') args.push('-probesize', '32768', '-analyzeduration', '0');
   if (cameraH264) args.push('-r', '30');
   if (camera) args.push('-threads', '2', '-filter_threads', '1', '-flags', 'low_delay');
@@ -224,7 +239,7 @@ async function start(req) {
       '-cluster_time_limit', '1000', '-flush_packets', '1', '-f', 'matroska', path);
   } else if (separateRecording) {
     args.push('-map', '0:v:0', '-map', '0:a:0?', '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`,
-      '-r', '30', '-pix_fmt', 'yuv420p', '-g', '60');
+      '-r', String(programFps), '-pix_fmt', 'yuv420p', '-g', String(keyframeFrames));
     configureH264(args, { destinations: [], record: true, path });
   }
   if (!separateRecording || destinations.length) {
@@ -240,7 +255,7 @@ async function start(req) {
     if (camera) {
       args.push('-an', '-fps_mode', 'passthrough', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
     } else {
-      streamArgs.push('-r', '30', '-map', '0:a:0?', '-g', '60');
+      streamArgs.push('-r', String(programFps), '-map', '0:a:0?', '-g', String(keyframeFrames));
       if (!gpuDecode) streamArgs.push('-pix_fmt', 'yuv420p');
       configureH264(streamArgs, { bitrate, kick, destinations, path });
     }
@@ -287,6 +302,7 @@ async function start(req) {
   function observeOutput(process, primary) {
     const stats = primary ? session : (session.deliveryStats = { frames: 0, duplicate: 0, dropped: 0 });
     let sample;
+    let mediaUs = 0, previousUs = 0, previousFrames = 0;
     process.stdin.on('error', () => {});
     process.stderr.setEncoding('utf8');
     let progress = '';
@@ -294,6 +310,7 @@ async function start(req) {
       const lines = (progress + data).split(/[\r\n]+/);
       progress = lines.pop().slice(-1600);
       for (const line of lines) {
+        if (/^out_time_us=\d+$/.test(line)) mediaUs = Number(line.slice(12));
         const stat = /^(frame|dup_frames|drop_frames)=\s*(\d+)$/.exec(line);
         if (stat) {
           const value = Number(stat[2]);
@@ -301,11 +318,18 @@ async function start(req) {
           stats[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = value;
         }
         if (!camera && line.startsWith('progress=') && stats.lastVideo) {
-          // MP4 fragments arrive in batches. Don't end a sample on an idle progress report.
-          const now = stats.lastVideo;
+          // MP4 fragments arrive in batches. Measure the timeline rather than IPC bursts.
+          const now = mediaUs / 1000;
           const unique = stats.frames - stats.duplicate;
-          if (!sample || now - sample.time >= 3000) {
-            if (sample) stats.fps = Math.max(0, Math.min(30, Math.round(1000 * (unique - sample.unique) / (now - sample.time))));
+          if (mediaUs > 0) stats.average = unique * 1e6 / mediaUs;
+          if (mediaUs - previousUs >= 10000000) {
+            log.record(primary && record ? 'recording_rate' : 'stream_rate',
+              { format, fps: (unique - previousFrames) * 1e6 / (mediaUs - previousUs) });
+            previousUs = mediaUs;
+            previousFrames = unique;
+          }
+          if (now > 0 && (!sample || now - sample.time >= 3000)) {
+            if (sample) stats.fps = Math.max(0, Math.min(programFps, Math.round(1000 * (unique - sample.unique) / (now - sample.time))));
             sample = { time: now, unique };
           }
         }
@@ -354,7 +378,7 @@ async function start(req) {
       session.buffering = false;
       session.delivery = null;
       if (code !== 0 || !session.closing) destinations.forEach((_, index) => failedTarget(index));
-      if (session.deliveryStats) log.record('stream_frames', { format, ...session.deliveryStats });
+      if (session.deliveryStats) log.record('stream_frames', { format, ...session.deliveryStats, fps: session.deliveryStats.average });
       done();
     }));
   }
@@ -378,7 +402,7 @@ async function start(req) {
           'La salida se interrumpió. Revisa la captura, la conexión o el espacio en disco.';
       }
       log.record(session.state === 'finished' ? 'output_finished' : 'output_failed', {
-        format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped
+        format, frames: session.frames, duplicate: session.duplicate, dropped: session.dropped, fps: session.average
       });
       if (session.cameraStats) log.record('camera_delivery', { format, ...session.cameraStats });
       done();
@@ -407,7 +431,7 @@ function configureH264(args, { bitrate, kick, destinations, path }) {
       if (kick) args.push('-cbr_padding', '1', '-spatial-aq', '1', '-aq-strength', '8');
     } else args.push('-rc', 'constqp', '-qp', '20');
   } else {
-    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-keyint_min', '60', '-sc_threshold', '0');
+    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-keyint_min', String(keyframeFrames), '-sc_threshold', '0');
     if (destinations.length) args.push('-b:v', bitrate, '-maxrate', bitrate, '-bufsize', bitrate);
     else args.push('-crf', '20');
     if (kick) args.push('-minrate', bitrate, '-x264-params', 'nal-hrd=cbr');
@@ -453,7 +477,31 @@ const server = createServer(async (req, res) => {
       res.end(route === '/' ? value.replace('__MASTERREC_TOKEN__', token) : value);
       return;
     }
+    // Separate capability for the paired browser. No access to /api or project data.
+    if (route === '/tab-link' && req.method === 'POST' && /^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.origin ?? '')) {
+      const message = JSON.parse((await body(req, 8192)).toString());
+      const result = await tabFocus.extension(message, req.headers.origin, res);
+      if (!res.destroyed) json(res, 200, result);
+      return;
+    }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
+    if (route === '/api/recording-folder' && req.method === 'POST') {
+      try { return json(res, 200, { folder: await pickRecordingFolder() }); }
+      catch { throw new RequestError(400, 'Escribe la ruta de la carpeta manualmente.'); }
+    }
+    if (route === '/api/video-compatible' && req.method === 'POST') {
+      if (!available) throw new RequestError(503, 'Este video requiere FFmpeg para convertirlo a MP4.');
+      try { await convertVideo(req, res, ffmpeg); }
+      catch (error) {
+        if (error.message === 'busy') throw new RequestError(409, 'Hay otro video en conversión. Inténtalo cuando termine.');
+        if (error.message === 'size') throw new RequestError(413, 'Elige un video de hasta 8 GiB para convertirlo.');
+        if (!res.headersSent && !res.destroyed) throw new RequestError(422, 'No se pudo convertir el video. Prueba con un MP4 H.264 y audio AAC.');
+      }
+      return;
+    }
+    if (route === '/api/tab-focus' && req.method === 'POST') {
+      return json(res, 200, await tabFocus.studio(JSON.parse((await body(req, 512)).toString())));
+    }
     if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, encoder, recordings, canLaunchApps: process.platform === 'win32' });
     if (req.method === 'POST' && route === '/api/follower-photo') {
       let photo;
@@ -576,8 +624,10 @@ const server = createServer(async (req, res) => {
       if (data.length) {
         const sample = JSON.parse(data.toString());
         if (Number.isSafeInteger(sample?.maxFrameGap) && sample.maxFrameGap > 0) {
-          log.record('composition_gap', { format: session.format, gap: sample.maxFrameGap });
+          log.record('composition_gap', { format: session.format, gap: sample.maxFrameGap, pauses: sample.pauses });
         }
+        if (Number.isFinite(sample?.previewFps)) log.record('preview_rate', { format: session.format, fps: sample.previewFps });
+        if (Number.isFinite(sample?.displayFps)) log.record('display_rate', { format: session.format, fps: sample.displayFps });
         if (sample?.inputBacklog === true) {
           session.message ??= 'Se llenó la cola de video entre Broadcast y FFmpeg.';
           log.record('capture_backlog', { format: session.format });
@@ -682,7 +732,7 @@ server.listen(port, '127.0.0.1', () => {
     const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
     opener.on('error', () => {});
     opener.unref();
-    if (browser) {
+    if (browser && process.env.MASTERREC_WINDOW_ICONS === '1') {
       const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const watcher = resolve(root, '../../tools/windows/Watch-MasterRecWindows.ps1');
       const identity = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', watcher],

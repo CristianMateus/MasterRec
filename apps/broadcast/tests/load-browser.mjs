@@ -1,7 +1,7 @@
 // Local-only end-to-end test. Stub secret storage, exercise the real output pipeline.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, mkdir, statfs } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,37 +12,87 @@ import { installCaptureFixture } from './capture-browser.mjs';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(cwd, '../potaje-clipper/.tools/ffmpeg/bin');
-const folder = await mkdtemp(join(tmpdir(), 'masterrec-load-'));
+const minutes = Number(process.argv.find(arg => arg.startsWith('--minutes='))?.split('=')[1] ?? 0);
+assert.ok(Number.isInteger(minutes) && minutes >= 0 && minutes <= 120);
+const base = minutes ? join(cwd, 'logs', 'synthetic') : tmpdir();
+await mkdir(base, { recursive:true });
+const disk = await statfs(base);
+assert.ok(disk.bavail * disk.bsize > minutes * 500e6 + 2e9);
+const folder = await mkdtemp(join(base, 'masterrec-load-'));
 const target = 'rtmp://127.0.0.1:24883/live/test';
+const verticalOnly = process.argv.includes('--vertical-voice');
+const voices = verticalOnly || process.argv.includes('--voices');
+const dual = process.argv.includes('--dual');
+const secondTarget = 'rtmp://127.0.0.1:24885/live/vertical';
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
   env: { ...process.env, MASTERREC_BROADCAST_PORT: '24882', MASTERREC_LOGS: folder, MASTERREC_RECORDINGS: folder }
 });
-const listen = file => spawn(join(bin, 'ffmpeg.exe'), ['-v', 'error', '-listen', '1', '-i', target,
+const listen = (file, url = target) => spawn(join(bin, 'ffmpeg.exe'), ['-v', 'error', '-listen', '1', '-i', url,
   '-c', 'copy', join(folder, file)], { windowsHide: true, stdio: 'ignore' });
 const reconnect = process.argv.includes('--recover');
 const burst = process.argv.includes('--burst');
-let browser, receiver;
+const tab = process.argv.includes('--tab');
+const quality = process.argv.includes('--record720') ? 720 : 1080;
+const title = 'MasterRec synthetic ' + crypto.randomUUID();
+let browser, receiver, secondReceiver;
 try {
   const [ready] = await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Servidor'); })]);
   assert.ok(ready.toString().includes('127.0.0.1:24882'));
   console.log(folder);
   receiver = listen(reconnect ? 'first.flv' : 'received.flv');
+  if (dual) secondReceiver = listen('received-vertical.flv', secondTarget);
+  const secondClosed = dual ? once(secondReceiver, 'close') : Promise.resolve();
   let closed = once(receiver, 'close');
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, permissions: [] });
+  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required',
+    ...(tab ? ['--auto-select-tab-capture-source-by-title=' + title, '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'] : [])] });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: [] });
+  const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await installCaptureFixture(page);
-  await page.addInitScript(({ target, burst }) => {
+  if (tab) {
+    const fixture = await page.context().newPage();
+    await fixture.setViewportSize({ width:1920, height:1080 });
+    await fixture.setContent('<title>' + title + '</title><body style="margin:0"><canvas width="1920" height="1080"></canvas>');
+    await fixture.evaluate(() => {
+      const ctx = document.querySelector('canvas').getContext('2d');
+      ctx.font = 'bold 64px system-ui';
+      let frame = 0;
+      setInterval(() => {
+        ctx.fillStyle = '#134062';
+        ctx.fillRect(0,0,1920,1080);
+        ctx.fillStyle = 'white';
+        ctx.fillText('Browser ' + frame, 600, 480);
+        ctx.fillRect(frame++ * 12 % 1920, 0, 30, 1080);
+      }, 1000/30);
+    });
+    await page.addInitScript(() => {
+      const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async options => {
+        const stream = await capture({ ...options, audio:false });
+        const track = stream.getVideoTracks()[0];
+        if (track.getSettings().displaySurface !== 'browser') {
+          track.stop();
+          throw Error('Expected synthetic tab');
+        }
+        window.tabTrack = track;
+        return stream;
+      };
+    });
+  }
+  await page.addInitScript(({ target, secondTarget, burst, voices, verticalOnly }) => {
     if (!navigator.mediaDevices) return;
     const fetchLocal = window.fetch;
     let horizontal, sent = 0;
     window.fetch = (url, options) => {
-      if (url === '/api/destination/protect') return Response.json({ value: 'test' });
-      if (url === '/api/destination/resolve') return Response.json({ urls: [target] });
-      if (url === '/api/output' && JSON.parse(options.body).targets.some(url => url !== target)) throw Error('Local only');
+      if (url === '/api/destination/protect') return Response.json({ value: JSON.parse(options.body).key });
+      if (url === '/api/destination/resolve') return Response.json({
+        urls: JSON.parse(options.body).secrets.map(key => key === 'vertical' ? secondTarget : target)
+      });
+      if (url === '/api/output' && JSON.parse(options.body).targets.some(url => ![target,secondTarget].includes(url))) throw Error('Local only');
       if (burst && url === '/api/output' && JSON.parse(options.body).format === 'horizontal') {
         return fetchLocal(url, options).then(async response => {
           horizontal = (await response.clone().json()).id;
@@ -57,7 +107,29 @@ try {
     };
     const capture = navigator.mediaDevices.getUserMedia;
     navigator.mediaDevices.getUserMedia = async options => {
+      if (voices && !options.video && options.audio?.autoGainControl === false) {
+        const audio = new AudioContext();
+        const oscillator = audio.createOscillator();
+        oscillator.frequency.value = 200;
+        const output = audio.createMediaStreamDestination();
+        const gain = audio.createGain();
+        gain.gain.value = .25;
+        oscillator.connect(gain).connect(output);
+        oscillator.start();
+        window.testMic = oscillator;
+        if (verticalOnly) {
+          output.stream.getAudioTracks()[0].getSettings = () => ({deviceId:'card-audio'});
+          window.duplicate = output.stream;
+        }
+        return output.stream;
+      }
       const stream = await capture(options);
+      if (verticalOnly) {
+        for (const track of stream.getAudioTracks()) stream.removeTrack(track);
+        const duplicate = window.duplicate.getAudioTracks()[0].clone();
+        duplicate.getSettings = () => ({deviceId:'card-audio'});
+        stream.addTrack(duplicate);
+      }
       stream.getVideoTracks().forEach(track => { track.stop(); stream.removeTrack(track); });
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
@@ -85,7 +157,7 @@ try {
       stream.addTrack(canvas.captureStream(30).getVideoTracks()[0]);
       return stream;
     };
-  }, { target, burst });
+  }, { target, secondTarget, burst, voices, verticalOnly });
   await page.goto('http://127.0.0.1:24882');
   await page.waitForSelector('#scenes option', { state: 'attached' });
   await page.click('#open-sources');
@@ -93,28 +165,86 @@ try {
   await page.waitForFunction(() => document.querySelector('#audio-device').value === 'card-audio');
   await page.click('#device-connect');
   await page.waitForSelector('.restart-source');
+  if (tab) {
+    await page.click('#open-sources');
+    await page.click('[data-add=multimedia]');
+    await page.click('#multimedia-controls button:text("Ventana")');
+    await page.click('#multimedia-controls button:text("Mostrar")');
+    await page.waitForSelector('#multimedia-controls button:text("Ocultar")');
+    console.log('Browser capture', await page.evaluate(() => {
+      const { width,height,frameRate } = window.tabTrack.getSettings();
+      return { width,height,frameRate, stats:window.tabTrack.stats?.toJSON?.() };
+    }));
+  }
   for (const format of ['horizontal', 'vertical']) {
     await page.selectOption(`[data-format=${format}] [data-field=mode]`, 'record');
-    await page.selectOption(`[data-format=${format}] [data-field=quality]`, '1080');
+    await page.selectOption(`[data-format=${format}] [data-field=quality]`, String(quality));
   }
   await page.click('#stream-destinations');
-  await page.selectOption('#destination-platform', burst ? 'kick' : 'custom');
+  await page.selectOption('#destination-platform', verticalOnly ? 'tiktok' : burst ? 'kick' : 'custom');
   await page.fill('#destination-name', 'RTMP local');
   await page.fill('#destination-server', 'rtmp://127.0.0.1:24883/live');
   await page.fill('#destination-key', 'test');
   await page.click('#stream-destination-form [type=submit]');
   await page.waitForSelector('.saved-destination');
+  if (dual) {
+    await page.click('#new-destination');
+    await page.selectOption('#destination-platform', 'custom');
+    await page.fill('#destination-name', 'Vertical local');
+    await page.fill('#destination-server', 'rtmp://127.0.0.1:24885/live');
+    await page.fill('#destination-key', 'vertical');
+    await page.click('#stream-destination-form [type=submit]');
+    await page.waitForSelector('.saved-destination:nth-child(2)');
+  }
   await page.keyboard.press('Escape');
   await page.selectOption('[data-format=horizontal] [data-field=mode]', 'both');
   await page.check('[data-format=horizontal] .destination-toggle input');
+  if (dual) {
+    await page.selectOption('[data-format=vertical] [data-field=mode]', 'both');
+    await page.locator('[data-format=vertical] .destination-toggle input').last().check();
+  }
   if (process.argv.includes('--720')) {
     await page.click('[data-format=horizontal] .light-stream');
     assert.equal(await page.inputValue('[data-format=horizontal] [data-field=quality]'), '1080');
     assert.match(await page.textContent('#upload-estimate'), /3,2 Mb/);
   }
-  await page.click('[data-format=vertical] .vertical-window');
-  await page.click('[data-output=both]');
-  await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes('Grabando')));
+  if (verticalOnly) {
+    await page.selectOption('[data-format=horizontal] [data-field=mode]', 'off');
+    await page.selectOption('[data-format=vertical] [data-field=mode]', 'stream');
+    await page.check('[data-format=vertical] .destination-toggle input');
+    await page.click('[data-jump=mixer-panel]');
+    await page.getByRole('slider', {name:'Volumen de Micrófono',exact:true}).fill('45');
+    await page.click('[data-output=vertical]');
+    await page.waitForFunction(() => document.querySelector('[data-format=vertical] .output-status').textContent.includes('Transmitiendo'));
+  } else {
+    await page.click('[data-format=vertical] .vertical-window');
+    await page.click('[data-output=both]');
+    await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes('Grabando')));
+    if (tab) {
+      await page.waitForSelector('.preview-priority:visible');
+      const preview = page.locator('[data-format=horizontal] .program-canvas');
+      await page.click('[data-format=horizontal] .pointer-tool');
+      await preview.scrollIntoViewIfNeeded();
+      const bounds = await preview.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width * .675, bounds.y + bounds.height * .5);
+      await page.waitForFunction(() => [...document.querySelectorAll('.program-canvas')].every((c,i) => {
+        const x = (i ? .50 : .675) * c.width, y = (i ? .69 : .50) * c.height;
+        const pixels = c.getContext('2d').getImageData(x-10,y-10,20,20).data;
+        return pixels.some((v,j) => j%4 === 0 && v > 200 && pixels[j+1] > 155 && pixels[j+2] < 110);
+      }));
+      await page.keyboard.press('Escape');
+      console.log('Puntero verificado en ambas vistas');
+    }
+  }
+  if (voices) {
+    await page.click('[data-jump=mixer-panel]');
+    for (const effect of ['helium','deep','robot','natural']) {
+      await page.selectOption('#voice-effect', effect);
+      await page.waitForTimeout(2300);
+      if (verticalOnly) assert.ok((await page.textContent('[data-format=vertical] .output-status')).includes(await page.locator('#voice-effect option:checked').textContent()));
+    }
+  }
+  if (verticalOnly) await page.click('#mic');
   if (burst) await page.waitForTimeout(12000);
   await page.waitForTimeout(6000);
   if (reconnect || process.argv.includes('--drop')) receiver.kill();
@@ -126,35 +256,69 @@ try {
     await page.waitForTimeout(12000);
   }
   const sustained = process.argv.includes('--sustained');
-  await page.waitForTimeout(sustained ? 115000 : process.argv.includes('--minute') ? 54000 : 6500);
+  if (minutes) {
+    for (let i=1; i<=minutes; i++) {
+      await page.waitForTimeout(60000);
+      console.log(i, await page.locator('.output-status').allTextContents(), await page.evaluate(() => performance.memory?.usedJSHeapSize));
+      assert.equal(await page.locator('.rec-badge:visible').count(), 2);
+      assert.equal(receiver.exitCode, null);
+      if (dual) assert.equal(secondReceiver.exitCode, null);
+    }
+  } else await page.waitForTimeout(sustained ? 115000 : process.argv.includes('--minute') ? 54000 : 6500);
   console.log(await page.locator('.output-status, .window-size:not(:empty)').allTextContents());
   const previews = await page.locator('.program-canvas').evaluateAll(items => items.map(c => [c.width, c.height]));
   console.log('Editor', previews);
-  assert.ok(previews.every(([w, h]) => w * h < 1920 * 1080));
-  if (!process.argv.includes('--drop')) assert.match(await page.textContent('[data-format=horizontal] .output-status'), /Codificador del directo: \d+ fps/);
-  await page.click('[data-output=both]');
-  await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes('Guardado')));
-  await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 2000))]);
+  assert.ok((verticalOnly ? previews.slice(1) : previews).every(([w, h]) => w * h < 1920 * 1080));
+  if (verticalOnly) {
+    await page.click('[data-format=vertical] .stop');
+    await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 4000))]);
+  } else {
+    if (!process.argv.includes('--drop')) assert.match(await page.textContent('[data-format=horizontal] .output-status'), /Codificador del directo: \d+ fps/);
+    await page.click('[data-output=both]');
+    await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes('Guardado')));
+    await Promise.race([Promise.all([closed,secondClosed]), new Promise(resolve => setTimeout(resolve, 2000))]);
+  }
   const log = await readFile(join(folder, 'broadcast.log'), 'utf8');
-  console.log(log);
+  console.log(log.slice(-2000));
+  if (tab) assert.match(log, /fps.*Promedio de fotogramas de las ventanas/);
   if (reconnect) assert.match(log, /restableció la conexión/);
   if (burst && !process.argv.includes('--drop')) {
     assert.doesNotMatch(log, /Falló un destino|Se agotó la memoria/);
     assert.match(log, /recuperó el ritmo/);
   }
   const files = (await readdir(folder)).filter(name => name.endsWith('.mkv') || name.endsWith('.flv'));
-  assert.equal(files.filter(name => name.endsWith('.mkv')).length, 2);
+  assert.equal(files.filter(name => name.endsWith('.mkv')).length, verticalOnly ? 0 : 2);
   if (!process.argv.includes('--drop')) assert.ok(files.includes('received.flv'));
+  if (dual) assert.ok(files.includes('received-vertical.flv'));
   for (const file of files) {
     if (file === 'first.flv' || (file.endsWith('.flv') && process.argv.includes('--drop'))) continue;
     const { streams, format } = JSON.parse(execFileSync(join(bin, 'ffprobe.exe'), ['-v', 'error', '-count_packets',
       '-show_streams', '-show_format', '-of', 'json', join(folder, file)], { windowsHide: true }));
     const video = streams.find(s => s.codec_name === 'h264');
-    const short = file.endsWith('.flv') && process.argv.includes('--720') ? 720 : 1080;
+    const short = file === 'received.flv' && process.argv.includes('--720') ? 720 : quality;
     const long = short === 720 ? 1280 : 1920;
-    assert.deepEqual([video.width, video.height], file.includes('vertical') ? [short, long] : [long, short]);
+    assert.deepEqual([video.width, video.height], verticalOnly || file.includes('vertical') ? [short, long] : [long, short]);
     assert.ok(streams.some(s => s.codec_name === 'aac'));
-    const min = sustained ? 120 : process.argv.includes('--minute') ? 58 : 12;
+    if (voices) {
+      const pcm = execFileSync(join(bin,'ffmpeg.exe'), ['-v','error','-i',join(folder,file),'-vn','-ac','1','-ar','4000','-f','f32le','-'], { windowsHide:true, maxBuffer:8e6 });
+      const samples = new Float32Array(pcm.buffer,pcm.byteOffset,pcm.length/4);
+      if (verticalOnly) assert.ok(samples.slice(-8000).every(x => Math.abs(x) < .001), 'Dry microphone leak');
+      const tones = [];
+      for (let start=0; start+1000<samples.length; start+=1000) {
+        const energy = hz => {
+          const coeff = 2*Math.cos(2*Math.PI*hz/4000);
+          let a=0,b=0;
+          for (let i=start;i<start+1000;i++) [a,b]=[samples[i]+coeff*a-b,a];
+          return a*a+b*b-coeff*a*b;
+        };
+        const levels = [310,144,135,200].map(energy);
+        const peak = Math.max(...levels);
+        if (peak>500) tones.push(levels.indexOf(peak));
+      }
+      console.log(file, tones.join(''));
+      assert.match(tones.join(''), /0{4,}.*1{4,}.*2{4,}.*3{4,}/);
+    }
+    const min = minutes ? minutes * 60 : sustained ? 120 : process.argv.includes('--minute') ? 58 : 12;
     assert.ok(Number(format.duration) > (reconnect && file.endsWith('.flv') ? 4 : min));
     assert.ok(video.nb_read_packets / format.duration >= 27, 'Rendimiento inferior a 27 fps en ' + file);
     console.log(file, format.duration, (video.nb_read_packets / format.duration).toFixed(1), 'fps');
@@ -163,5 +327,6 @@ try {
 } finally {
   await browser?.close();
   receiver?.kill();
+  secondReceiver?.kill();
   server.kill();
 }
