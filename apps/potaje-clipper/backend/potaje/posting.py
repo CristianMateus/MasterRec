@@ -31,13 +31,15 @@ AUTONOMY = re.compile(r"\b(?:autonom[ií]a|kil[oó]metros|km)\b", re.IGNORECASE)
 HASHTAG = re.compile(r"(?<!\w)#[A-Za-z0-9]{1,24}(?![\w-])")
 SETUP = re.compile(
     r"\b(?:[uú]ltim[ao] (?:bala|vida|oportunidad|intento|segundo)|me queda (?:una|uno|solo)|"
-    r"si fallo|a que no|no voy a poder|one (?:shot|life) left|last chance)\b",
+    r"si fallo|a que no|no voy a poder|vamos a ver si|qu[eé] pasa si|"
+    r"esto va a (?:salir|terminar)|qu[eé] puede salir mal|watch this|what happens if|one (?:shot|life) left|last chance)\b",
     re.I,
 )
 PAYOFF = re.compile(
     r"\b(?:me salv[eé]|me salv[oó]|sobreviv[ií]|lo logr[eé]|ganamos|gan[eé]|perdimos|"
     r"me mat[oó]|qu[eé] jugada|por poco|casi me muero|la embarr[eé]|qu[eé] desastre|"
-    r"we won|i survived|we lost|i made it)\b",
+    r"me mor[ií]|me mataron|lo mat[eé]|no funcion[oó]|funcion[oó]|sal[ií] vivo|"
+    r"nos mataron|se muri[oó]|la cagu[eé]|lo consegu[ií]|we won|i survived|we lost|i made it|i died)\b",
     re.I,
 )
 MOMENT_TAGS = (

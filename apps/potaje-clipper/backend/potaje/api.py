@@ -16,7 +16,7 @@ from starlette.requests import ClientDisconnect
 from . import editor
 from .archive import mp4_archive
 from .media import MAX_BYTES
-from .models import ID, POTAJE, Analysis, ClipRange, Export, Moment, Profile
+from .models import ID, POTAJE, Analysis, ClipRange, Export, Moment, Profile, TikTokDraft, Trim
 from .pipeline import Engine, Import, export_path
 from .process import Problem, plain
 from .storage import Store
@@ -189,13 +189,37 @@ def create_app(
     def export(key: ID, options: Export):
         return engine.export(key, options)
 
+    @app.put("/api/jobs/{key}/tiktok")
+    def save_tiktok(key: ID, draft: TikTokDraft):
+        return engine.save_tiktok(key, draft)
+
+    @app.post("/api/jobs/{key}/trim")
+    def trim(key: ID, edit: Trim):
+        return engine.trim(key, edit)
+
     @app.post("/api/jobs/{key}/moments")
     def add_moment(key: ID, moment: Moment | ClipRange):
         return engine.add_moment(key, moment)
 
+    @app.get("/api/media/{key}/index")
+    def preview_state(key: ID):
+        return engine.preview_state(store.asset(key))
+
+    @app.post("/api/media/{key}/index")
+    def prepare_preview(key: ID):
+        return engine.prepare_preview(store.asset(key))
+
+    @app.post("/api/media/{key}/index/cancel")
+    def cancel_preview(key: ID):
+        engine.cancel_preview(key)
+        return {"requested": True}
+
     @app.get("/api/media/{key}")
     def preview(key: ID):
         asset = store.asset(key)
+        indexed = engine.preview_path(asset)
+        if indexed.is_file():
+            return FileResponse(indexed, media_type="video/mp4")
         # Always use a known media MIME, never interpret source content as HTML.
         types = {
             ".mp4": "video/mp4",

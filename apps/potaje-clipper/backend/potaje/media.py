@@ -1,6 +1,7 @@
 import json
 import math
 import re
+import textwrap
 import wave
 from fractions import Fraction
 from pathlib import Path
@@ -8,7 +9,7 @@ from threading import Event
 
 import numpy as np
 
-from .models import AudioTrack, Candidate, CaptionStyle, Media, Segment
+from .models import AudioTrack, Candidate, CaptionStyle, Media, Overlay, Segment
 from .process import Problem, check, executable, plain, run
 
 MAX_BYTES = 32 * 1024**3
@@ -159,6 +160,46 @@ def ffmpeg() -> list[str]:
     ]
 
 
+def index_preview(source: Path, output: Path, original: Media, cancel: Event) -> None:
+    """Make a seekable, non-fragmented MP4, without decoding or changing the source."""
+    _, opts = inputs(source)
+    run(
+        [
+            *ffmpeg(),
+            *opts,
+            "-i",
+            str(source),
+            "-map",
+            "0:V:0",
+            "-map",
+            "0:a?",
+            "-sn",
+            "-dn",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            str(output),
+        ],
+        cancel,
+        "No se pudo preparar la vista rápida. Sigue disponible el original.",
+        timeout=3600,
+    )
+    result = probe(output, cancel)
+    if (
+        result.codec != original.codec
+        or len(result.audio) != len(original.audio)
+        or abs(result.duration - original.duration) > 0.5
+    ):
+        raise Problem("La copia de vista previa no pasó la verificación.")
+
+
 def extract(source: Path, output: Path, track: int, duration: float, cancel: Event) -> None:
     _, opts = inputs(source)
     run(
@@ -248,6 +289,52 @@ def subtitles(segments: list[Segment], candidate: Candidate, social: bool = Fals
     return "\n".join(cues)
 
 
+def overlay_ass(overlay: Overlay) -> str:
+    """Only fixed styles and sanitized text enter the local libass file."""
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        "PlayResX: 1080",
+        "PlayResY: 1920",
+        "WrapStyle: 2",
+        "ScaledBorderAndShadow: yes",
+        "[V4+ Styles]",
+        "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,"
+        "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,"
+        "Alignment,MarginL,MarginR,MarginV,Encoding",
+    ]
+    events = []
+    for name, text, align, margin in (("Top", overlay.top, 8, 334), ("Bottom", overlay.bottom, 2, 390)):
+        clean = " ".join(re.sub(r"[\\{}]", " ", text).split())
+        if not clean:
+            continue
+        parts = textwrap.wrap(clean, width=22)
+        size = 78 if len(parts) <= 2 else 60
+        margin -= (len(parts) - 1) * size // 2
+        lines.append(
+            f"Style: {name},Segoe UI Semibold,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,"
+            f"0,0,0,0,100,100,0,0,1,2,0,{align},70,70,{margin},1"
+        )
+        # libass uses monochrome glyphs. Only the renderer supplies style overrides.
+        display = re.sub(
+            r"[\U0001F600-\U0001F64F\U0001F910-\U0001F92F]",
+            lambda m: r"{\1c&H34D5FF&}" + m.group() + r"{\1c&HFFFFFF&}",
+            r"\N".join(parts),
+        )
+        events.append(f"Dialogue: 0,0:00:00.00,0:03:01.00,{name},,0,0,0,," + display)
+    if not events:
+        return ""
+    return "\n".join(
+        [
+            *lines,
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            *events,
+            "",
+        ]
+    )
+
+
 def render(
     source: Path,
     directory: Path,
@@ -259,6 +346,7 @@ def render(
     style: CaptionStyle,
     encoder: str,
     cancel: Event,
+    overlay: Overlay | None = None,
 ) -> Media:
     _, opts = inputs(source)
     # Work with fixed local basenames. Neither a profile nor a transcript can supply filter syntax.
@@ -280,6 +368,9 @@ def render(
             f",subtitles=clip.srt:force_style='Fontname=Arial,Fontsize={style.size * 288 / 1920:.1f},"
             f"Bold=1,PrimaryColour={color},OutlineColour=&H00000000,Outline=1.3,MarginV=30,MarginL=14,MarginR=14'"
         )
+    if overlay and (ass := overlay_ass(overlay)):
+        (directory / "overlay.ass").write_text(ass, encoding="utf-8")
+        filters += ",ass=overlay.ass"
     audio = ["-map", f"0:{track}", "-c:a", "aac", "-b:a", "160k"] if track is not None else ["-an"]
     encoding = (
         ["-preset", "p4", "-cq", "23"]

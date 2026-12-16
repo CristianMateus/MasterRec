@@ -13,9 +13,17 @@ Potaje Clipper is a single-user tool. Run it as a standard Windows user with mai
 | Subtitle and export | Fixed FFmpeg filter and filenames, cleaned and time-bounded subtitle text, structured rendering settings, FFprobe verification and unique batch directories. | Complex Unicode and speech recognition errors can alter caption appearance or wording. |
 | Dependencies | Exact direct pins, lockfiles, official registries in setup and no normal-startup installation. | Maintain the lockfiles and native FFmpeg build. An audit has limited coverage and can miss vulnerabilities. |
 
+## Gameplay scan
+
+The game field is bounded text used as a lookup key and escaped transcript vocabulary. Optional local Qwen receives it as untrusted context. No game name enters a path or command. The decoder reuses the file-only input restrictions and maps the first real video stream. Only the fixed raw output uses the stdout pipe. Each block has a timeout and output limit. Only validated numeric activity measurements persist in the visual cache. A corrupt cache is recomputed. No screen capture, access to game processes or external event service is needed.
+
 ## Integrity and lifecycle
 
 The browser reads your original. The CLI opens it read-only. Import streams the bytes to a managed copy, records SHA-256, and probes the copy before creating an asset record. Analysis and export confirm the copy matches. Export writes into a staging directory and verifies every output before publishing a new batch. A previous batch stays available if a later export fails. Cancelled exports discard the files they created. Sudden process termination can leave staging files and a job marked interrupted.
 
 Recordings, transcripts, and reports remain on disk. The application does not encrypt the workspace or automatically delete existing recordings or completed batches. Shut down before moving or backing up workspace files. Opening an exported clip in a third-party app is a separate action under your control.
 
+
+## Local viewing and drafts
+
+Windows uses a dedicated Edge profile under the current user's LocalAppData folder. The window watcher assigns the Potaje taskbar identity only to its matching profile and title. The app does not change the system default browser. Drafts are stored locally with each job. The optional preview cache holds a full playable copy of the recording. Give that folder the same privacy protections as the inputs. Only a token-protected mutation starts the worker. The preview uses a fixed ID-derived name and is published after verification. It is never the export source.

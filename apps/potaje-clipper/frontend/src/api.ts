@@ -7,17 +7,25 @@ export interface Profile {
 export interface Preset { id: string; built_in: boolean; profile: Profile }
 export interface Asset {
   id: string; name: string; digest: string;
-  media: { duration: number; width: number; height: number; rotation: number; fps: number;
+  media: { size: number; codec: string; duration: number; width: number; height: number; rotation: number; fps: number;
     audio: { index: number; codec: string; label: string }[] };
 }
 export type WhisperModel = 'base' | 'small';
 export interface Posting { title: string; description: string }
-export interface Clip extends Posting { id: number; start: number; end: number; reason: string; score: number; manual?: boolean; hashtags?: string[] }
+export interface Clip extends Posting { original?: {start: number; end: number} | null; id: number; start: number; end: number; reason: string; score: number; manual?: boolean; hashtags?: string[] }
+export interface TikTokDraft {
+  enabled: boolean; title: string; first: number; numbered: boolean;
+  edits: {id: number; enabled?: boolean | null; top?: string | null; bottom?: string | null}[];
+  posting: (Posting & {id: number; exact?: boolean})[];
+}
 export interface Job {
+  tiktok?: TikTokDraft | null;
   id: string; asset: Asset; profile: Profile; state: string; stage: string; progress: number;
   candidates: Clip[]; exports: string[]; error: string; notice: string;
   started: number | null; finished: number | null; ranking: string; transcription: string;
-  options: { whisper_model: WhisperModel };
+  track?: number | null;
+  activity?: number[];
+  options: { visual?: boolean; game?: string; whisper_model: WhisperModel; count?: number; duration?: number | null; profile_id?: string; focus?: string; cues?: string };
 }
 export interface Report { clips: { selection: Clip; path: string; subtitle: boolean }[]; settings: { subtitles: string } }
 
@@ -70,3 +78,13 @@ export const clock = (seconds: number) => {
 };
 
 
+
+export function parseTimestamp(value: string): number {
+  const parts = value.trim().replace(',', '.').split(':');
+  if (parts.length > 3 || parts.some((part, i) =>
+    !(i === parts.length - 1 ? /^\d+(?:\.\d+)?$/ : /^\d+$/).test(part)
+    || (i > 0 && Number(part) >= 60))) {
+    throw new Error('Enter a time in seconds, MM:SS or HH:MM:SS.');
+  }
+  return parts.reduce((total, part) => total * 60 + Number(part), 0);
+}

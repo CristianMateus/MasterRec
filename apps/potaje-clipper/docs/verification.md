@@ -1,5 +1,38 @@
 # Windows verification
 
+## Shared preview, Edge and TikTok drafts · 2026-12-14
+
+- Ruff and the Windows smoke suite passed, with 44 tests in 79.24 seconds. The synthetic H.264/AAC case verified the protected preview request, MP4 index placement, byte ranges and reuse. The suite also checked saved drafts, custom MP4 titles, CPU Whisper and source integrity.
+- Node 24 ran 10 passing Vitest tests, TypeScript and the Vite production build. A separate headless Microsoft Edge test used a temporary profile, isolated loopback workspace and 6,000-second synthetic fragmented 160 × 90 MP4 at 2 fps. With an artificial 900 ms delay, an early click reached 1:38:51 in 952 ms. Opening the trim controls took 457 ms and retained the same video element. After index preparation and a page reload, opening the job and playing at that timestamp took 187 ms. These timings include UI automation and are not a controlled comparison or estimates for full-resolution media. The saved title and both overlays survived the reload.
+- The Windows identity helper compiled, the watcher parsed and Windows loaded the 32-pixel icon. The interactive taskbar appearance and launch with a live user profile were not verified. No user recording was copied or changed for this test.
+
+
+## Export destinations and series text · 2026-12-14
+
+Ruff passed. The Windows smoke script ran 43 tests in 77.24 seconds with synthetic video, local CPU Whisper and software encoding. Both padded regions contained visible text in the exported MP4. A decoded sample frame showed mixed-case white lettering and an outlined yellow face. NVENC and real gameplay were not tested. Nine Vitest tests passed with Node 24, including per-clip overrides, filename conflicts, retry, numbering and failure handling. TypeScript and Vite production build passed. Directory handles and browser writes were simulated. The native folder picker and real destination permissions were not tested interactively.
+
+
+## Clip timing editor · 2026-12-14
+
+Ruff passed and the Windows smoke script passed 42 tests in 72.60 seconds. Synthetic media exercised automatic clip adjustment, reopening, restoration, validation, local CPU Whisper and software rendering. A manual clip extended from 6.75 to 9.5 seconds was exported with the new duration. Earlier exports and the original input hash were checked. Five Vitest tests passed, including pointer drags on both ends, fine adjustments, cancel and restoration after reopening. TypeScript and the production build passed with Node 24. The UI tests used jsdom with simulated pointer geometry and dialog methods. Native playback, touch hardware, GPU encoding and real gameplay were not checked.
+
+
+## Local gameplay scan · 2026-12-14
+
+- Ruff passed. Running scripts/smoke.ps1 passed 42 tests in 91.65 seconds. The suite included real FFmpeg decoding, CPU Whisper Base and Small, synthetic English speech, synthetic video, software H.264 rendering and input hash checks. Unit coverage includes frame changes, HUD hints, duplicate speech, cancellation, cache validation and arbitrary game titles.
+- Vitest passed both tests using Node 24. TypeScript and Vite production build passed. The workbench test exercised the game field, visual scan request, timeline presence and framing toggle in jsdom. Browser playback and visual layout were not checked interactively.
+- One local 27-second 640 × 360 synthetic fixture took 0.495 seconds to scan and 0.016 seconds to reload measurements. Times exclude source verification, audio and ranking. Full-resolution stream costs depend on decoding hardware and codec.
+- An isolated 90-second silent 640 × 360 video showed a small white rectangle in the upper right from seconds 62 through 65. The general pass scored a maximum of 3. Valorant reused the same cache, scored 53 and selected seconds 57 through 72. This tests regional sensitivity only. Real game accuracy, GPU encoding, local Qwen and audience response were not evaluated.
+
+
+## Recording focus and cut boundaries · 2026-12-14
+
+- Ruff passed. The Windows smoke script ran Pytest with the installed FFmpeg, CPU Whisper Base and Small and software H.264 encoding. All 37 checks passed in 80.19 seconds, including source hashes, captions and exports. Fixtures used synthetic video and English speech. No GPU encoding or live Qwen inference was tested.
+- A single local CPU timing of the transcription subprocess on the same 26 seconds of synthetic audio took 5.75 seconds with Base and 12.69 seconds with Small. This includes model loading. Long streams and Spanish speech may behave differently.
+- Node 18 failed to load jsdom. Using the installed Node 24 runtime, both Vitest tests, TypeScript and the production build passed. UI checks used jsdom, without a visual browser pass.
+- An offline replay of one existing cached transcript checked top-ten cut boundaries and focus differences. Segment boundaries approximate speech. No gameplay footage was visually graded and no audience outcomes were measured.
+
+
 ## Workbench defaults · 2026-12-12
 
 Ruff, TypeScript, both Vitest tests and the production build passed. The mocked workbench session verified Whisper Small, Qwen, audio-only toggling and centered Impact defaults. All 33 backend tests passed via the Windows smoke script in 84.96 seconds using synthetic media, CPU Whisper and software encoding. Qwen unavailability was simulated. No real gameplay or GPU encoding was tested in this run.
@@ -97,3 +130,6 @@ The optional local Qwen request succeeded on CPU in 53.85 s for the final single
 
 Real OBS or Aitum sessions, multi-hour footage, Spanish transcription quality and clean-machine provisioning were outside this Windows smoke test. One-second fixture probes also passed for MOV/H.264, WebM/VP9 and AVI/MPEG-4. Browser previews depend on codec support and may use the browser’s default audio track. Advanced visual and gameplay detection, frame-accurate subtitle editing, smart reframing and watermark compositing are outside this MVP. See [local data handling](security.md) for trust assumptions and residual decoder and prompt risks.
 
+### Trim timeline (2026-12-14)
+
+Ruff, 44 Pytest cases via scripts/smoke.ps1, 12 Vitest cases, TypeScript and the production build passed. Headless Edge on Windows reused the player for a temporary 6,000-second fragmented H.264 fixture (160 × 90, 2 fps). A mouse click sought to 5944.440 s and dragging past the cut sought to 5966.576 s. Expanding the visible window to the entire recording preserved that position and kept saving disabled. After recentering, dragging the end handle enabled saving. This checks navigation, not seek latency on high-bitrate gameplay. No physical touchscreen was tested.

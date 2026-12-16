@@ -11,7 +11,7 @@ from threading import Event, Thread
 from . import editor, media
 from .models import Analysis, Export
 from .pipeline import BLOCK, Engine, Import
-from .process import Problem, executable, plain, run
+from .process import Problem, executable, open_edge, plain, run
 from .storage import Store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +134,8 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--top", type=int, default=5)
         cmd.add_argument("--duration", type=int)
         cmd.add_argument("--track", type=int)
+        cmd.add_argument("--visual", action="store_true", help="Scan screen activity offline")
+        cmd.add_argument("--game", default="", help="Optional game title for ranking")
         cmd.add_argument("--audio-only", action="store_true")
         cmd.add_argument("--whisper-model", choices=["base", "small"], default="base")
         cmd.add_argument("--ollama", action="store_true", help="Use optional local Qwen reranking")
@@ -151,7 +153,14 @@ def open_when_ready(server, port: int) -> None:
 
     for _ in range(200):
         if server.started:
-            webbrowser.open(f"http://127.0.0.1:{port}")
+            url = f"http://127.0.0.1:{port}"
+            if os.name == "nt":
+                try:
+                    open_edge(url, ROOT.parents[1] / "tools/windows/Watch-MasterRecWindows.ps1")
+                except (OSError, Problem) as exc:
+                    print(f"{exc} Abre {url} en Edge.", file=sys.stderr)
+            else:
+                webbrowser.open(url)
             return
         if server.should_exit:
             return
@@ -212,6 +221,8 @@ def main() -> None:
                 raise Problem("Choose a local recording file.")
             store = Store(root, exports=exports, model_home=MODEL_HOME)
             options = Analysis(
+                visual=args.visual,
+                game=args.game,
                 whisper_model=args.whisper_model,
                 track=args.track,
                 count=args.top,

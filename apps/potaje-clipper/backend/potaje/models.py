@@ -131,7 +131,23 @@ class Segment(Data):
         return self
 
 
+class ClipRange(Data):
+    start: Annotated[FiniteFloat, Field(ge=0, strict=True)]
+    end: Annotated[FiniteFloat, Field(gt=0, strict=True)]
+
+    @model_validator(mode="after")
+    def valid_duration(self):
+        if not 0.25 <= self.end - self.start <= 180:
+            raise ValueError("Clips must last between 0.25 and 180 seconds.")
+        return self
+
+
+class Trim(ClipRange):
+    id: int = Field(strict=True, ge=0)
+
+
 class Candidate(Segment):
+    original: ClipRange | None = None
     id: int = Field(ge=0)
     title: str = Field(max_length=120)
     description: str = Field(default="", max_length=300)
@@ -147,17 +163,6 @@ class Moment(Data):
     position: Annotated[FiniteFloat, Field(ge=0, strict=True)]
 
 
-class ClipRange(Data):
-    start: Annotated[FiniteFloat, Field(ge=0, strict=True)]
-    end: Annotated[FiniteFloat, Field(gt=0, strict=True)]
-
-    @model_validator(mode="after")
-    def valid_duration(self):
-        if not 0.25 <= self.end - self.start <= 180:
-            raise ValueError("Manual clips must last between 0.25 and 180 seconds.")
-        return self
-
-
 class Review(Data):
     id: int = Field(ge=0)
     title: Name
@@ -170,6 +175,16 @@ class Reviews(Data):
 
 
 class Analysis(Data):
+    visual: bool = Field(default=False, strict=True)
+    game: Annotated[
+        str,
+        StringConstraints(strict=True, strip_whitespace=True, max_length=80, pattern=r"^[^\p{Cc}]*$"),
+    ] = ""
+    focus: Literal["auto", "gameplay", "reactions", "stories"] = "auto"
+    cues: Annotated[
+        str,
+        StringConstraints(strict=True, strip_whitespace=True, max_length=120, pattern=r"^[^\p{Cc}]*$"),
+    ] = ""
     profile_id: ID = POTAJE
     track: int | None = Field(default=None, ge=0)
     count: int = Field(default=5, ge=1, le=12)
@@ -180,12 +195,41 @@ class Analysis(Data):
 
 
 class ClipCopy(Data):
-    id: int = Field(ge=0)
+    id: int = Field(ge=0, strict=True)
+    exact: bool = Field(default=False, strict=True)
     title: PostTitle
     description: PostDescription
 
 
+OverlayText = Annotated[
+    str, StringConstraints(strict=True, strip_whitespace=True, max_length=72, pattern=r"^[^\p{Cc}]*$")
+]
+
+
+class Overlay(Data):
+    id: int = Field(ge=0, strict=True)
+    top: OverlayText = ""
+    bottom: OverlayText = ""
+
+
+class ClipLabels(Data):
+    id: int = Field(strict=True, ge=0)
+    enabled: bool | None = Field(default=None, strict=True)
+    top: OverlayText | None = None
+    bottom: OverlayText | None = None
+
+
+class TikTokDraft(Data):
+    enabled: bool = Field(strict=True)
+    title: Annotated[str, StringConstraints(strict=True, max_length=60, pattern=r"^[^\p{Cc}]*$")]
+    numbered: bool = Field(strict=True)
+    first: int = Field(strict=True, ge=1, le=999999)
+    edits: list[ClipLabels] = Field(max_length=24)
+    posting: list[ClipCopy] = Field(max_length=24)
+
+
 class Export(Data):
+    overlays: list[Overlay] = Field(default_factory=list, max_length=12)
     clips: list[Annotated[int, Field(ge=0)]] = Field(min_length=1, max_length=12)
     fps: Literal[30, 60] = 30
     subtitles: Literal["sidecar", "burn", "social", "off"] = "sidecar"

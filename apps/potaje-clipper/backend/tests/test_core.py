@@ -349,3 +349,80 @@ def test_unavailable_qwen_keeps_builtin_highlights(tmp_path, monkeypatch):
     ranked, used = editor.rerank(PRESETS[POTAJE], clips, tmp_path, Event())
     assert not used and ranked == clips
     assert not (tmp_path / "editorial.json").exists()
+
+
+def test_focus_changes_winner_without_changing_profile():
+    words = [
+        Segment(start=1, end=9, text="Estamos en el mapa de la ciudad."),
+        Segment(start=25, end=32, text="Un clutch en el mapa de Ascent."),
+    ]
+
+    def winner(**kwargs):
+        items = editor.candidates(45, 15, words, [], PRESETS[GENERIC], Event(), **kwargs)
+        return editor.deduplicate(items, 1)[0]
+
+    assert winner().start < 10
+    assert "gameplay focus" in winner(focus="gameplay").reason
+    assert "Ascent" in winner(cues="Valorant, ASCENT").text
+    assert winner(cues=".*").start < 10
+
+
+def test_recording_controls_are_bounded():
+    from potaje.models import Analysis
+
+    for invalid in ({"focus": "unknown"}, {"cues": "a" * 121}, {"cues": "bad\ntext"}, {"cues": 1}):
+        with pytest.raises(ValidationError):
+            Analysis(**invalid)
+
+
+def test_story_opening_between_grid_points_beats_loading():
+    words = [
+        Segment(start=0, end=15, text="Estamos buscando partida, esperando que cargue."),
+        Segment(start=27, end=30, text="Last chance."),
+        Segment(start=39, end=41, text="We won!"),
+    ]
+    items = editor.candidates(70, 15, words, [], PRESETS[GENERIC], Event(), focus="stories")
+    best = editor.deduplicate(items, 1)[0]
+    assert 26 <= best.start <= 27 and best.end >= 41
+    assert "stories focus" in best.reason
+    assert all(c.text for c in editor.deduplicate(items, 12))
+
+
+def test_long_cut_trims_partial_words_at_edges():
+    words = [
+        Segment(start=0, end=6, text="Before"),
+        Segment(start=7, end=12, text="Watch this!"),
+        Segment(start=23, end=28, text="We won!"),
+        Segment(start=29, end=34, text="After"),
+    ]
+    items = editor.candidates(34, 30, words, [], PRESETS[GENERIC], Event())
+    assert any(c.start == 0 and c.end == 29 and "After" not in c.text for c in items)
+
+
+def test_overlay_text_is_bounded_and_cannot_supply_ass_markup():
+    from potaje.models import Overlay
+
+    for bad in ("a" * 73, "x\nDialogue: 0", 123):
+        with pytest.raises(ValidationError):
+            Overlay(id=1, top=bad)
+    rendered = media.overlay_ass(Overlay(id=1, top=r"Hola {\pos(0,0)}", bottom="¡Qué partida!"))
+    assert "{" not in rendered and r"\pos" not in rendered
+    assert "¡Qué partida!" in rendered
+    assert "34D5FF" in media.overlay_ass(Overlay(id=1, bottom="Sobrevivo? 😮"))
+    assert media.overlay_ass(Overlay(id=1)) == ""
+
+
+def test_edge_app_launch_is_separate(tmp_path, monkeypatch):
+    from potaje import process
+
+    edge = tmp_path / "Microsoft/Edge/Application/msedge.exe"
+    edge.parent.mkdir(parents=True)
+    edge.touch()
+    for key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.setenv(key, str(tmp_path))
+    calls = []
+    monkeypatch.setattr(process.subprocess, "Popen", lambda cmd, **kwargs: calls.append(cmd))
+    process.open_edge("http://127.0.0.1:8765", tmp_path / "no-watcher")
+    assert calls[0][0] == str(edge)
+    assert "--app=http://127.0.0.1:8765" in calls[0]
+    assert "--user-data-dir=" + str(tmp_path / "PotajeClipper/Browser") in calls[0]

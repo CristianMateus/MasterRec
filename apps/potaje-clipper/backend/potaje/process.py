@@ -116,3 +116,49 @@ def run(
                     child.wait()
     except OSError:
         raise Problem(error) from None
+
+
+def open_edge(url: str, watcher: Path) -> None:
+    """Launch the interactive workbench and MasterRec's optional icon watcher."""
+    roots = ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
+    paths = [
+        Path(os.environ[key]) / "Microsoft/Edge/Application/msedge.exe"
+        for key in roots
+        if os.environ.get(key)
+    ]
+    edge = next((p for p in paths if p.is_absolute() and p.is_file()), None)
+    if edge is None or not os.environ.get("LOCALAPPDATA"):
+        raise Problem("No se encontró Microsoft Edge.")
+    profile = Path(os.environ["LOCALAPPDATA"]) / "PotajeClipper/Browser"
+    subprocess.Popen(
+        [
+            str(edge),
+            "--app=" + url,
+            "--user-data-dir=" + str(profile),
+            "--no-first-run",
+            "--disable-background-mode",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    shell = (
+        Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    if watcher.is_file() and shell.is_file():
+        subprocess.Popen(
+            [
+                str(shell),
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(watcher),
+            ],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )

@@ -4,7 +4,21 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .models import ID, POTAJE, PRESETS, Analysis, Candidate, Data, Media, Profile, new_id
+from pydantic import Field
+
+from .models import (
+    Level,
+    ID,
+    POTAJE,
+    PRESETS,
+    Analysis,
+    Candidate,
+    Data,
+    Media,
+    Profile,
+    TikTokDraft,
+    new_id,
+)
 from .posting import refresh_copy, suggested_hashtags
 from .process import Problem, plain
 
@@ -34,6 +48,8 @@ class Job(Data):
     error: str = ""
     notice: str = ""
     track: int | None = None
+    tiktok: TikTokDraft | None = None
+    activity: list[Level] = Field(default_factory=list, max_length=120)
     candidates: list[Candidate] = []
     exports: list[str] = []
     transcription: Literal["pending", "whisper", "audio", "no-track"] = "pending"
