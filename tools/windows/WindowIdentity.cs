@@ -92,6 +92,7 @@ public sealed class MasterRecWindowIdentity
     {
         const uint loadFromFile = 0x10, imageIcon = 1, getIcon = 0x007F, setIcon = 0x0080, skipHung = 2;
         string current;
+        if (assigned.TryGetValue(window, out current) && current == role) return true;
         var iconPath = Path.Combine(directory, role + ".ico");
         if (!icons.ContainsKey(role))
         {
@@ -113,7 +114,6 @@ public sealed class MasterRecWindowIdentity
             if (read != IntPtr.Zero && oldIcon != icons[role][size])
                 SendMessageTimeout(window, setIcon, kind, icons[role][size], skipHung, 100, out oldIcon);
         }
-        if (assigned.TryGetValue(window, out current) && current == role) return true;
         if (!AssignGroup(window, role, iconPath)) return false;
         assigned[window] = role;
         return true;
@@ -124,7 +124,7 @@ public sealed class MasterRecWindowIdentity
         return title == name || title.StartsWith(name + " - ", StringComparison.Ordinal) || title.StartsWith(name + " | ", StringComparison.Ordinal);
     }
 
-    public void Update(uint[] broadcastOwners, uint[] avatarOwners)
+    public void Update(uint[] broadcastOwners, uint[] avatarOwners, uint[] potajeOwners)
     {
         foreach (var window in new List<IntPtr>(assigned.Keys))
             if (!IsWindow(window)) assigned.Remove(window);
@@ -136,12 +136,14 @@ public sealed class MasterRecWindowIdentity
             GetWindowThreadProcessId(window, out owner);
             bool broadcast = Array.IndexOf(broadcastOwners, owner) >= 0;
             bool avatar = Array.IndexOf(avatarOwners, owner) >= 0;
-            if ((!broadcast && !avatar) || !IsWindowVisible(window)) return true;
+            bool potaje = Array.IndexOf(potajeOwners, owner) >= 0;
+            if ((!broadcast && !avatar && !potaje) || !IsWindowVisible(window)) return true;
             GetClassName(window, className, className.Capacity);
             if (className.ToString() != "Chrome_WidgetWin_1") return true;
             GetWindowText(window, title, title.Capacity);
             var name = title.ToString();
-            if (broadcast && HasTitle(name, "MasterRec Broadcast")) Apply(window, "Broadcast");
+            if (potaje && HasTitle(name, "Potaje Clipper")) Apply(window, "PotajeClipper");
+            else if (broadcast && HasTitle(name, "MasterRec Broadcast")) Apply(window, "Broadcast");
             else if (avatar && HasTitle(name, "Avatar Studio")) Apply(window, "AvatarStudio");
             else if (avatar && HasTitle(name, "Avatar Capture")) Apply(window, "AvatarCapture");
             else if (avatar && HasTitle(name, "Avatar Live Controls")) Apply(window, "AvatarControls");
