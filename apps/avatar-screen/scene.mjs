@@ -269,15 +269,20 @@ function reactionHand(side, x, y, grip = 0, angle = 0) {
   return { side, x, y, angle, thumb: 1 - grip, index: 1 - grip, middle: 1 - grip, outer: 1 - grip };
 }
 
+export function isBunuelo(character) {
+  return character === "potaje" || character === "bunuelo-gangster";
+}
+
 function stageReaction(reaction, face, hands, character, now) {
   if (!reaction) return { face, hands };
   const { kind, duration, startedAt, continuous } = reaction;
   const totalTime = Math.max(0, now - startedAt);
-  const sustained = continuous && (kind === "popcorn" || kind === "angry" || kind === "zoom");
+  const sustained = continuous && ["popcorn", "gaming", "angry", "zoom", "damn", "laptop"].includes(kind);
   const elapsed = continuous && !sustained ? totalTime % duration : totalTime;
   const progress = clamp01(elapsed / duration);
   const fadeOut = (ms) => sustained ? 1 : ease((duration - elapsed) / ms);
-  const weight = ease(elapsed / 240) * fadeOut(420);
+  const slow = kind === "gaming" || kind === "laptop";
+  const weight = ease(elapsed / (slow ? 600 : 240)) * fadeOut(slow ? 680 : 420);
   const mouthActivity = Math.max(face.jaw, face.round * .65, face.stretch * .65);
   const talking = ease((mouthActivity - .035) / .105);
   const pose = { ...face };
@@ -336,6 +341,49 @@ function stageReaction(reaction, face, hands, character, now) {
       poseToward({ yaw: -.14, pitch: .17 + .09 * recoil, roll: -.12, smile: .84, leftFurrow: 0, rightFurrow: 0 });
       break;
     }
+    case "damn": {
+      const lift = ease(elapsed / 360) * fadeOut(380);
+      const t = Math.max(0, elapsed - 300);
+      const bounce = Math.sin(t / 56) * Math.exp(-t / 190);
+      const x = isBunuelo(character) ? 314 : 360;
+      const y = 638 - (isBunuelo(character) ? 360 : 333) * lift - 31 * bounce + 3 * Math.sin(elapsed / 380);
+      stage.sign = { x, y, tilt: -.08 + .19 * bounce + .023 * Math.sin(elapsed / 440) };
+      stage.hands = [reactionHand(1, x, y, .98, -.08)];
+      poseToward({ x: face.x * .4 - 30, roll: -.08, leftBrow: .97, rightBrow: .82,
+        jaw: .58, round: .61, smile: .44, gaze: 3 });
+      break;
+    }
+    case "laptop": {
+      const scan = Math.sin(elapsed / 590);
+      const typing = ease(elapsed / 620) * fadeOut(660);
+      const y = 654 - 84 * weight;
+      stage.laptop = { y };
+      stage.hands = [-1, 1].map(side => {
+        const tap = Math.max(0, Math.sin(elapsed / 54 * side)) ** 2 * typing;
+        return reactionHand(side, 218 + side * 132 + 5 * scan, y - 54 + 14 * tap, .32, -side * 1.38);
+      });
+      poseToward({ pitch: -.14 + .024 * Math.sin(elapsed / 175), gaze: scan * 3,
+        y: face.y * .4 - 10 + 3 * Math.sin(elapsed / 185), yaw: scan * .065 });
+      break;
+    }
+    case "gaming": {
+      const drift = Math.sin(elapsed / 860);
+      const tilt = .022 * drift;
+      const x = 218 + 3 * drift;
+      const y = 530 - 39 * weight + Math.cos(elapsed / 1050);
+      const taps = [Math.max(0, Math.sin(elapsed / 470)) ** 4,
+        Math.max(0, Math.sin(elapsed / 590 + 1.7)) ** 4];
+      stage.gamepad = { x, y, tilt, taps };
+      stage.hands = [-1, 1].map((side, index) => {
+        const gripX = side * 64;
+        const gripY = 9 - taps[index];
+        return reactionHand(side, x + gripX * Math.cos(tilt) - gripY * Math.sin(tilt),
+          y + gripX * Math.sin(tilt) + gripY * Math.cos(tilt), .88, tilt - side * .48);
+      });
+      poseToward({ pitch: face.pitch * .8 - .04, gaze: face.gaze * .85 + drift * 1.1,
+        roll: face.roll + tilt * .18 });
+      break;
+    }
     case "popcorn": {
       const bite = ease((elapsed - 360) / 280) * fadeOut(580)
         * Math.max(0, Math.sin((elapsed - 300) * Math.PI * 2 / 1140)) ** 1.4;
@@ -355,7 +403,7 @@ function stageReaction(reaction, face, hands, character, now) {
     const torso = character === "kilometro-12" ? streetTorsoPose(pose, now) : undefined;
     for (const hand of choreographed) {
       const tracked = hands.find(({ side }) => side === hand.side);
-      const release = ease(weight * 2.6);
+      const release = slow ? weight : ease(weight * 2.6);
       if (tracked) {
         const delta = hand.angle - tracked.angle;
         hand.angle = tracked.angle + Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
@@ -420,7 +468,123 @@ function drawCelebrationProp(ctx, { x, y, angle }, opacity) {
   ctx.restore();
 }
 
+function drawPurpleGamepad(ctx, { x, y, tilt, taps }, opacity) {
+  ctx.save();
+  ctx.globalAlpha *= opacity;
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.beginPath();
+  ctx.moveTo(-57, -23);
+  ctx.bezierCurveTo(-71, -19, -77, 12, -74, 27);
+  ctx.bezierCurveTo(-70, 43, -52, 40, -42, 23);
+  ctx.quadraticCurveTo(-36, 14, -25, 14);
+  ctx.lineTo(25, 14);
+  ctx.quadraticCurveTo(36, 14, 42, 23);
+  ctx.bezierCurveTo(52, 40, 70, 43, 74, 27);
+  ctx.bezierCurveTo(77, 12, 71, -19, 57, -23);
+  ctx.quadraticCurveTo(0, -38, -57, -23);
+  ctx.closePath();
+  ctx.fillStyle = "#9b63e3";
+  ctx.fill();
+  ctx.strokeStyle = "#261840";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // The front controls face the player. From here only the rear shell and triggers are visible.
+  ctx.beginPath();
+  ctx.moveTo(-45, -19);
+  ctx.quadraticCurveTo(0, -8, 45, -19);
+  ctx.quadraticCurveTo(43, 0, 55, 25);
+  ctx.quadraticCurveTo(39, 12, 25, 14);
+  ctx.lineTo(-25, 14);
+  ctx.quadraticCurveTo(-39, 12, -55, 25);
+  ctx.quadraticCurveTo(-43, 0, -45, -19);
+  ctx.closePath();
+  ctx.fillStyle = "#3c285b";
+  ctx.fill();
+  box(ctx, -23, -11, 46, 17, 6, "#543879");
+  box(ctx, -11, -2, 22, 3, 1.5, "#7954a4");
+
+  for (const [index, side] of [-1, 1].entries()) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(0, 1.4 * taps[index]);
+    ctx.beginPath();
+    ctx.moveTo(30, -21);
+    ctx.quadraticCurveTo(40, -32, 56, -26);
+    ctx.quadraticCurveTo(63, -23, 64, -17);
+    ctx.quadraticCurveTo(45, -14, 32, -16);
+    ctx.closePath();
+    ctx.fillStyle = "#30213f";
+    ctx.fill();
+    ctx.strokeStyle = "#261840";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawDamnSign(ctx, { x, y, tilt }) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  box(ctx, -8, -115, 16, 156, 5, "#bd713f", ink);
+  box(ctx, -5, -92, 4, 125, 2, "#f6bf77");
+  box(ctx, -99, -187, 198, 105, 9, "#cc9957", ink);
+  box(ctx, -99, -193, 198, 104, 9, "#fff9de", ink);
+  for (const dx of [-88, 88]) {
+    for (const dy of [-182, -100]) oval(ctx, dx, dy, 3, 3, "#986437");
+  }
+  ctx.font = '900 69px Impact, "Arial Black", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#82131c";
+  ctx.fillText("DAMN.", 1, -135, 177);
+  ctx.fillStyle = "#ed1823";
+  ctx.fillText("DAMN.", 0, -139, 177);
+  ctx.restore();
+}
+
+function drawLaptopShelf(ctx, { y }) {
+  box(ctx, 33, y - 10, 370, 36, 9, "#a55432", ink);
+  box(ctx, 33, y - 13, 370, 21, 8, "#efac69", ink);
+  oval(ctx, 218, y - 4, 148, 9, "#572d2766");
+  box(ctx, 88, y - 29, 260, 26, 9, "#515874", ink);
+  for (let i = 0; i < 16; i++) box(ctx, 99 + i * 15, y - 25, 12, 10, 2, "#202439");
+}
+
+// The lid sits between the viewer and the typing hands.
+function drawLaptopLid(ctx, { laptop, weight }) {
+  if (!laptop) return;
+  ctx.save();
+  ctx.globalAlpha *= weight;
+  ctx.translate(218, laptop.y);
+  ctx.scale(.9, 1);
+  box(ctx, -124, -115, 248, 113, 12, "#666e97", ink);
+  const metal = ctx.createLinearGradient(-105, -115, 90, -4);
+  metal.addColorStop(0, "#e0e5ff");
+  metal.addColorStop(.48, "#aeb7dc");
+  metal.addColorStop(1, "#868db8");
+  box(ctx, -119, -110, 238, 102, 8, metal);
+  oval(ctx, 0, -58, 22, 22, "#313452");
+  trace(ctx, [[-6, -70], [12, -58], [-6, -46]]);
+  ctx.fillStyle = "#71f9ec";
+  ctx.fill();
+  box(ctx, -135, -13, 270, 14, 6, "#c1c9eb", ink);
+  box(ctx, 97, -9, 16, 5, 2, "#08796d");
+  ctx.restore();
+}
+
 function drawReactionProps(ctx, stage) {
+  if (stage.sign || stage.laptop) {
+    ctx.save();
+    ctx.globalAlpha *= stage.weight;
+    if (stage.sign) drawDamnSign(ctx, stage.sign);
+    if (stage.laptop) drawLaptopShelf(ctx, stage.laptop);
+    ctx.restore();
+  }
+  if (stage.gamepad) drawPurpleGamepad(ctx, stage.gamepad, stage.weight);
   if (stage.kind === "celebrate") drawCelebrationProp(ctx, stage.hand, stage.weight);
   if (stage.kind === "popcorn") {
     const { x, y } = stage.cup;
@@ -665,7 +829,108 @@ function drawPotajeLegs(ctx) {
   }
 }
 
-function drawPotaje(ctx, stage, now) {
+function drawBunueloBandana(ctx) {
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#143e27";
+  ctx.fillStyle = "#28794a";
+  // The fabric wraps over the crown and gathers at the right temple.
+  ctx.beginPath();
+  ctx.moveTo(-112, -51);
+  ctx.bezierCurveTo(-98, -105, -52, -126, -6, -124);
+  ctx.bezierCurveTo(46, -128, 98, -101, 112, -51);
+  ctx.quadraticCurveTo(0, -82, -112, -51);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#42a362";
+  ctx.beginPath();
+  ctx.moveTo(-85, -86);
+  ctx.quadraticCurveTo(-30, -145, 65, -101);
+  ctx.quadraticCurveTo(-9, -118, -85, -86);
+  ctx.fill();
+  ctx.fillStyle = "#185738";
+  ctx.beginPath();
+  ctx.moveTo(98, -70);
+  ctx.quadraticCurveTo(70, -99, 31, -106);
+  ctx.quadraticCurveTo(68, -91, 77, -80);
+  ctx.lineTo(36, -89);
+  ctx.lineTo(80, -68);
+  ctx.fill();
+
+  ctx.fillStyle = "#28794a";
+  trace(ctx, [[96, -73], [113, -101], [135, -105], [119, -79], [105, -66]]);
+  ctx.fill();
+  ctx.stroke();
+  trace(ctx, [[102, -73], [125, -78], [148, -62], [124, -57], [99, -65]]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-97, -78);
+  ctx.quadraticCurveTo(0, -105, 99, -78);
+  ctx.quadraticCurveTo(110, -65, 114, -47);
+  ctx.quadraticCurveTo(0, -77, -114, -47);
+  ctx.quadraticCurveTo(-110, -65, -97, -78);
+  ctx.closePath();
+  ctx.fillStyle = "#2c9051";
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(105, -72, 12, 15, -.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = "#c1e6bc";
+  ctx.lineWidth = 1.4;
+  for (const x of [-40, -9, 22]) {
+    const y = -105 + x * x / 250;
+    ctx.beginPath();
+    ctx.moveTo(x + 11, y - 4);
+    ctx.bezierCurveTo(x - 8, y - 14, x - 12, y + 6, x - 3, y + 6);
+    ctx.quadraticCurveTo(x + 3, y + 6, x + 3, y);
+    ctx.quadraticCurveTo(x + 4, y - 4, x + 11, y - 4);
+    ctx.stroke();
+    oval(ctx, x - 3, y, 1.6, 1.6, "#c1e6bc");
+  }
+  for (const x of [-82, -55, -27, 0, 27, 55, 82]) {
+    const y = -80 + x * x / 570;
+    trace(ctx, [[x, y - 5], [x + 5, y], [x, y + 5], [x - 5, y]]);
+    ctx.stroke();
+    oval(ctx, x, y, 1, 1, "#c1e6bc");
+  }
+  ctx.restore();
+}
+
+function drawBunueloTattoo(ctx, x, y, angle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = "#9e2e46";
+  ctx.strokeStyle = "#522635";
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  ctx.moveTo(0, 3);
+  ctx.bezierCurveTo(-24, -9, -10, -24, 0, -15);
+  ctx.bezierCurveTo(10, -24, 24, -9, 0, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-24, -2);
+  ctx.lineTo(22, -18);
+  ctx.moveTo(16, -20);
+  ctx.lineTo(22, -18);
+  ctx.lineTo(19, -12);
+  ctx.stroke();
+  ctx.fillStyle = "#522635";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "700 10px system-ui, sans-serif";
+  ctx.fillText("Buñuelín", 0, 10);
+  ctx.restore();
+}
+
+function drawPotaje(ctx, stage, now, gangster) {
   const { face } = stage;
   drawPotajeSofa(ctx);
   ctx.save();
@@ -699,6 +964,8 @@ function drawPotaje(ctx, stage, now) {
   ctx.fillStyle = "#d8853a";
   ctx.fill();
   for (const [x, y, size] of potajeCrumbs) oval(ctx, x, y, size, size * .64, "#c97836");
+
+  if (gangster) drawBunueloBandana(ctx);
 
   ctx.translate(face.yaw * 31, face.pitch * 23);
   oval(ctx, -74, 23, 14, 7, "#dc8358");
@@ -735,16 +1002,33 @@ function drawPotaje(ctx, stage, now) {
     ctx.quadraticCurveTo(215 + 121 * side, endY, endX, endY);
     ctx.lineCap = "round";
     ctx.strokeStyle = potajeInk;
-    ctx.lineWidth = 29;
+    ctx.lineWidth = gangster ? 43 : 29;
     ctx.stroke();
     ctx.strokeStyle = potajeCrust;
-    ctx.lineWidth = 21;
+    ctx.lineWidth = gangster ? 35 : 21;
     ctx.stroke();
+    if (gangster) {
+      const bicepX = 215 + 109 * side + (endX - (215 + 109 * side)) * .16;
+      const bicepY = mix(440, endY, .46);
+      oval(ctx, bicepX, bicepY, 29, 27, potajeInk);
+      oval(ctx, bicepX, bicepY - 1, 25, 23, potajeCrust);
+      ctx.beginPath();
+      ctx.moveTo(bicepX - 12 * side, bicepY + 17);
+      ctx.quadraticCurveTo(bicepX, bicepY + 25, bicepX + 15 * side, bicepY + 12);
+      ctx.strokeStyle = "#cf7b37";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      if (side === -1) drawBunueloTattoo(ctx, bicepX, bicepY, -.14);
+    }
   }
   if (stage.kind) {
     ctx.save();
     ctx.translate(0, 38);
     drawReactionProps(ctx, stage);
+    if (stage.sign || stage.laptop) {
+      for (const hand of stage.hands) drawMitten(ctx, hand, false);
+      drawLaptopLid(ctx, stage);
+    }
     drawReactionAccents(ctx, stage);
     ctx.restore();
   }
@@ -1074,23 +1358,189 @@ function drawWheelWidget(ctx, now, widget, clock) {
   }
 }
 
+const retroTelevisionSprites = new WeakMap();
+
+function drawRetroTelevision(ctx) {
+  const document = ctx.canvas.ownerDocument;
+  let sprite = retroTelevisionSprites.get(document);
+  if (!sprite) {
+    sprite = document.createElement("canvas");
+    sprite.width = 728;
+    sprite.height = 598;
+    const art = sprite.getContext("2d");
+    art.setTransform(2, 0, 0, 2, 160, 450);
+
+    // The cabinet masks the source. Only the spill on the avatar's side is visible.
+    art.save();
+    art.translate(56, -27);
+    art.rotate(-.76);
+    art.scale(2.5, .84);
+    drawWidgetGlow(art, 27, 0, 68, "#8ed9ff40");
+    drawWidgetGlow(art, 3, 0, 37, "#a4dfff4c");
+    art.restore();
+
+    oval(art, -7, 57, 63, 9, "#251e29a6");
+    box(art, -53, 33, 19, 23, 4, "#3c2b30");
+    box(art, 25, 29, 20, 25, 4, "#3c2b30");
+
+    art.strokeStyle = "#796669";
+    art.lineWidth = 3.5;
+    art.lineCap = "round";
+    art.beginPath();
+    art.moveTo(-12, -41);
+    art.lineTo(-37, -72);
+    art.moveTo(-12, -41);
+    art.lineTo(12, -76);
+    art.stroke();
+    oval(art, -37, -72, 3, 3, "#a28880");
+    oval(art, 12, -76, 3, 3, "#a28880");
+
+    trace(art, [[19, -53], [43, -62], [59, -45], [58, 19], [32, 40], [19, -16]]);
+    art.fillStyle = "#624542";
+    art.fill();
+    art.strokeStyle = "#332630";
+    art.lineWidth = 4;
+    art.lineJoin = "round";
+    art.stroke();
+
+    trace(art, [[-60, -37], [-16, -56], [43, -62], [55, -48], [5, -42]]);
+    art.fillStyle = "#846054";
+    art.fill();
+    art.stroke();
+    art.beginPath();
+    art.moveTo(49, -42);
+    art.quadraticCurveTo(52, -14, 51, 18);
+    art.strokeStyle = "#4d373b";
+    art.lineWidth = 2;
+    art.stroke();
+
+    art.beginPath();
+    art.moveTo(-57, -40);
+    art.lineTo(17, -53);
+    art.quadraticCurveTo(33, -56, 37, -42);
+    art.lineTo(43, 28);
+    art.quadraticCurveTo(42, 41, 27, 43);
+    art.lineTo(-53, 43);
+    art.quadraticCurveTo(-69, 43, -70, 28);
+    art.lineTo(-70, -26);
+    art.quadraticCurveTo(-69, -37, -57, -40);
+    art.closePath();
+    art.fillStyle = "#956755";
+    art.fill();
+    art.strokeStyle = "#332630";
+    art.lineWidth = 4;
+    art.stroke();
+    box(art, -56, -28, 79, 59, 9, "#6b4c46");
+    for (let row = 0; row < 5; row++) box(art, -45, -19 + row * 6, 56, 2.5, 1, "#3b2e35");
+    box(art, -22, 16, 26, 7, 2, "#49353a");
+    oval(art, -13, 20, 1.4, 1.4, "#ab8270");
+    oval(art, -7, 20, 1.4, 1.4, "#ab8270");
+
+    retroTelevisionSprites.set(document, sprite);
+  }
+  ctx.drawImage(sprite, -80, -225, 364, 299);
+}
+
+const christmasSprites = new WeakMap();
+
+function drawChristmasLights(ctx) {
+  const document = ctx.canvas.ownerDocument;
+  let sprite = christmasSprites.get(document);
+  if (!sprite) {
+    sprite = document.createElement("canvas");
+    sprite.width = 1440;
+    sprite.height = 244;
+    const art = sprite.getContext("2d");
+    art.scale(2, 2);
+    art.beginPath();
+    art.moveTo(10, 12);
+    art.quadraticCurveTo(360, 100, 710, 12);
+    art.lineWidth = 4.5;
+    art.strokeStyle = "#1c2925";
+    art.stroke();
+    art.lineWidth = 1.4;
+    art.strokeStyle = "#5b7461";
+    art.stroke();
+
+    const colors = ["#ff5366", "#ffd26a", "#64efa7", "#73bcff", "#ef91ff"];
+    for (let index = 0; index < 15; index++) {
+      const progress = (index + .5) / 15;
+      const x = 10 + 700 * progress;
+      const y = 12 + 176 * progress * (1 - progress);
+      const color = colors[index % colors.length];
+      art.save();
+      art.translate(x, y);
+      art.rotate((progress - .5) * .53);
+      const glow = art.createRadialGradient(0, 16, 3, 0, 16, 28);
+      glow.addColorStop(0, color + "9a");
+      glow.addColorStop(1, color + "00");
+      oval(art, 0, 16, 28, 28, glow);
+      box(art, -4, -1, 8, 10, 2, "#334235");
+      oval(art, 0, 15, 5.8, 9.2, color);
+      oval(art, -1.5, 13, 2, 4.4, "#fff8dfb8");
+      art.restore();
+    }
+    christmasSprites.set(document, sprite);
+  }
+  ctx.drawImage(sprite, -360, -61, 720, 122);
+}
+
+function drawCheems(ctx) {
+  const ink = "#492b23", cream = "#fff0cc", honey = "#e5a147";
+  function fur(path, fill, outline = true) {
+    const shape = new Path2D(path);
+    ctx.fillStyle = fill;
+    ctx.fill(shape);
+    if (outline) ctx.stroke(shape);
+  }
+  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 3;
+  oval(ctx, 0, 83, 86, 9, "#23130f44");
+  // Curled tail, hunch and folded hind leg.
+  fur("M39 48 C80 60 87 15 65 20 C90 1 104 76 45 77Z", cream);
+  fur("M-45 -27 Q-57 8 -44 54 Q-53 61 -65 69 Q-74 83 -44 81 L42 81 C82 77 73 22 36 1 L0 -32Z", honey);
+  fur("M-43 -18 Q-58 15 -33 55 L-57 71 Q-68 80 -44 79 L24 78 Q47 36 7 -21Z", cream, false);
+  fur("M55 65 C66 29 25 20 15 51 L4 71 C-25 67 -31 87 -4 86 L40 82 Q56 79 55 65", "#cf8037");
+  fur("M-9 10 Q-9 48 -30 72 C-46 75 -43 89 -17 88 Q-4 88 12 40", cream);
+  ctx.rotate(-.11);
+  fur("M-61 -42 Q-67 -69 -60 -84 Q-52 -91 -31 -69 Q-14 -74 3 -67 Q27 -90 30 -77 L30 -45 C52 -1 5 18 -35 7 Q-84 -1 -61 -42Z", honey);
+  fur("M-56 -53 L-57 -76 L-43 -64Z M12 -61 L24 -73 L23 -50Z", "#994e30", false);
+  fur("M-63 -25 Q-46 -34 -30 -25 Q-14 -18 5 -32 Q23 -43 33 -27 Q29 6 -21 7 Q-65 6 -63 -25", cream, false);
+  oval(ctx, -50, -44, 6, 3, cream);
+  oval(ctx, -12, -44, 8, 3, cream);
+  fur("M-58 -35 Q-52 -39 -45 -34 Q-52 -30 -58 -35Z M-23 -34 Q-14 -40 -6 -35 Q-14 -29 -23 -34Z", ink);
+  oval(ctx, -40, -23, 9, 6, "#291f20");
+  oval(ctx, -43, -25, 3, 1.4, "#fff9");
+  ctx.stroke(new Path2D("M-40 -18 Q-36 -8 -19 -15 M-40 -18 Q-42 -13 -49 -15"));
+}
+
 const sceneProps = {
+  cheems: { width: 186, height: 188, draw: drawCheems },
+  christmas: { width: 720, height: 122, draw: drawChristmasLights },
   carpet: { width: 446, height: 112, draw: drawCarpetWidget },
   fireplace: { width: 186, height: 145, draw: drawFireplaceWidget },
   coffee: { width: 142, height: 156, draw: drawCoffeeWidget },
   candle: { width: 142, height: 156, draw: drawCandleWidget },
   television: { width: 142, height: 156, draw: drawTelevisionWidget },
+  retroTV: { width: 158, height: 164, draw: drawRetroTelevision },
   timer: { width: 191, height: 95, draw: drawTimerWidget },
   wheel: { width: 212, height: 252, draw: drawWheelWidget },
   counter: { width: 191, height: 95, draw: drawCounterWidget }
 };
 
-const defaultLayerOrder = ["carpet", "avatar", ...Object.keys(sceneProps).filter((name) => name !== "carpet"), "text", "ticker"];
+const backgroundProps = ["carpet", "christmas", "cheems"];
+const defaultLayerOrder = [...backgroundProps, "avatar",
+  ...Object.keys(sceneProps).filter((name) => !backgroundProps.includes(name)), "text", "ticker"];
 
 export function sceneLayerOrder(order) {
   if (!Array.isArray(order)) return defaultLayerOrder;
   const existing = order.filter((name) => defaultLayerOrder.includes(name));
-  if (!existing.includes("carpet")) existing.unshift("carpet");
+  existing.unshift(...backgroundProps.filter((name) => name !== "cheems" && !existing.includes(name)));
+  if (!existing.includes("cheems")) {
+    const avatar = existing.indexOf("avatar");
+    existing.splice(avatar < 0 ? existing.length : avatar, 0, "cheems");
+  }
   return [...new Set([...existing, ...defaultLayerOrder])];
 }
 
@@ -1105,7 +1555,7 @@ function widgetBounds(name, sceneWidth, sceneHeight, widget, baseWidth, baseHeig
     left: margin + travelX * widget.x / 100, top: margin + travelY * widget.y / 100 };
 }
 
-function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo) {
+function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, avatarX) {
   const prop = sceneProps[name];
   const unit = Math.min(width, height) / 680;
   const margin = unit * 12;
@@ -1113,7 +1563,8 @@ function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionV
   const bounds = widgetBounds(name, width, height, widget, prop.width * scale, prop.height * scale, margin);
   ctx.save();
   ctx.translate(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-  ctx.scale(bounds.width / prop.width, bounds.height / prop.height);
+  const facing = name === "retroTV" && widget.x > avatarX ? -1 : 1;
+  ctx.scale(facing * bounds.width / prop.width, bounds.height / prop.height);
   prop.draw(ctx, now, widget, clock, televisionVideo);
   ctx.restore();
   return bounds;
@@ -1167,26 +1618,31 @@ const characterBounds = {
 };
 
 function drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, position) {
-  const potaje = character === "potaje";
+  const potaje = isBunuelo(character);
   const street = character === "kilometro-12";
   const framingCenterY = street ? 352 : 357;
   const scale = potaje ? Math.min(width / 432, height / 768) : Math.min(width / 515, avatarHeight / (street ? 722 : 568));
   const originX = width / 2 - (potaje ? 216 : 218) * scale;
   const originY = potaje ? (height - 768 * scale) / 2 : avatarHeight / 2 - framingCenterY * scale;
-  const box = characterBounds[character] ?? characterBounds.robot;
+  const box = potaje ? characterBounds.potaje : (characterBounds[character] ?? characterBounds.robot);
   const travelX = Math.max(width - box.width * scale, width * .25);
   const travelY = Math.max(height - box.height * scale, height * .25);
   const offsetX = travelX * ((position?.x ?? 50) - 50) / 100;
   const offsetY = travelY * ((position?.y ?? 50) - 50) / 100;
+  // Keep the saved position and movement range independent of zoom.
+  const zoom = (position?.size ?? 100) / 100;
+  const x = originX + offsetX + (box.left + box.width / 2) * scale * (1 - zoom);
+  const y = originY + offsetY + (box.top + box.height / 2) * scale * (1 - zoom);
+  const drawScale = scale * zoom;
   const bounds = {
-    name: "avatar", left: originX + offsetX + box.left * scale, top: originY + offsetY + box.top * scale,
-    width: box.width * scale, height: box.height * scale, travelX, travelY
+    name: "avatar", left: x + box.left * drawScale, top: y + box.top * drawScale,
+    width: box.width * drawScale, height: box.height * drawScale, travelX, travelY
   };
   ctx.save();
-  ctx.translate(originX + offsetX, originY + offsetY);
-  ctx.scale(scale, scale);
+  ctx.translate(x, y);
+  ctx.scale(drawScale, drawScale);
   if (potaje) {
-    drawPotaje(ctx, stageReaction(reaction, face, [], character, now), now);
+    drawPotaje(ctx, stageReaction(reaction, face, [], character, now), now, character === "bunuelo-gangster");
   } else {
     drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street);
   }
@@ -1217,7 +1673,7 @@ export function renderAvatarWindow(ctx, face, hands, character = "route", now = 
   transition, ticker, widgets, televisionVideo
 } = {}) {
   const { width, height } = ctx.canvas;
-  drawBackgroundTransition(ctx, width, height, background, transition, now, character === "potaje");
+  drawBackgroundTransition(ctx, width, height, background, transition, now, isBunuelo(character));
   const avatarHeight = ticker ? Math.round(height * .922) : height;
   const regions = [];
   const clock = Date.now();
@@ -1227,7 +1683,7 @@ export function renderAvatarWindow(ctx, face, hands, character = "route", now = 
     if (name === "avatar") region = drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, widget);
     else if (name === "ticker" && ticker) region = drawTicker(ctx, width, height, ticker, now);
     else if (name === "text" && widget?.enabled) region = drawSceneText(ctx, width, height, widget);
-    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo);
+    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, widgets.avatar?.x ?? 50);
     if (region) regions.push(region);
   }
   return { width, height, regions };
@@ -1276,7 +1732,7 @@ function drawAvatar(ctx, face, hands, character, now, stage) {
   for (const hand of hands) {
     const { side, x, y, angle, opacity = 1 } = hand;
     if (torso && hand.choreographed) {
-      drawStreetReactionSleeve(ctx, torso, hand, stage.kind === "popcorn" ? "upper" : "whole");
+      drawStreetReactionSleeve(ctx, torso, hand, (stage.cup || stage.gamepad || stage.laptop || stage.sign) ? "upper" : "whole");
       continue;
     }
     ctx.globalAlpha = opacity;
@@ -1304,7 +1760,7 @@ function drawAvatar(ctx, face, hands, character, now, stage) {
   if (torso) {
     drawStreetJacket(ctx, torso, headX, headY, face.scale, hands);
     drawStreetController(ctx, torso, hands);
-    if (stage.kind === "popcorn") {
+    if (stage.cup || stage.gamepad || stage.laptop || stage.sign) {
       for (const hand of hands) {
         if (hand.choreographed) drawStreetReactionSleeve(ctx, torso, hand, "forearm");
       }
@@ -1326,6 +1782,7 @@ function drawAvatar(ctx, face, hands, character, now, stage) {
   ctx.restore();
   drawReactionProps(ctx, stage);
   for (const hand of hands) drawMitten(ctx, hand, street);
+  drawLaptopLid(ctx, stage);
 }
 
 function streetTorsoPose(face, now) {

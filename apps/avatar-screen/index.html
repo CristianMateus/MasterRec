@@ -17,40 +17,20 @@
           <option value="landscape">Landscape (16:9)</option>
           <option value="portrait">Portrait (9:16)</option>
         </select>
+        <select id="capture-quality" aria-label="Avatar Capture quality" title="Avatar Capture quality">
+          <option value="balanced">1080p · 30 fps</option>
+          <option value="smooth">1080p · 60 fps</option>
+          <option value="light">720p · 30 fps</option>
+        </select>
         <button id="avatar-window" type="button">Open avatar window</button>
         <button id="actions-window" type="button">Open live controls</button>
-        <button id="fullscreen" type="button" aria-pressed="false">Full screen</button>
+        <button id="fullscreen" type="button" aria-pressed="false">Studio full screen</button>
       </div>
     </header>
     <p id="capture-status" role="status" hidden></p>
     <p id="actions-window-status" role="status" hidden></p>
-    <section class="stage" aria-label="Avatar Capture preview">
-      <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
-      <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
-      <div id="scene-group" class="scene-group" aria-hidden="true"></div>
-      <div id="scene-marquee" class="scene-marquee" aria-hidden="true" hidden></div>
-    </section>
-    <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
-      <label for="scene-layer">Selected layer</label>
-      <select id="scene-layer"><option value="">Select a layer</option></select>
-      <div class="buttons">
-        <button type="button" data-layer-move="front" disabled>Bring to front</button>
-        <button type="button" data-layer-move="forward" disabled>Move forward</button>
-        <button type="button" data-layer-move="backward" disabled>Move backward</button>
-        <button type="button" data-layer-move="back" disabled>Send to back</button>
-      </div>
-      <output id="scene-group-count" hidden></output>
-    </div>
     <div class="workspace">
-      <section class="panel widgets-panel">
-        <div class="widget-board-header">
-          <h2>Scene widgets</h2>
-          <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
-        </div>
-        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
-        <ul id="widget-board" class="widget-board"></ul>
-      </section>
-      <section class="panel">
+      <section class="panel avatar-panel">
         <h2>Avatar</h2>
         <label for="character">Character</label>
         <select id="character">
@@ -58,7 +38,14 @@
           <option value="robot">Robot</option>
           <option value="kilometro-12">Kilómetro 12</option>
           <option value="potaje">Terapia con Potaje</option>
+          <option value="bunuelo-gangster">Buñuelo Gangster</option>
         </select>
+        <label for="avatar-size">Avatar size <output id="avatar-scale" for="avatar-size"></output></label>
+        <div class="size-row">
+          <input id="avatar-size" type="range" min="25" max="200" value="100">
+          <button type="button" id="avatar-reset">Reset size</button>
+        </div>
+        <h2>Tracking</h2>
         <div class="buttons">
           <button id="camera" type="button">Starting camera…</button>
           <button id="center" type="button" disabled>Center face</button>
@@ -69,6 +56,34 @@
         <p id="tracking" role="status">Starting camera…</p>
         <p id="hands" role="status" hidden></p>
         <p id="mic-status" role="status" hidden></p>
+      </section>
+      <div class="preview">
+    <section class="stage" aria-label="Avatar Capture preview">
+      <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
+      <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="scene-group" class="scene-group" aria-hidden="true"></div>
+      <div id="scene-marquee" class="scene-marquee" aria-hidden="true" hidden></div>
+    </section>
+    <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
+      <label for="scene-layer">Selected layer</label>
+      <select id="scene-layer"><option value="">Select a layer</option></select>
+      <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
+      <div class="buttons">
+        <button type="button" data-layer-move="front" disabled>Bring to front</button>
+        <button type="button" data-layer-move="forward" disabled>Move forward</button>
+        <button type="button" data-layer-move="backward" disabled>Move backward</button>
+        <button type="button" data-layer-move="back" disabled>Send to back</button>
+      </div>
+      <output id="scene-group-count" hidden></output>
+    </div>
+      <p>Drag the avatar to move it. Drag a corner to resize. Double-click the avatar in Avatar Capture for full screen.</p>
+      </div>
+      <section class="panel widgets-panel">
+        <div class="widget-board-header">
+          <h2>Scene widgets</h2>
+        </div>
+        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
+        <ul id="widget-board" class="widget-board"></ul>
       </section>
       <section class="panel background-panel">
         <h2>Background</h2>
@@ -203,6 +218,9 @@
           <button type="button" data-reaction="crash">Crash</button>
           <button type="button" data-reaction="burst">Shoot in the air</button>
           <button type="button" data-reaction="popcorn">Eat popcorn</button>
+          <button type="button" data-reaction="gaming">Play PS5</button>
+          <button type="button" data-reaction="damn">DAMN.</button>
+          <button type="button" data-reaction="laptop">Laptop</button>
         </div>
         <template class="live-modes-template">
           <button type="button" data-mode="continuous" hidden>∞</button>

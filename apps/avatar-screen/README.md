@@ -10,11 +10,21 @@ Si necesitas reinstalar el icono, ejecuta `powershell -NoProfile -ExecutionPolic
 
 Para iniciar el servidor manualmente, ejecuta `node server.mjs` y abre [Avatar Studio](http://127.0.0.1:4173/). El acceso directo puede usar el puerto 4174 si el 4173 está ocupado por otro servidor.
 
+## Vista previa y tamaño
+
+El panel **Avatar** reúne el selector **Character**, el tamaño y los controles de cámara y micrófono junto a la vista previa. Arrastra al personaje para moverlo o tira de una esquina o un borde para cambiar su tamaño sin deformarlo. **Avatar size** permite ajustar del 25 % al 200 %. Al ampliar puedes dejar partes del personaje fuera del encuadre. **Reset size** vuelve al 100 % y conserva la posición. **Undo** deshace el ajuste. Cada personaje recuerda su tamaño.
+
+En **Scene widgets**, pulsa **+** en **Cheems** para añadir una ilustración del perro detrás del personaje. Puedes moverla, redimensionarla y cambiar su capa. Si el personaje la tapa, elígela en **Selected layer**.
+
+**Studio full screen** amplía el editor. Para ver solo la escena, abre **Open avatar window** y haz doble clic sobre el avatar o en una zona libre. Si la pantalla tiene otra proporción, **Avatar Capture** prolonga los bordes con un fondo difuminado en pantalla completa. La escena conserva su proporción y la señal enviada a Broadcast conserva el formato seleccionado.
+
+Desde la raíz, ejecuta `node apps/avatar-screen/preview.test.mjs` con Edge y Playwright disponibles (o define `PLAYWRIGHT_PATH` con la ruta del módulo). La prueba usa un perfil temporal sin cámara ni micrófono y comprueba tamaño, deshacer, persistencia y pantalla completa en 16:9, 4:3 y 9:16. No mide el rendimiento de OBS ni el de una pantalla física.
+
 ## Cámara y fondo
 
 En **Avatar → Character**, elige **Kilómetro 12**, un personaje original para streams de GTA VI inspirado en el peatón Orange 12 de GTA: San Andreas. La selección se guarda en el perfil local del navegador y se refleja en **Avatar Capture**.
 
-El formato inicial es **Landscape (16:9)**. Cambia a **Portrait (9:16)** en la parte superior del estudio para TikTok. El selector actualiza la vista previa y **Avatar Capture** en el momento y funciona con cualquier personaje. **Terapia con Potaje** usa el seguimiento facial y la sincronización por micrófono. El seguimiento de manos se pausa mientras este personaje está seleccionado. En **Background for this avatar**, elige **Scene default** para volver a la sala con chimenea.
+El formato inicial es **Landscape (16:9)**. Cambia a **Portrait (9:16)** en la parte superior del estudio para TikTok. El selector actualiza la vista previa y **Avatar Capture** en el momento y funciona con cualquier personaje. **Terapia con Potaje** y **Buñuelo Gangster** usan el seguimiento facial y la sincronización por micrófono. El seguimiento de manos se pausa mientras uno de estos personajes está seleccionado. En **Background for this avatar**, elige **Scene default** para volver a la sala con chimenea.
 
 La cámara arranca al abrir el estudio. Autoriza el acceso si el navegador lo solicita. Mira al frente en tu postura habitual y pulsa **Center face** para centrar el avatar. Levanta las manos hasta la altura de los hombros o de la cara para que aparezcan los guantes. **Demo motion** permite probar la cabeza sin cámara.
 
@@ -34,7 +44,7 @@ Haz clic en el avatar o en un widget para seleccionarlo, o búscalo en **Selecte
 
 Arrastra desde un espacio vacío de la vista previa para dibujar un marco de selección. También puedes mantener **Shift** al arrastrar para empezar encima de un widget. Mueve cualquiera de los widgets seleccionados para desplazar el grupo, o mantenlo presionado y arrástralo en **Avatar Capture**. **Undo** revierte todo el movimiento y **Esc** deselecciona.
 
-**Carpet** añade una alfombra debajo del avatar por defecto. Puedes ajustarla y cambiar su capa como cualquier otro widget.
+**Carpet** añade una alfombra debajo del avatar por defecto. **Christmas lights** añade una guirnalda de luces fijas y multicolor. Pulsa **+** en su tarjeta para ponerla en la escena. Puedes arrastrarla, redimensionarla y cambiarla de capa.
 
 ### Mostrar B-roll en el televisor
 
@@ -46,6 +56,7 @@ El video se encuadra dentro del televisor sin recortarse y se ve en la vista pre
 
 ### Otros widgets
 
+- **Retro TV** añade un televisor de tubo visto desde atrás. La pantalla mira hacia el avatar y el resplandor azul sale por ese lado. Agrégalo desde **Scene widgets** y arrástralo al lado que prefieras.
 - **Countdown timer** permite definir la duración, iniciar, pausar, reanudar y reiniciar la cuenta regresiva.
 - **Spin wheel** permite escribir hasta diez opciones, girar la ruleta y mostrar la opción que salió.
 - **Counter** permite añadir una etiqueta, subir o bajar el conteo o volver a cero.
@@ -56,7 +67,15 @@ Añade **News ticker** desde su tarjeta y usa el lápiz para escribir un mensaje
 
 Inicia Avatar Studio desde **Abrir Avatar Studio** en Broadcast. El lanzador usa `-Broadcast` para enviar el video directamente a la fuente **Avatar Capture** sin abrir ventanas auxiliares. La cámara y el micrófono siguen en Avatar Studio. Las reacciones están en **Avatar Control Center**, debajo de **Fuentes** en Broadcast. Puedes abrir el panel flotante con **Open live controls** y la captura con **Open avatar window**. Si inicias Avatar Studio por separado, se mantienen las ventanas habituales para OBS.
 
+### Cartel y portátil
+
+En **Live controls** o **Avatar Control Center**, elige **DAMN.** para levantar el cartel con letras rojas durante 3,4 segundos o **Laptop** para teclear durante 6,5 segundos. Con **∞**, el avatar mantiene el cartel arriba o sigue escribiendo hasta que detengas el efecto o cambies de reacción. La repisa aparece con el portátil y se mueve junto con el avatar. No necesitas añadir un widget.
+
+Para verificar los controles desde la raíz, ejecuta `node apps/broadcast/tests/avatar-browser.mjs` con Edge y Playwright. La prueba usa perfiles temporales y simula la ausencia de cámara y micrófono. Para comprobar la composición y la grabación local en ambos formatos, ejecuta `node apps/broadcast/tests/direction-browser.mjs`. Estas pruebas no miden el seguimiento con dispositivos físicos ni la carga de un directo real.
+
 ## Usar en OBS
+
+**Avatar Capture** usa **1080p · 30 fps** por defecto para equilibrar nitidez y carga. En el selector de calidad, elige **720p · 30 fps** para reducir carga o **1080p · 60 fps** para movimientos más fluidos. El ajuste se guarda en el navegador y se aplica a la ventana de captura en ambos formatos. Al usar pantalla completa, el tamaño interno del video se mantiene según el ajuste elegido.
 
 1. Abre el estudio desde el icono del escritorio. **Avatar Capture** se abre maximizada mientras se inician la cámara y el micrófono. Usa **Open avatar window** si cierras la ventana o si el navegador bloquea su apertura automática. Haz doble clic sobre un área sin widgets para entrar o salir de la pantalla completa sin bordes.
 2. En OBS, añade **Captura de ventana** y selecciona **Avatar Capture**. Mantén ambas ventanas abiertas y evita minimizar la de captura.
@@ -67,4 +86,4 @@ En **Avatar Capture**, un toque o clic rápido ejecuta la acción del widget. To
 
 Si abriste el estudio directamente en un navegador que bloquea ventanas emergentes, pulsa **Open live controls** para abrir el panel. En los navegadores con Picture-in-Picture, también puedes usar **Pin live controls** para fijar una ventana de controles que ya esté abierta.
 
-Pasa el cursor sobre una reacción o pulsa su botón para ver los modos dentro del mismo espacio. **∞**, a la izquierda, mantiene la reacción activa hasta que pulses **Stop effect** o elijas otra. **◷**, a la derecha, la reproduce una vez. El nombre de la reacción queda en el centro. La cámara y el micrófono siguen moviendo la boca durante las reacciones. **Center face** está disponible cuando la cámara detecta tu cara.
+Pasa el cursor sobre una reacción o pulsa su botón para ver los modos dentro del mismo espacio. **∞**, a la izquierda, mantiene la reacción activa hasta que pulses **Stop effect** o elijas otra. **◷**, a la derecha, la reproduce una vez. El nombre de la reacción queda en el centro. La cámara y el micrófono siguen moviendo la boca durante las reacciones. **Center face** está disponible cuando la cámara detecta tu cara. La reacción **Play PS5** anima a cualquiera de los personajes jugando con un control morado.

@@ -1,5 +1,5 @@
 import {
-  backgroundOverflow, formatTimer, renderAvatarWindow, sceneLayerOrder, tickerDistanceAt,
+  backgroundOverflow, formatTimer, isBunuelo, renderAvatarWindow, sceneLayerOrder, tickerDistanceAt,
   timerRemaining, wheelOptionCountIsValid, wheelOptions
 } from "./scene.mjs";
 import { createBlinkFilter, measureFace, measureHands, neutral, poseForAvatar, smoothFace, voiceJaw } from "./motion.mjs";
@@ -10,7 +10,13 @@ const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_landmarke
 const handsModelUrl = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const faceHoldDelay = 220;
 const faceConfirmationFrames = 3;
-const frameInterval = 1000 / 60;
+const fullRateInterval = 1000 / 60;
+const previewInterval = 1000 / 30;
+const captureProfiles = {
+  balanced: { units: 120, interval: previewInterval },
+  smooth: { units: 120, interval: fullRateInterval },
+  light: { units: 80, interval: previewInterval }
+};
 const element = (id) => document.getElementById(id);
 const canvas = element("stage");
 const sceneSelection = element("scene-selection");
@@ -28,6 +34,7 @@ const tracking = element("tracking");
 const trackHands = element("track-hands");
 const character = element("character");
 const captureFormat = element("capture-format");
+const captureQuality = element("capture-quality");
 const handsStatus = element("hands");
 const micButton = element("mic-sync");
 const micStatus = element("mic-status");
@@ -114,7 +121,7 @@ let mic;
 let captureWindow;
 let captureContext;
 let captureTimer;
-let captureResizeObserver;
+let nextPreviewAt = 0;
 let actionsWindow;
 let actionsPinned = false;
 let liveControls;
@@ -133,7 +140,8 @@ function setPopupIcon(popupDocument, path) {
 }
 const reactionDurations = new Map([
   ["zoom", 1900], ["celebrate", 3200], ["angry", 2600],
-  ["crash", 2800], ["burst", 2700], ["popcorn", 4200]
+  ["crash", 2800], ["burst", 2700], ["popcorn", 4200], ["gaming", 5500],
+  ["damn", 3400], ["laptop", 6500]
 ]);
 let background;
 const backgroundPlaylists = new Map(Array.from(character.options, ({ value }) =>
@@ -157,10 +165,12 @@ const widgetHistory = [];
 let undoEditGroup;
 let lastTickerSettings;
 let captureAspect;
-const wantsHands = () => character.value !== "potaje" && trackHands.checked;
+const wantsHands = () => !isBunuelo(character.value) && trackHands.checked;
 
 try {
   trackHands.checked = localStorage.getItem("avatar-studio-track-hands") !== "off";
+  const savedQuality = localStorage.getItem("avatar-studio-capture-quality");
+  if (Object.hasOwn(captureProfiles, savedQuality)) captureQuality.value = savedQuality;
   const savedCharacter = localStorage.getItem("avatar-studio-character");
   if (Array.from(character.options).some(({ value }) => value === savedCharacter)) {
     character.value = savedCharacter;
@@ -179,14 +189,25 @@ function updateCaptureLayout() {
 
 updateCaptureLayout();
 captureFormat.addEventListener("change", updateCaptureLayout);
-trackHands.disabled = character.value === "potaje";
+captureQuality.addEventListener("change", () => {
+  captureAspect?.();
+  nextRenderAt = 0;
+  try {
+    localStorage.setItem("avatar-studio-capture-quality", captureQuality.value);
+  } catch {
+    // The selected quality still applies for this session.
+  }
+});
+trackHands.disabled = isBunuelo(character.value);
 character.addEventListener("change", () => {
+  syncAvatarSize();
+  undoEditGroup = undefined;
   selectedLayer = outlinedWidget = "";
   setWidgetSelection([]);
   activateBackgroundPlaylist();
   syncWidgetControls();
   syncWidgetCards();
-  trackHands.disabled = character.value === "potaje";
+  trackHands.disabled = isBunuelo(character.value);
   hands = [];
   handStatus();
   if (cameraStream) enableHandTracking(cameraStream);
@@ -617,7 +638,7 @@ async function openLiveControls(fromClick = false) {
     return;
   }
   const width = 336;
-  const height = 366;
+  const height = 422;
   actionsWindowButton.disabled = true;
   try {
     let floatingWindow;
@@ -691,7 +712,7 @@ async function openLiveControls(fromClick = false) {
     }, { once: true });
     function tick() {
       if (floatingWindow.closed) return;
-      renderIfDue();
+      if (!captureContext && document.hidden) renderIfDue();
       floatingWindow.requestAnimationFrame(tick);
     }
     floatingWindow.requestAnimationFrame(tick);
@@ -823,19 +844,23 @@ function renderFrame(now) {
 function renderIfDue() {
   const now = performance.now();
   if (now + 2 < nextRenderAt) return;
+  const frameInterval = captureContext && !captureWindow.closed
+    ? captureProfiles[captureQuality.value].interval : fullRateInterval;
   nextRenderAt = Math.max(nextRenderAt + frameInterval, now + frameInterval - 2);
   renderFrame(now);
 }
 
 function animate() {
-  renderIfDue();
+  if (!captureContext || captureWindow.closed) renderIfDue();
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
 
 let broadcastCanvas;
+let nextBroadcastAt = 0;
 const broadcastPublisher = publishAvatar(() => {
   broadcastCanvas ??= document.createElement("canvas");
+  nextBroadcastAt = 0;
   drawPreviewAndCapture(performance.now());
   return broadcastCanvas;
 }, {
@@ -848,14 +873,17 @@ const broadcastPublisher = publishAvatar(() => {
     if (match) playReaction(match[2], match[1] === "loop");
   }
 });
-setInterval(() => { if (broadcastPublisher.active()) renderIfDue(); }, 1000 / 30);
+setInterval(() => {
+  if (!captureContext && document.hidden && broadcastPublisher.active()) renderIfDue();
+}, previewInterval);
 
+let captureBackdrop;
 function drawPreviewAndCapture(now) {
   if (captureWindow?.closed) {
     clearInterval(captureTimer);
-    captureResizeObserver?.disconnect();
     captureWindow = undefined;
     captureContext = undefined;
+    captureBackdrop = undefined;
     captureAspect = undefined;
   }
 
@@ -876,7 +904,9 @@ function drawPreviewAndCapture(now) {
     transition: backgroundTransition, ticker, widgets: widgetsByCharacter[character.value],
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
   });
-  if (broadcastPublisher.active() && broadcastCanvas) {
+  captureBackdrop?.();
+  if (broadcastPublisher.active() && broadcastCanvas && now + 2 >= nextBroadcastAt) {
+    nextBroadcastAt = Math.max(nextBroadcastAt + previewInterval, now + previewInterval - 2);
     const scale = Math.min(1, 1280 / Math.max(output.canvas.width, output.canvas.height));
     const width = Math.max(2, Math.round(output.canvas.width * scale));
     const height = Math.max(2, Math.round(output.canvas.height * scale));
@@ -884,6 +914,8 @@ function drawPreviewAndCapture(now) {
     if (broadcastCanvas.height !== height) broadcastCanvas.height = height;
     broadcastCanvas.getContext("2d").drawImage(output.canvas, 0, 0, width, height);
   }
+  if (document.hidden || (captureContext && now + 2 < nextPreviewAt)) return;
+  nextPreviewAt = Math.max(nextPreviewAt + previewInterval, now + previewInterval - 2);
   canvas.classList.toggle("has-widgets", sceneLayout.regions.length > 0);
   if (selectedWidgets.some((name) => !sceneLayout.regions.some((region) => region.name === name))) {
     setWidgetSelection(selectedWidgets.filter((name) => sceneLayout.regions.some((region) => region.name === name)));
@@ -891,7 +923,7 @@ function drawPreviewAndCapture(now) {
   syncSceneLayers();
   drawWidgetSelection();
   syncWidgetActionStatus();
-  if (captureContext && !document.hidden) ctx.drawImage(output.canvas, 0, 0, canvas.width, canvas.height);
+  if (captureContext) ctx.drawImage(output.canvas, 0, 0, canvas.width, canvas.height);
 }
 
 function openAvatarWindow() {
@@ -900,7 +932,6 @@ function openAvatarWindow() {
     return;
   }
   clearInterval(captureTimer);
-  captureResizeObserver?.disconnect();
   captureWindow = window.open("about:blank", "avatar-studio-capture",
     `popup,left=${screen.availLeft ?? 0},top=${screen.availTop ?? 0},width=${screen.availWidth},height=${screen.availHeight}`);
   if (!captureWindow) {
@@ -920,7 +951,7 @@ function openAvatarWindow() {
   const output = captureDocument.createElement("canvas");
   output.setAttribute("aria-label", "Live avatar. Tap a widget to use it, or hold to move it.");
   Object.assign(output.style, {
-    display: "block", cursor: "none", touchAction: "none"
+    display: "block", cursor: "none", touchAction: "none", position: "relative"
   });
   bindCaptureWidgets(output);
   output.addEventListener("dblclick", async (event) => {
@@ -933,39 +964,62 @@ function openAvatarWindow() {
       console.error(error);
     }
   });
-  captureDocument.body.replaceChildren(output);
-  captureContext = output.getContext("2d", { alpha: false });
+  // Fill unused fullscreen space without cropping the scene or changing Broadcast.
+  const backdrop = captureDocument.createElement("canvas");
+  backdrop.width = backdrop.height = 32;
+  backdrop.setAttribute("aria-hidden", "true");
+  Object.assign(backdrop.style, {
+    position: "fixed", inset: "-10%", width: "120%", height: "120%",
+    filter: "blur(5vmin) brightness(.55)", pointerEvents: "none"
+  });
+  captureDocument.body.style.cursor = "none";
+  captureDocument.body.replaceChildren(output, backdrop);
+  output.style.zIndex = "1";
+  const fill = backdrop.getContext("2d", { alpha: false });
   const capture = captureWindow;
-  function resizeOutput() {
-    if (capture.closed || !output.clientWidth) return;
-    const portrait = captureFormat.value === "portrait";
-    const across = portrait ? 9 : 16;
-    const down = portrait ? 16 : 9;
-    const width = output.clientWidth * capture.devicePixelRatio;
-    const units = Math.max(1, Math.min(portrait ? 80 : 120, Math.round(width / across)));
-    if (output.width !== across * units) output.width = across * units;
-    if (output.height !== down * units) output.height = down * units;
+  let sideBars;
+  captureBackdrop = () => {
+    if (backdrop.hidden) return;
+    // Extend only the outer pixels, avoiding a second silhouette in the margins.
+    for (const side of [0, 1]) {
+      if (sideBars) fill.drawImage(output, side * (output.width - 1), 0, 1, output.height, side * 16, 0, 16, 32);
+      else fill.drawImage(output, 0, side * (output.height - 1), output.width, 1, 0, side * 16, 32, 16);
+    }
+  };
+  function updateBackdrop() {
+    const spareWidth = capture.innerWidth - capture.innerHeight * output.width / output.height;
+    sideBars = spareWidth > 0;
+    backdrop.hidden = !captureDocument.fullscreenElement || Math.abs(spareWidth) < 1;
   }
+  captureDocument.addEventListener("fullscreenchange", updateBackdrop);
+  captureWindow.addEventListener("resize", updateBackdrop);
+  captureContext = output.getContext("2d", { alpha: false });
   captureAspect = () => {
     if (capture.closed) return;
-    output.style.width = `min(100vw, calc(100vh * ${canvas.width / canvas.height}))`;
-    output.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
-    resizeOutput();
+    const units = captureProfiles[captureQuality.value].units;
+    const portrait = captureFormat.value === "portrait";
+    const width = (portrait ? 9 : 16) * units;
+    const height = (portrait ? 16 : 9) * units;
+    output.style.width = `min(100vw, calc(100vh * ${width / height}))`;
+    output.style.aspectRatio = `${width} / ${height}`;
+    if (output.width !== width) output.width = width;
+    if (output.height !== height) output.height = height;
+    updateBackdrop();
   };
   captureAspect();
-  captureResizeObserver = new capture.ResizeObserver(resizeOutput);
-  captureResizeObserver.observe(output);
-  capture.addEventListener("resize", resizeOutput);
   drawPreviewAndCapture(performance.now());
+  let lastCaptureFrame = performance.now();
   function tick() {
     if (capture.closed) return;
+    lastCaptureFrame = performance.now();
     renderIfDue();
     capture.requestAnimationFrame(tick);
   }
   capture.requestAnimationFrame(tick);
   captureTimer = setInterval(() => {
-    if (performance.now() - (lastAnimationTime ?? -Infinity) > frameInterval + 2) renderIfDue();
-  }, frameInterval);
+    // An occluded capture window can stop delivering animation frames while OBS still uses it.
+    if (capture.closed || performance.now() - lastCaptureFrame > 85) renderIfDue();
+  }, fullRateInterval);
 }
 
 avatarWindowButton.addEventListener("click", openAvatarWindow);
@@ -987,7 +1041,7 @@ fullscreen.addEventListener("click", async () => {
 });
 document.addEventListener("fullscreenchange", () => {
   fullscreen.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
-  fullscreen.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+  fullscreen.textContent = document.fullscreenElement ? "Exit full screen" : "Studio full screen";
 });
 
 function showBackgroundStatus(message) {
@@ -1321,7 +1375,7 @@ function widgetAt(surface, event, editing = true) {
   const y = event.clientY - box.top;
   for (let i = sceneLayout.regions.length - 1; i >= 0; i--) {
     const region = sceneLayout.regions[i];
-    const resizable = editing && region.name !== "avatar";
+    const resizable = editing;
     const reach = resizable ? (event.pointerType === "touch" ? 13 : 7) : 0;
     const left = x - region.left * scaleX;
     const top = y - region.top * scaleY;
@@ -1416,7 +1470,7 @@ function drawWidgetSelection() {
   const region = !multiple && active && sceneLayout?.regions.find(({ name }) => name === active);
   sceneSelection.hidden = !region;
   if (!region) return;
-  sceneSelection.classList.toggle("move-only", region.name === "avatar");
+  sceneSelection.classList.toggle("avatar-selection", region.name === "avatar");
   positionSceneBox(sceneSelection, region, sceneLayout.width, sceneLayout.height);
 }
 
@@ -1542,6 +1596,15 @@ function resizeAxis(start, span, edge, delta, frameSize, margin, minimum, maximu
 function resizeWidget(widget, drag, dx, dy) {
   const { region, edgeX, edgeY, scaleX, scaleY, frameWidth, frameHeight } = drag;
   const { left, top, width, height, baseWidth, baseHeight, margin } = region;
+  if (drag.name === "avatar") {
+    // Project the drag onto the handle direction, keeping the center fixed.
+    const rx = edgeX * width * scaleX / 2;
+    const ry = edgeY * height * scaleY / 2;
+    const factor = 1 + (dx * rx + dy * ry) / (rx * rx + ry * ry);
+    widget.size = Math.max(25, Math.min(200, Math.round(drag.before.size * factor)));
+    syncAvatarSize();
+    return;
+  }
   const isTicker = drag.name === "ticker";
   if (edgeX) {
     const resized = resizeAxis(left, width, edgeX, dx / scaleX, frameWidth, margin,
@@ -1562,7 +1625,7 @@ function roundPercent(value) {
 }
 
 function dragAdjustment(widget, name) {
-  if (name === "avatar") return { x: widget.x, y: widget.y };
+  if (name === "avatar") return { x: widget.x, y: widget.y, size: widget.size ?? 100 };
   return name === "ticker"
     ? { x: widget.x, y: widget.y, width: widget.width, height: widget.height }
     : { x: widget.x, y: widget.y, widthScale: widget.widthScale ?? 100, heightScale: widget.heightScale ?? 100 };
@@ -1761,18 +1824,21 @@ const widgetDefaults = {
   avatar: { x: 50, y: 50, enabled: true },
   text: { x: 8, y: 8, text: "" },
   carpet: { x: 50, y: 90 },
+  cheems: { x: 85, y: 92 },
+  christmas: { x: 50, y: 5 },
   fireplace: { x: 96, y: 50 },
   coffee: { x: 4, y: 95 },
   candle: { x: 96, y: 95 },
   television: { x: 4, y: 48, source: "static" },
+  retroTV: { x: 7, y: 88 },
   timer: { x: 96, y: 8, seconds: 60 },
   wheel: { x: 93, y: 45, options: "Option 1\nOption 2\nOption 3" },
   counter: { x: 7, y: 24, label: "", count: 0 }
 };
 const widgetNames = {
-  text: "Text overlay", ticker: "News ticker", fireplace: "Fireplace",
-  coffee: "Coffee table", candle: "Candle table", carpet: "Carpet", television: "Television",
-  timer: "Countdown timer", wheel: "Spin wheel", counter: "Counter"
+  text: "Text overlay", ticker: "News ticker", cheems: "Cheems", fireplace: "Fireplace",
+  coffee: "Coffee table", candle: "Candle table", carpet: "Carpet", christmas: "Christmas lights", television: "Television",
+  retroTV: "Retro TV", timer: "Countdown timer", wheel: "Spin wheel", counter: "Counter"
 };
 const widgetCards = new Map();
 const televisionShares = new Map();
@@ -1789,6 +1855,18 @@ function selectedWidget(name = editingWidget, avatar = character.value) {
   return { size: 100, widthScale: 100, heightScale: 100, enabled: false, ...widgetDefaults[name],
     ...widgetsByCharacter[avatar]?.[name] };
 }
+
+const avatarSize = element("avatar-size");
+function syncAvatarSize() {
+  avatarSize.value = selectedWidget("avatar").size;
+  element("avatar-scale").value = avatarSize.value + "%";
+}
+syncAvatarSize();
+avatarSize.addEventListener("input", () => {
+  updateWidgetData({ size: avatarSize.valueAsNumber }, "avatar", avatarSize);
+});
+avatarSize.addEventListener("change", () => { undoEditGroup = undefined; });
+element("avatar-reset").addEventListener("click", () => updateWidgetData({ size: 100 }, "avatar"));
 
 function syncWidgetControls() {
   const name = editingWidget;
@@ -1843,6 +1921,7 @@ function undoWidgetAdjustment() {
 function applyWidgetData(changes, name, avatar = character.value) {
   const widgets = widgetsByCharacter[avatar] ??= {};
   widgets[name] = { ...selectedWidget(name, avatar), ...changes };
+  if (name === "avatar" && avatar === character.value) syncAvatarSize();
   if (name === "television" && (changes.enabled === false || changes.source === "static")) {
     if (televisionRequest?.avatar === avatar) televisionRequest.cancelled = true;
     stopTelevisionShare(avatar);
