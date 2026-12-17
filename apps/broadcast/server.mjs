@@ -16,7 +16,7 @@ import { createTabFocus } from './tab-focus.mjs';
 import { transformDestination, transformDestinations } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
-import { hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
+import { detectVirtualCamera, hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
 import { closeTts, synthesize, ttsInfo } from './tts.mjs';
 import { fetchFollowerPhoto } from './follower-photo.mjs';
 
@@ -77,6 +77,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/follower-alerts.mjs': ['follower-alerts.mjs', 'text/javascript'],
   '/wheel-midi.mjs': ['wheel-midi.mjs', 'text/javascript'],
   '/wheel-sound.mjs': ['wheel-sound.mjs', 'text/javascript'],
+  '/audio-wave.mjs': ['audio-wave.mjs', 'text/javascript'],
   '/wheel-csv.mjs': ['wheel-csv.mjs', 'text/javascript'],
   '/alert-description.mjs': ['alert-description.mjs', 'text/javascript'],
   '/challenges.mjs': ['challenges.mjs', 'text/javascript'],
@@ -190,7 +191,11 @@ async function start(req) {
     if (format !== 'vertical' || record || destinations.length) throw new RequestError(400, 'La cámara virtual usa una salida vertical dedicada.');
     if (!hasVirtualCamera()) throw new RequestError(503, 'No encontré OBS Virtual Camera registrada en Windows.');
   } else if (!record && !destinations.length) throw new RequestError(400, 'Elige grabar o activa un destino.');
-  if ([...sessions.values()].some(session => session.format === format && session.camera === camera && session.active)) {
+  // Allow a standalone recording alongside a stream, with one owner of each resource.
+  const conflicts = session => session.active && session.format === format && (
+    camera ? session.camera : (record && session.file) || (destinations.length && session.targets.length)
+  );
+  if ([...sessions.values()].some(conflicts)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
@@ -208,7 +213,7 @@ async function start(req) {
     throw new RequestError(400, 'Comprueba que la carpeta de grabación exista y permita escribir.');
   }) : { file: null, path: null };
   // Recheck after resolving the destination so concurrent starts cannot claim the same format.
-  if ([...sessions.values()].some(session => session.format === format && session.camera === camera && session.active)) {
+  if ([...sessions.values()].some(conflicts)) {
     throw new RequestError(409, 'Este formato ya tiene una salida abierta. Detén la anterior.');
   }
   if ([...sessions.values()].some(session => session.active && session.targets.some(url => destinations.includes(url)))) {
@@ -544,6 +549,9 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    if (req.method === 'GET' && route === '/api/camera-check') {
+      return json(res, 200, { detected: await detectVirtualCamera(ffmpeg) });
+    }
     if (req.method === 'GET' && route === '/api/logs') return json(res, 200, await log.read());
     if (desktop && req.method === 'POST' && route === '/api/desktop') {
       const { id, open } = JSON.parse((await body(req, 256)).toString());
@@ -621,8 +629,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && !match[2]) return json(res, 200, summary(session));
     if (req.method === 'POST' && match[2] === 'stop') {
       const data = await body(req, 512);
+      const sample = data.length ? JSON.parse(data.toString()) : null;
+      const reasons = ['both', 'single', 'preview', 'clip', 'camera', 'cancel', 'startup', 'capture', 'transfer', 'encoder'];
+      const reason = reasons.includes(sample?.reason) ? sample.reason : 'unknown';
+      log.record('stop_' + reason, { format: session.format });
       if (data.length) {
-        const sample = JSON.parse(data.toString());
         if (Number.isSafeInteger(sample?.maxFrameGap) && sample.maxFrameGap > 0) {
           log.record('composition_gap', { format: session.format, gap: sample.maxFrameGap, pauses: sample.pauses });
         }
@@ -686,6 +697,9 @@ async function shutdown() {
   shuttingDown = true;
   closeTts();
   server.close();
+  for (const session of sessions.values()) {
+    if (session.active && !session.closing) log.record('stop_shutdown', { format: session.format });
+  }
   await Promise.all([hotkeys.stop(), ...[...sessions.values()].map(stop)]);
   await log.flush();
   process.exit(0);

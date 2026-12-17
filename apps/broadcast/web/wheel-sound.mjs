@@ -1,4 +1,5 @@
 import { addMedia } from './project-store.mjs';
+import { audioWave } from './audio-wave.mjs';
 import { midiNotes, synthesize } from './wheel-midi.mjs';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +19,7 @@ export function createWheelSound({ getAudio, layouts, library, monitor, save }) 
   const message = $('wheel-sound-status');
   const cache = new WeakMap();
   let settings, revision = 0, playId = 0, playing, chime;
+  volume.before(audioWave(() => playing?.gain));
 
   function stop() {
     playId++;

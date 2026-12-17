@@ -55,8 +55,23 @@ try {
   await p.click('#ep-library button:nth-child(2)');
   await p.click('#ep-prepare');
   assert.ok(await p.isChecked('#rec-delay'));
-  await p.click('[data-output=both]');
+  async function tryWithoutPointer(selector) {
+    const button = p.locator(selector);
+    await button.press('Enter');
+    await button.press('Space');
+    await button.evaluate(el => {
+      el.click();
+      el.dispatchEvent(new PointerEvent('click', { pointerType: 'mouse', detail: 1 }));
+    });
+  }
+  for (const scope of ['both', 'horizontal', 'vertical']) {
+    await tryWithoutPointer('[data-output=' + scope + ']');
+    assert.equal(await p.locator('.rec-count:visible').count(), 0);
+  }
+  await p.dblclick('[data-output=both]');
   assert.deepEqual(await p.locator('.rec-count').allTextContents(), ['5','5']);
+  await tryWithoutPointer('[data-output=both]');
+  assert.equal(await p.locator('.rec-count:visible').count(), 2);
   assert.equal(await p.locator('.rec-badge:visible').count(), 0);
   await p.click('[data-output=both]');
   await p.waitForSelector('.rec-count:visible', { state:'hidden' });
@@ -64,9 +79,15 @@ try {
   const start = Date.now();
   await p.click('[data-output=both]');
   await p.waitForFunction(() => document.querySelectorAll('.rec-badge:not([hidden])').length === 2);
+  assert.equal(await p.locator('.clip-start:visible').count(), 0);
   assert.ok(Date.now() - start >= 4900);
   await p.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.dataset.state === 'active'),
     undefined, { timeout: 45000 }).catch(async e => { console.error(await p.locator('.output-status').allTextContents()); throw e; });
+  for (const selector of ['[data-output=both]', '[data-output=horizontal]', '[data-output=vertical]',
+    '[data-format=horizontal] .stop', '[data-format=vertical] .stop']) {
+    await tryWithoutPointer(selector);
+    assert.equal(await p.locator('.rec-badge:visible').count(), 2);
+  }
   await p.waitForTimeout(10000);
   await p.click('[data-output=both]');
   assert.equal(await p.locator('.rec-badge:visible').count(), 0);
@@ -84,6 +105,7 @@ try {
   assert.equal((await recordingPath(folder,{folder:dest,name:'Toma 1'},'vertical')).file, 'Toma 1 (2)_vertical_raw.mkv');
   console.log('OK dual recording');
   const log = await readFile(join(folder, 'broadcast.log'), 'utf8');
+  assert.equal(log.match(/Parada desde el botón de ambas salidas/g)?.length, 2);
   assert.match(log, /fps.*Ritmo reciente/);
   assert.match(log, /fps.*Promedio de la vista previa/);
   assert.match(log, /fps.*La salida terminó/);
@@ -95,13 +117,30 @@ try {
   await p.click('#ep-prepare');
   await p.click('[data-output=horizontal]');
   await p.waitForSelector('[data-format=horizontal] .rec-badge:visible');
+  assert.ok(await p.isHidden('[data-format=horizontal] .clip-start'));
+  assert.ok(await p.isVisible('[data-format=vertical] .clip-start'));
   assert.equal(await p.locator('.rec-badge:visible').count(), 1);
   assert.equal(await p.locator('.rec-count:visible').count(), 0);
   await p.waitForSelector('[data-format=horizontal] .output-status[data-state=active]');
   await p.waitForTimeout(1200);
-  await p.click('[data-output=horizontal]');
+  await p.click('[data-format=horizontal] .stop');
   await p.waitForFunction(() => document.querySelector('[data-format=horizontal] .output-status').textContent.includes('Guardado'));
+  assert.match(await readFile(join(folder, 'broadcast.log'), 'utf8'), /Parada desde el botón bajo la vista previa/);
   assert.ok((await readdir(folder)).includes('Análisis IA_horizontal_raw.mkv'));
+  await p.selectOption('[data-format=vertical] [data-field=mode]', 'off');
+  const popup = p.waitForEvent('popup');
+  await p.click('[data-format=vertical] .vertical-window');
+  for (const suffix of ['', ' (2)']) {
+    await p.click('[data-format=vertical] .clip-start');
+    await p.waitForSelector('[data-format=vertical] .clip-stop');
+    await p.waitForTimeout(2400);
+    await p.click('[data-format=vertical] .clip-stop');
+    await p.waitForSelector('[data-format=vertical] .clip-start');
+    assert.equal(await p.inputValue('[data-format=vertical] [data-field=mode]'), 'off');
+    assert.equal(await p.getAttribute('[data-format=vertical] .vertical-window', 'aria-pressed'), 'true');
+    assert.ok((await readdir(folder)).includes('Análisis IA' + suffix + '_vertical_raw.mkv'));
+  }
+  await (await popup).close();
   await p.click('#ep-close');
   await p.click('#open-sources');
   await p.setInputFiles('#media', join(dest, 'Toma 1_horizontal_raw.mkv'));

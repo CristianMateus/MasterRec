@@ -1,4 +1,5 @@
 import { addMedia } from './project-store.mjs';
+import { audioWave } from './audio-wave.mjs';
 
 const $ = selector => document.querySelector(selector);
 function clientId() {
@@ -13,6 +14,7 @@ const permitted = /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|F(?:[1-9]|1[01]|1[3-9]|2[0-
 
 export function createSoundboard({ request, getAudio, library, save }) {
   const playing = new Map();
+  let previewSignal;
   const buffers = new Map();
   const status = $('#sound-status');
   const arm = $('#sound-arm');
@@ -89,6 +91,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       gain.connect(audio.destination);
       preview?.stop();
       preview = node;
+      previewSignal = { id: slot.id, node, gain };
     } else {
       gain.connect(mix);
       if (!monitorGain) {
@@ -104,6 +107,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       node.disconnect();
       gain.disconnect();
       if (preview === node) preview = null;
+      if (previewSignal?.node === node) previewSignal = null;
       if (playing.get(slot.id)?.node === node) {
         playing.delete(slot.id);
         render();
@@ -198,10 +202,12 @@ export function createSoundboard({ request, getAudio, library, save }) {
       input('name').value = slot.name;
       input('name').addEventListener('change', event => { slot.name = event.target.value.trim() || slot.name; save(); });
       input('volume').value = slot.volume;
+      input('volume').before(audioWave(() => previewSignal?.id === slot.id ? previewSignal.gain : playing.get(slot.id)?.gain));
       input('volume').addEventListener('input', event => {
         slot.volume = Number(event.target.value);
         const item = playing.get(slot.id);
         if (item) item.gain.gain.value = slot.volume / 100;
+        if (previewSignal?.id === slot.id) previewSignal.gain.gain.value = slot.volume / 100;
         save();
       });
       input('loop').checked = slot.loop;

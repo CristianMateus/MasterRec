@@ -204,13 +204,14 @@
           <p id="wheel-import-status" role="status"></p>
           <label class="check challenge-check"><input type="checkbox" id="challenge-enabled" checked> Fijar el desafío ganador en pantalla</label>
           <details id="alert-position">
-            <summary>Posición de la alerta ganadora</summary>
-            <small>Arrastra la alerta en la vista previa para mover solo el estado visible. Usa los controles para preparar su posición antes del directo.</small>
+            <summary>Posición y tamaño de la alerta ganadora</summary>
+            <small>Arrastra la tarjeta para moverla o una esquina marcada para cambiar su tamaño. La alerta se ajusta al ancho disponible.</small>
             <label>Formato<select id="alert-format"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
             <label>Colocar<select id="alert-phase"><option value="both">Ambos estados</option><option value="expanded">Ampliada</option><option value="compact">Minimizada</option></select></label>
             <label>Izquierda ↔ Derecha<input type="range" id="alert-x" min="0" max="100" step="0.1"></label>
             <label>Arriba ↕ Abajo<input type="range" id="alert-y" min="0" max="100" step="0.1"></label>
-            <button type="button" id="alert-reset">Restablecer posición del formato</button>
+            <label>Tamaño <output id="alert-percent"></output><input type="range" id="alert-scale" min="50" max="200" step="1"></label>
+            <button type="button" id="alert-reset">Restablecer posición y tamaño</button>
           </details>
           <label>Tiempo por página antes de contraer la alerta
             <select id="challenge-collapse">
@@ -241,7 +242,7 @@
             <div class="actions">
               <label>Ocultar solo la ruleta<select id="wheel-delay" name="wheelDelay">
                 <option value="3">3 segundos</option><option value="5">5 segundos</option><option value="10">10 segundos</option>
-                <option value="15">15 segundos</option><option value="30">30 segundos</option><option value="0">Mantener visible</option>
+                <option value="15">15 segundos</option><option value="30">30 segundos</option><option value="0">No ocultar</option>
               </select></label>
             </div>
             <div class="actions">
@@ -390,8 +391,11 @@
       <template id="preview-template">
         <section class="preview">
           <header class="row"><h2></h2><div class="actions"><span class="ratio"></span>
+            <button class="clip-start" type="button" disabled title="Grabar un clip ahora, sin cuenta atrás">● REC</button>
+            <button class="clip-stop" type="button" hidden title="Guardar solo el clip y mantener el directo">■ Detener clip</button>
             <button class="pointer-tool" type="button" aria-pressed="false" title="Señala una multimedia o pantalla en ambas salidas. Esc para salir.">Puntero</button>
             <button class="reset-view" type="button">Centrar vista</button></div></header>
+          <small class="clip-status" role="status"></small>
           <p class="program-status" hidden></p>
           <div class="screen">
             <canvas class="pasteboard" aria-hidden="true"></canvas>
@@ -399,7 +403,10 @@
               <canvas class="program-canvas" aria-label="Vista previa"></canvas>
               <div class="alignment-guides" hidden aria-hidden="true"><span></span><span></span></div>
               <div class="transform" hidden aria-hidden="true"></div>
-              <div class="alert-drag" hidden aria-hidden="true"></div>
+              <div class="alert-drag" hidden aria-hidden="true">
+                <span data-resize="-1" title="Cambiar tamaño"></span>
+                <span data-resize="1" title="Cambiar tamaño"></span>
+              </div>
             </div>
             <output class="alignment-measure" hidden aria-live="off"></output>
             <output class="rec-count" hidden></output>
@@ -427,7 +434,9 @@
             </button>
             <span class="camera-status" role="status"></span>
             <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
+            <button class="camera-check" type="button">Comprobar OBS</button>
           </div>
+          <small class="camera-diagnostic" role="status" hidden></small>
           <small class="external-audio" hidden>La ventana y la cámara virtual solo llevan video. Si emites desde TikTok LIVE Studio, revisa allí la entrada de audio.</small>
           <small class="window-size"></small>
           <footer class="row"><span class="output-status" role="status">En espera</span><button class="stop" type="button" hidden>Detener</button></footer>
@@ -456,9 +465,20 @@
     </section>
     <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
       <h2>Acciones rápidas</h2>
+      <details id="quick-audio" open>
+        <summary>Audio · Yo y público</summary>
+        <div id="quick-inputs"></div>
+        <div class="mix-pair">
+          <div class="row"><strong>Escritorio</strong><button type="button" id="desktop-connect">Conectar audio</button></div>
+          <div class="mix-line"><span>Público</span><input id="desktop-level" type="range" min="0" max="100" aria-label="Volumen de escritorio para el público"><output id="desktop-percent"></output><button type="button" id="desktop-send" disabled>Activar</button></div>
+          <small id="desktop-status" role="status">Elige una pestaña o una pantalla y marca compartir audio.</small>
+        </div>
+        <small>La mezcla del público se usa en grabaciones y directos de Broadcast. Revisa las entradas de TikTok LIVE Studio por separado.</small>
+      </details>
       <div class="live-buttons">
         <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
         <button type="button" data-manual-goal>Objetivo manual</button>
+        <label id="quick-wheel-time">Ruleta tras el giro<select id="quick-wheel-delay"></select></label>
         <button data-action="wheel-show">Presentar</button>
         <button data-action="wheel-spin" class="primary">Girar</button>
         <button data-action="wheel-hide">Ocultar</button>
@@ -467,6 +487,23 @@
         <button data-action="resume-cue" class="primary">Continuar</button>
         <button data-action="stop-cue">Cancelar</button>
       </div>
+      <details id="now-playing" hidden>
+        <summary>Ahora suena · YouTube Music</summary>
+        <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
+        <div id="song-link" hidden>
+          <small>Si YouTube Music está en otro navegador o perfil, usa la extensión MasterRec · Enfocar pestaña 1.1 en esa pestaña. Solo muestra título y artista.</small>
+          <button type="button" id="song-pair">Copiar código de Ahora suena</button>
+          <input id="song-code" readonly hidden aria-label="Código de Ahora suena" autocomplete="off">
+          <small id="song-help" role="status"></small>
+        </div>
+        <form id="song-form">
+          <input id="song-title" placeholder="Título" aria-label="Título de canción" maxlength="120" required>
+          <input id="song-artist" placeholder="Artista" aria-label="Artista" maxlength="100">
+          <button>Mostrar</button>
+        </form>
+        <p id="song-info" role="status">Sin canción</p>
+        <button type="button" id="song-clear">Quitar canción</button>
+      </details>
       <div id="quick-widgets"></div>
       <div class="live-buttons" id="quick-poll" hidden>
         <small id="quick-votes"></small>
@@ -651,6 +688,7 @@
       <button type="button" data-add="multimedia">Multimedia · Lista de reacciones</button>
       <button type="button" data-add="text">Texto</button>
       <button type="button" data-add="ticker">Cinta de noticias</button>
+      <button type="button" data-add="nowPlaying">Ahora suena · YouTube Music</button>
       <button type="button" data-add="chat">Chat combinado</button>
       <button type="button" data-add="followers">Alertas de seguidores</button>
       <button type="button" data-add="poll">Encuesta por chat</button>

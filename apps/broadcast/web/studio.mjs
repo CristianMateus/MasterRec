@@ -3,6 +3,7 @@ import { plannedUpload } from './stream-rate.mjs';
 import { createTicker } from './ticker.mjs';
 import { drawTitle } from './titles.mjs';
 import { createWheelSound } from './wheel-sound.mjs';
+import { audioWave } from './audio-wave.mjs';
 import { createDirection } from './direction.mjs';
 import { createEpisodes } from './episodes.mjs';
 import { createVoice } from './voice.mjs';
@@ -67,6 +68,7 @@ let audio;
 let mixReady;
 let mix;
 let microphone;
+const desktop = { kind: 'desktop', name: 'Escritorio', level: 70, audible: false, monitor: false };
 // Remember only previously matched scene inputs for this session so turning off
 // the primary mic cannot unexpectedly unmute a dry copy of the same device.
 const sharedMics = new WeakMap();
@@ -159,15 +161,17 @@ for (const button of appButtons) {
 const outputRunning = layout => Boolean(layout.starting || layout.session);
 const outputStopping = layout => Boolean(layout.starting?.cancelled || layout.session?.stopping);
 const cameraRunning = layout => Boolean(layout.cameraStarting || layout.cameraSession);
+const clipRunning = layout => Boolean(layout.clipStarting || layout.clipSession);
+const anyCapture = layout => outputRunning(layout) || cameraRunning(layout) || clipRunning(layout);
 const verticalWindowOpen = layout => Boolean(layout.projector && !layout.projector.window.closed);
-const hasProgramOutput = layout => Boolean(layout.session || layout.cameraSession || verticalWindowOpen(layout));
-const voice = createVoice({ save:queueSave, busy:() => [...layouts.values()].some(l => outputRunning(l) || cameraRunning(l) || verticalWindowOpen(l)) });
-const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting);
+const hasProgramOutput = layout => Boolean(layout.session || layout.clipSession || layout.cameraSession || verticalWindowOpen(layout));
+const voice = createVoice({ save:queueSave, busy:() => [...layouts.values()].some(l => anyCapture(l) || verticalWindowOpen(l)) });
+const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting || layout.clipStarting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
   source.boxes[layout.format].visible && (isCanvasWidget(source.kind) || (isVisual(source) && source.media)));
 
 function canStartOutput(layout) {
-  return canStartVideo(layout) && layout.mode.value !== 'off';
+  return canStartVideo(layout) && layout.mode.value !== 'off' && !(clipRunning(layout) && records(layout.mode.value));
 }
 
 function canStartVideo(layout) {
@@ -205,7 +209,17 @@ function updateOutputButtons() {
   updateUploadEstimate();
   updateCaptureButton();
   voice.controls();
-  $('#follower-test').disabled = [...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout));
+  $('#follower-test').disabled = [...layouts.values()].some(anyCapture);
+  for (const layout of layouts.values()) {
+    const clip = layout.clipSession;
+    const recording = records(layout.session?.mode) || (layout.starting && records(layout.mode.value));
+    layout.clipStart.hidden = Boolean(recording || clipRunning(layout));
+    layout.clipStart.disabled = !canStartClip(layout);
+    layout.clipStop.hidden = !clip;
+    layout.clipStop.disabled = Boolean(clip?.stopping);
+    layout.element.querySelector('.rec-badge').hidden = !(clip && !clip.stopping) &&
+      !(records(layout.session?.mode) && !layout.session.stopping);
+  }
   for (const button of outputButtons) {
     const { enabled, stopping, text } = outputAction(button);
     if (button.textContent !== text) button.textContent = text;
@@ -298,7 +312,7 @@ function syncOutput(layout, preserveStatus = false) {
 function holdProgram(layout, scene) {
   layout.program = { scene, name: scene.name, layers: ordered(layout.format).map(source => ({ source,
     box: structuredClone(source.boxes[layout.format]), text: source.text, level: source.level, audible: source.audible,
-    monitor: source.monitor })) };
+    monitor: source.monitor, monitorLevel: source.monitorLevel })) };
 }
 
 function refreshSceneOutputs() {
@@ -310,8 +324,8 @@ function refreshSceneOutputs() {
 }
 
 function snapshot() {
-  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop, playlist }) =>
-    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, loop, playlist }));
+  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist }) =>
+    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist }));
 }
 
 const layoutHistory = new WeakMap();
@@ -392,7 +406,7 @@ function saveNow() {
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
     episodes: episodes.serialize(), direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled,
-    voice:voice.serialize() })
+    voice:voice.serialize(), desktopLevel: desktop.level })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -483,12 +497,13 @@ function sharedScreens() {
 }
 function updateCaptureButton() {
   const button = $('#release-captures');
-  const count = multimedia.captureCount + sharedScreens().length;
+  const count = multimedia.captureCount + sharedScreens().length + Number(Boolean(desktop.stream));
   button.hidden = !count;
   button.textContent = 'Liberar capturas (' + count + ')';
-  button.disabled = switchingScene || [...layouts.values()].some(l => outputRunning(l) || cameraRunning(l) || verticalWindowOpen(l));
+  button.disabled = switchingScene || [...layouts.values()].some(l => anyCapture(l) || verticalWindowOpen(l));
 }
 function releaseCaptures() {
+  stopDesktop();
   multimedia.releaseCaptures();
   for (const source of sharedScreens()) releaseSource(source);
 }
@@ -525,8 +540,136 @@ $('#chat-configure').addEventListener('click', () => chatWidget.open());
 $('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
 $('#follower-configure').addEventListener('click', () => chatWidget.open());
 
+// Metadata is ephemeral. Only the position and visibility of the widget are saved.
+const songAuto = $('#song-auto');
+let song;
+let lastSongUpdate = 0;
+let songLink;
+const songCode = $('#song-code');
+const songHelp = $('#song-help');
+const sendSong = (action, id) => request('tab-focus', 'POST', { action, id, music: true });
+function unlinkSong() {
+  const previous = songLink;
+  songLink = undefined;
+  if (previous?.id) void sendSong('release', previous.id).catch(() => {});
+  songCode.value = '';
+  songCode.hidden = true;
+  songHelp.textContent = '';
+  $('#song-pair').textContent = 'Copiar código de Ahora suena';
+}
+window.addEventListener('pagehide', unlinkSong);
+$('#song-pair').onclick = async () => {
+  unlinkSong();
+  const link = songLink = {};
+  showSong('', '', 'Preparando enlace…');
+  try {
+    const { id, code } = await sendSong('pair');
+    if (!id || !code) throw new Error();
+    if (songLink !== link) return void sendSong('release', id).catch(() => {});
+    link.id = id;
+    link.expires = performance.now() + 90000;
+    songCode.value = 'MR-MUSIC-' + location.port + '-' + code;
+    songCode.hidden = false;
+    songCode.select();
+    showSong('', '', 'Esperando a YouTube Music…');
+    const copied = await navigator.clipboard?.writeText(songCode.value).then(() => true, () => false);
+    if (songLink === link && !link.connected) {
+      songHelp.textContent = (copied ? 'Código copiado. ' : 'Copia el código. ') +
+        'Pégalo en la extensión de la pestaña de YouTube Music antes de 90 s y pulsa Vincular esta pestaña.';
+    }
+  } catch {
+    if (songLink !== link) return;
+    unlinkSong();
+    showSong('', '', 'No se pudo crear el código. Inténtalo de nuevo.');
+  }
+};
+async function pollSong(link) {
+  if (!link.id || link.pending) return;
+  link.pending = true;
+  const result = await sendSong('song', link.id).catch(() => null);
+  link.pending = false;
+  if (songLink !== link) return;
+  if (result?.ready && result.ok) {
+    link.connected = true;
+    link.expires = performance.now() + 8000;
+    songCode.hidden = true;
+    songCode.value = '';
+    songHelp.textContent = 'Pestaña vinculada. Desmarca la lectura para desconectarla.';
+    $('#song-pair').textContent = 'Vincular otra pestaña';
+    showSong(result.song?.title, result.song?.artist, 'Conectada · Reproducción en pausa o sin canción.');
+  } else if (performance.now() >= link.expires) {
+    unlinkSong();
+    songHelp.textContent = link.connected ? 'Se perdió el enlace. Vuelve a vincular la pestaña.' : 'Código vencido. Copia uno nuevo.';
+    showSong('', '', songHelp.textContent);
+  } else if (link.connected) showSong('', '', 'Esperando respuesta de la pestaña…');
+}
+function showSong(title, artist, empty = 'Sin canción') {
+  const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  song = clean(title) ? { title: clean(title), artist: clean(artist) } : null;
+  $('#song-info').textContent = song ? [song.title, song.artist].filter(Boolean).join(' · ') : empty;
+}
+function requestSong() {
+  if (!songAuto.checked) return;
+  if (songLink) return void pollSong(songLink);
+  if (performance.now() - lastSongUpdate > 5500) showSong('', '', 'Sin conexión en este perfil. Vincula la pestaña con el código de Ahora suena.');
+  document.dispatchEvent(new Event('masterrec-song-request'));
+}
+songAuto.checked = false;
+songAuto.onchange = () => {
+  unlinkSong();
+  $('#song-link').hidden = !songAuto.checked;
+  $('#song-form').hidden = songAuto.checked;
+  lastSongUpdate = performance.now();
+  showSong('', '', songAuto.checked ? 'Buscando YouTube Music…' : 'Sin canción');
+  requestSong();
+};
+document.addEventListener('masterrec-song-result', event => {
+  if (!songAuto.checked || songLink || typeof event.detail !== 'string' || event.detail.length > 1024) return;
+  let data;
+  try { data = JSON.parse(event.detail); } catch { return; }
+  lastSongUpdate = performance.now();
+  showSong(data?.title, data?.artist, 'No hay reproducción activa en YouTube Music.');
+});
+setInterval(requestSong, 2000);
+$('#song-form').onsubmit = event => {
+  event.preventDefault();
+  if (!songAuto.checked) showSong($('#song-title').value, $('#song-artist').value);
+};
+$('#song-clear').onclick = () => {
+  songAuto.checked = false;
+  songAuto.onchange();
+  $('#song-form').reset();
+};
+
+function drawNowPlaying(ctx, x, y, w, h) {
+  if (!song || w <= 0 || h <= 0) return;
+  ctx.save();
+  try {
+    ctx.translate(x, y);
+    const unit = Math.min(w / 380, h / 88);
+    ctx.scale(unit, unit);
+    const width = w / unit;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, width, 88, 16);
+    ctx.fillStyle = 'rgba(12,16,24,.94)';
+    ctx.fill();
+    ctx.fillStyle = '#ff617a';
+    for (const [i, height] of [16, 34, 24, 42, 18].entries()) ctx.fillRect(18 + i * 7, 44 - height / 2, 4, height);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillText('AHORA SUENA', 70, 19);
+    ctx.font = 'bold 22px system-ui';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(song.title, 70, 44, width - 86);
+    ctx.font = '16px system-ui';
+    ctx.fillStyle = '#c6cbd7';
+    ctx.fillText(song.artist, 70, 68, width - 86);
+  } finally { ctx.restore(); }
+}
+
 function isCanvasWidget(kind) {
-  return ['text', 'ticker', 'chat', 'followers'].includes(kind) || isStreamTool(kind);
+  return ['text', 'ticker', 'chat', 'followers', 'nowPlaying'].includes(kind) || isStreamTool(kind);
 }
 
 function paintOverlay(layout) {
@@ -657,8 +800,8 @@ function editingView(layout) {
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) * 100 / bounds.width;
     const y = (event.clientY - bounds.top) * 100 / bounds.height;
-    if (event.target === layout.alertHandle && layout.alertRect && !layout.program) {
-      const alert = streamTools.beginAlertDrag(layout.format, layout.alertRect);
+    if (layout.alertHandle.contains(event.target) && layout.alertRect && !layout.program) {
+      const alert = streamTools.beginAlertDrag(layout.format, layout.alertRect, Number(event.target.dataset.resize));
       if (!alert) return;
       event.preventDefault();
       drag = { alert, bounds, x, y, phase: layout.alertRect.phase };
@@ -757,12 +900,37 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     pasteboardContext: pasteboard.getContext('2d'), context: canvas.getContext('2d', { alpha: false }) };
   for (const input of element.querySelectorAll('[data-field]')) layout[input.dataset.field] = input;
   layout.alertHandle = element.querySelector('.alert-drag');
+  layout.clipStart = element.querySelector('.clip-start');
+  layout.clipStop = element.querySelector('.clip-stop');
+  layout.clipStatus = element.querySelector('.clip-status');
+  layout.clipStart.setAttribute('aria-label', 'REC · Grabar clip ' + format);
+  layout.clipStop.setAttribute('aria-label', 'Detener clip ' + format);
+  layout.clipStart.addEventListener('click', event => {
+    if (directClick(event) && canStartClip(layout)) void startClip(layout);
+  });
+  layout.clipStop.addEventListener('click', event => {
+    if (directClick(event)) void endOutput(layout, 'clipSession', 'clip');
+  });
   layout.cameraButton = element.querySelector('.virtual-camera');
   if (format === 'vertical') {
     element.querySelector('.camera-controls').hidden = false;
     layout.cameraButton.addEventListener('click', () => toggleCamera(layout));
     layout.windowButton = element.querySelector('.vertical-window');
     layout.windowButton.addEventListener('click', () => openVerticalWindow(layout));
+    const check = element.querySelector('.camera-check');
+    const result = element.querySelector('.camera-diagnostic');
+    check.onclick = async () => {
+      check.disabled = true;
+      result.hidden = false;
+      result.textContent = 'Buscando OBS Virtual Camera en Windows…';
+      try {
+        const { detected } = await request('camera-check');
+        result.textContent = detected === null ? 'No se pudo consultar DirectShow. Puedes usar Ventana vertical.' :
+          detected ? 'Windows detecta OBS Virtual Camera. Actívala aquí y añádela como cámara en LIVE Studio. Si no figura allí, captura Ventana vertical. Esta prueba no confirma la recepción en TikTok.' :
+          'OBS Virtual Camera no aparece en DirectShow. Revisa la instalación de la cámara de OBS. Puedes usar Ventana vertical.';
+      } catch { result.textContent = 'No se pudo completar la comprobación. Puedes usar Ventana vertical.'; }
+      finally { check.disabled = false; }
+    };
   }
   layout.mode.value = format === 'horizontal' ? 'record' : 'off';
   layout.mode.addEventListener('change', () => {
@@ -800,7 +968,9 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
   layout.resize();
   new ResizeObserver(([entry]) => { layout.previewWidth = entry.contentRect.width; }).observe(frame);
   layout.stop = element.querySelector('.stop');
-  layout.stop.addEventListener('click', () => stopOutput(layout));
+  layout.stop.addEventListener('click', event => {
+    if (allowOutputClick(event, [layout])) stopOutput(layout, false, 'preview');
+  });
   layouts.set(format, layout);
   $('.previews').insertBefore(element, $('#upload-estimate'));
   editingView(layout);
@@ -893,6 +1063,7 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
     const box = source.kind === 'chat' ? (key === 'horizontal' ? { x: 66, y: 46, w: 31, h: 49 } : { x: 8, y: 60, w: 84, h: 32 }) :
       source.kind === 'followers' ? (key === 'horizontal' ? { x: 4, y: 8, w: 36, h: 15 } : { x: 7, y: 9, w: 86, h: 14 }) :
       isStreamTool(source.kind) ? (key === 'horizontal' ? { x: 53, y: 12, w: 42, h: 70 } : { x: 7, y: 16, w: 86, h: 55 }) :
+      source.kind === 'nowPlaying' ? (key === 'horizontal' ? { x: 4, y: 78, w: 32, h: 13 } : { x: 6, y: 68, w: 78, h: 10 }) :
       source.kind === 'ticker' ? { x: 0, y: key === 'horizontal' ? 90 : 80, w: 100, h: key === 'horizontal' ? 8 : 4 } :
       source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
@@ -1059,6 +1230,12 @@ for (const button of document.querySelectorAll('[data-add]')) {
     if (kind === 'multimedia') return multimedia.add(currentScene(), formats);
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
     if (kind === 'ticker') return addSource({ kind, name: 'Cinta de noticias', text: '' }, formats);
+    if (kind === 'nowPlaying') {
+      addSource({ kind, name: 'Ahora suena' }, formats);
+      $('#now-playing').open = true;
+      $('#now-playing').scrollIntoView({ block: 'center' });
+      return;
+    }
     if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
     if (isStreamTool(kind)) {
       addSource({ kind, name: streamToolLabel(kind) }, formats);
@@ -1442,7 +1619,10 @@ function removeSource(source) {
   queueSave();
 }
 
+const separateMonitor = source => ['device', 'audioinput'].includes(source.kind);
 const monitorEnabled = (kind, preference) => preference ?? ['device', 'audioinput', 'audio', 'video'].includes(kind);
+const listening = (source, input) => monitorEnabled(source.kind, input.monitor) &&
+  (input.audible || (separateMonitor(source) && input.monitorLevel != null));
 
 function syncMusic() {
   const routes = new Map();
@@ -1457,7 +1637,7 @@ function syncMusic() {
 
 function applyVolume() {
   syncMusic();
-  const inputs = [microphone, ...liveSources.values()].filter(source => source?.meter);
+  const inputs = [microphone, desktop, ...liveSources.values()].filter(source => source?.meter);
   const routes = new Map();
   const monitor = new Map();
   const choose = (map, source, level, route) => {
@@ -1467,16 +1647,16 @@ function applyVolume() {
   for (const [format, layout] of layouts) {
     const track = new Map();
     for (const source of inputs) {
-      const input = source.master ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
+      const input = source.master || source === desktop ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
         isPresent(format) && sources.includes(source) && included(source, format) ? source : null;
-      if (!input?.audible) continue;
+      if (!input) continue;
       // A louder scene copy of the primary mic would bypass the effects and mute.
       if (sharedMicrophone(source)) continue;
       if (source.kind === 'multimedia' && !(input.box ?? source.boxes[format]).visible) continue;
       const level = input.level / 100;
-      const factor = source.master || source.kind === 'audioinput' ? 1 : direction.gain(layout);
-      choose(track, source, level * factor, source.routes.get(format));
-      if (monitorEnabled(source.kind, input.monitor)) choose(monitor, source, level, source.headphones);
+      const factor = source.master || source.kind === 'audioinput' || source === desktop ? 1 : direction.gain(layout);
+      if (input.audible) choose(track, source, level * factor, source.routes.get(format));
+      if (listening(source, input)) choose(monitor, source, (input.monitorLevel ?? input.level) / 100, source.headphones);
     }
     for (const { level, route } of track.values()) routes.set(route, level);
   }
@@ -1486,8 +1666,115 @@ function applyVolume() {
   }
 }
 
+function inputControls(source, change, controls, quick) {
+  const group = document.createElement('div');
+  group.className = 'mix-pair';
+  if (quick) {
+    const title = document.createElement('strong');
+    title.textContent = source.name;
+    group.append(title);
+  }
+  for (const local of [false, true]) {
+    const line = document.createElement('div');
+    line.className = 'mix-line';
+    const label = document.createElement('span');
+    label.textContent = local ? 'Yo' : 'Público';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    const value = document.createElement('output');
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    slider.setAttribute('aria-label', quick ? label.textContent + ' · ' + source.name :
+      (local ? 'Monitor de ' : 'Volumen de ') + source.name);
+    toggle.setAttribute('aria-label', quick ? 'Alternar ' + label.textContent + ' · ' + source.name :
+      (local ? 'Escuchar ' + source.name + ' en el computador' : 'Enviar ' + source.name + ' al público'));
+    const active = () => local ? listening(source, source) : source.audible;
+    slider.oninput = () => change(local ? 'monitorLevel' : 'level', Number(slider.value));
+    toggle.onclick = () => change(local ? 'monitor' : 'audible', !active());
+    controls.push(() => {
+      slider.value = local ? source.monitorLevel ?? source.level : source.level;
+      value.value = slider.value + '%';
+      toggle.setAttribute('aria-pressed', String(active()));
+      toggle.textContent = active() ? 'Activo' : 'Mudo';
+      toggle.title = active() ? 'Silenciar' : 'Activar';
+    });
+    line.append(label, slider, value, toggle);
+    group.append(audioWave(() => source.meter, () => active() ? Number(slider.value) / 100 : 0), line);
+  }
+  return group;
+}
+
+function updateDesktop() {
+  const connected = Boolean(desktop.stream);
+  $('#desktop-connect').textContent = connected ? 'Desconectar' : 'Conectar audio';
+  $('#desktop-send').disabled = !connected;
+  $('#desktop-send').textContent = desktop.audible ? 'Activo' : 'Mudo';
+  $('#desktop-send').setAttribute('aria-pressed', String(desktop.audible));
+  $('#desktop-level').value = desktop.level;
+  $('#desktop-percent').value = desktop.level + '%';
+  updateCaptureButton();
+}
+
+function stopDesktop() {
+  if (!desktop.stream) return;
+  desktop.audible = false;
+  releaseSource(desktop);
+  updateDesktop();
+  $('#desktop-status').textContent = 'Audio del escritorio desconectado.';
+}
+
+$('#desktop-level').closest('.mix-line').before(audioWave(() => desktop.meter, () => desktop.audible ? desktop.level / 100 : 0));
+$('#desktop-connect').onclick = async event => {
+  if (desktop.stream) return stopDesktop();
+  const button = event.currentTarget;
+  button.disabled = true;
+  let stream;
+  try {
+    const ready = ensureAudio();
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true, audio: { restrictOwnAudio: true, suppressLocalAudioPlayback: false },
+      systemAudio: 'include', windowAudio: 'window', selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude'
+    });
+    const tab = stream.getVideoTracks()[0]?.getSettings().displaySurface === 'browser';
+    for (const track of stream.getVideoTracks()) track.stop();
+    const [track] = stream.getAudioTracks();
+    if (!track) throw new Error('Sin audio. Vuelve a conectar y marca Compartir audio.');
+    await ready;
+    if (track.readyState !== 'live') throw new Error('La captura ya terminó.');
+    desktop.stream = new MediaStream([track]);
+    desktop.audible = false;
+    connectAudio(desktop, desktop.stream);
+    track.addEventListener('ended', () => {
+      if (desktop.stream?.getAudioTracks()[0] === track) stopDesktop();
+    }, { once: true });
+    $('#desktop-status').textContent = tab ? 'Pestaña conectada. Pulsa Mudo para enviar su sonido.' :
+      'El sistema puede incluir tu escucha privada y notificaciones. Para aislar la PS5, comparte solo una pestaña.';
+  } catch (error) {
+    stream?.getTracks().forEach(track => track.stop());
+    stopDesktop();
+    $('#desktop-status').textContent = error.name === 'NotAllowedError' ? 'No se compartió audio.' : error.message;
+  } finally {
+    button.disabled = false;
+    updateDesktop();
+  }
+};
+$('#desktop-send').onclick = () => {
+  if (!desktop.stream) return;
+  desktop.audible = !desktop.audible;
+  applyVolume();
+  updateDesktop();
+};
+$('#desktop-level').oninput = event => {
+  desktop.level = Number(event.target.value);
+  applyVolume();
+  updateDesktop();
+  queueSave();
+};
+
 function renderMixer() {
   applyVolume();
+  const quick = $('#quick-inputs');
+  quick.replaceChildren();
   const inputs = [microphone, ...sources].filter(source => source?.meter);
   $('#mixer').replaceChildren(...inputs.map(source => {
     const row = document.createElement('div');
@@ -1498,6 +1785,25 @@ function renderMixer() {
       source.meterElement = undefined;
       name.textContent += microphone ? ' · Usa el micrófono principal' : ' · Micrófono principal apagado';
       row.append(name);
+      return row;
+    }
+    if (separateMonitor(source)) {
+      const meter = document.createElement('meter');
+      meter.setAttribute('aria-label', 'Nivel de ' + source.name);
+      source.meterElement = meter;
+      const controls = [];
+      const sync = () => controls.forEach(update => update());
+      const change = (key, value) => {
+        if (!source.audible && source.monitorLevel == null) source.monitor = false;
+        source.monitorLevel ??= source.level;
+        source[key] = value;
+        applyVolume();
+        sync();
+        queueSave();
+      };
+      row.append(name, meter, inputControls(source, change, controls, false));
+      quick.append(inputControls(source, change, controls, true));
+      sync();
       return row;
     }
     const mute = document.createElement('button');
@@ -1531,7 +1837,8 @@ function renderMixer() {
       speaker.setAttribute('aria-pressed', source.monitor);
       queueSave();
     });
-    row.append(name, meter, volume, mute, speaker);
+    const wave = audioWave(() => source.meter, () => source.audible ? source.level / 100 : 0);
+    row.append(name, meter, wave, volume, mute, speaker);
     if (source.kind === 'audio' || source.kind === 'video') {
       const play = document.createElement('button');
       play.type = 'button';
@@ -1621,6 +1928,47 @@ function sourceVisibility(source) {
   return group;
 }
 
+// Display order runs from front to back. Include the gaps between rows as drop targets.
+const sourcePanel = $('#sources');
+function clearSourceDrop() {
+  const marked = sourcePanel.querySelector('[data-drop]');
+  if (marked) delete marked.dataset.drop;
+}
+function sourceDropSlot(clientY) {
+  const rows = [...sourcePanel.children];
+  const index = rows.findIndex(row => {
+    const bounds = row.getBoundingClientRect();
+    return clientY < bounds.top + bounds.height / 2;
+  });
+  return index < 0 ? rows.length : index;
+}
+sourcePanel.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('application/x-masterrec-source')) return;
+  event.preventDefault();
+  const next = sourcePanel.children[sourceDropSlot(event.clientY)];
+  clearSourceDrop();
+  const target = next ?? sourcePanel.lastElementChild;
+  if (target) target.dataset.drop = next ? 'before' : 'after';
+});
+sourcePanel.addEventListener('dragleave', event => {
+  if (!sourcePanel.contains(event.relatedTarget)) clearSourceDrop();
+});
+sourcePanel.addEventListener('dragend', clearSourceDrop);
+sourcePanel.addEventListener('drop', event => {
+  if (!event.dataTransfer.types.includes('application/x-masterrec-source')) return;
+  event.preventDefault();
+  const slot = sourceDropSlot(event.clientY);
+  clearSourceDrop();
+  const format = $('#edit-format').value;
+  const layers = ordered(format);
+  const id = event.dataTransfer.getData('application/x-masterrec-source');
+  const current = layers.findIndex(item => item.id === id);
+  if (current < 0) return;
+  const insertion = layers.length - slot;
+  const index = insertion - Number(current < insertion);
+  if (index !== current) reorder(layers[current], index, format);
+});
+
 function renderSources() {
   multimedia.scenePanel();
   episodes.refreshWidgets();
@@ -1629,6 +1977,7 @@ function renderSources() {
   direction.refresh();
   const format = $('#edit-format').value;
   const widgets = sources.filter(source => (isCanvasWidget(source.kind) || source.kind === 'multimedia') && [...layouts.keys()].some(format => isPresent(format) && included(source, format)));
+  $('#now-playing').hidden = !widgets.some(source => source.kind === 'nowPlaying');
   $('#quick-poll').hidden = !widgets.some(source => source.kind === 'poll');
   $('#quick-widgets').replaceChildren(...widgets.map(source => {
     const row = document.createElement('div');
@@ -1638,24 +1987,21 @@ function renderSources() {
     row.append(label, sourceVisibility(source));
     return row;
   }));
-  const panel = $('#sources');
-  panel.replaceChildren(...ordered(format).reverse().map(source => {
+  sourcePanel.replaceChildren(...ordered(format).reverse().map(source => {
     const row = document.createElement('div');
     row.className = 'source-row';
-    row.draggable = true;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'source';
     button.textContent = source.name;
     button.setAttribute('aria-pressed', source === selected);
     button.addEventListener('click', () => { selected = source; cropMode = false; renderSources(); });
-    row.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', source.id));
-    row.addEventListener('dragover', event => event.preventDefault());
-    row.addEventListener('drop', event => {
-      event.preventDefault();
-      const dragged = sources.find(item => item.id === event.dataTransfer.getData('text/plain'));
-      if (dragged && dragged !== source) reorder(dragged, ordered(format).indexOf(source), format);
-    });
+    button.draggable = true;
+    button.title = 'Arrastra para ordenar en ' + format;
+    button.ondragstart = event => {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-masterrec-source', source.id);
+    };
     row.append(button);
     if (isVisual(source)) row.append(sourceVisibility(source));
     const videoTrack = source.kind === 'device' && source.stream?.getVideoTracks()[0];
@@ -1672,7 +2018,7 @@ function renderSources() {
     if (source.devices && ['device', 'audioinput'].includes(source.kind)) row.append(restartControl(source));
     return row;
   }));
-  if (!sources.length) panel.textContent = 'Añade una fuente para empezar.';
+  if (!sources.length) sourcePanel.textContent = 'Añade una fuente para empezar.';
   renderLayer();
   renderMixer();
   updateOutputButtons();
@@ -1921,6 +2267,10 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const y = box.y * canvas.height / 100;
   const w = box.w * canvas.width / 100;
   const h = box.h * canvas.height / 100;
+  if (source.kind === 'nowPlaying') {
+    drawNowPlaying(context, x, y, w, h);
+    return;
+  }
   if (source.kind === 'chat') {
     chatWidget.draw(context, x, y, w, h, chat);
     return;
@@ -2048,7 +2398,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
   const editing = isPresent(format) && !layout.program;
   const layers = layout.program?.layers ?? (editing ? ordered(format) : []);
   const overflow = showOverflow ? [] : null;
-  const chat = { format, scene: layout.program?.scene ?? currentScene(), preview: !outputRunning(layout) && !cameraRunning(layout) && !verticalWindowOpen(layout),
+  const chat = { format, scene: layout.program?.scene ?? currentScene(), preview: !anyCapture(layout) && !verticalWindowOpen(layout),
     twitchOnly: Boolean(layout.session?.twitchChat ?? layout.starting?.twitchChat) };
   let directed = editing && !programCanvas && direction.active(format);
   if (directed) {
@@ -2307,7 +2657,7 @@ function paintPreviews(copiesOnly = false) {
   const now = performance.now();
   for (const layout of layouts.values()) {
     if (!isPresent(layout.format) && !hasProgramOutput(layout)) continue;
-    const session = layout.session;
+    const session = layout.session ?? layout.clipSession;
     if (copiesOnly && !session) continue;
     if (session && !session.stopping) {
       if (session.previewLast && now - session.previewLast < 1000) {
@@ -2317,7 +2667,7 @@ function paintPreviews(copiesOnly = false) {
       session.previewLast = now;
     }
     const canvas = verticalWindowOpen(layout) ? layout.projector.context.canvas :
-      layout.session?.context.canvas ?? layout.cameraSession?.context.canvas;
+      session?.context.canvas ?? layout.cameraSession?.context.canvas;
     sizePreview(layout, !!canvas);
     draw(layout, layout.context, true, canvas);
     paintAlertHandle(layout);
@@ -2353,15 +2703,23 @@ function drawFrame() {
   for (const layout of cameraActive || verticalWindowOpen(vertical) ? [vertical, horizontal] : [horizontal, vertical]) {
     const output = layout.session;
     const camera = layout.cameraSession;
+    const clip = layout.clipSession;
+    const recording = clip && !clip.stopping ? clip.context : null;
     const program = output && !output.stopping ? output.context : null;
+    const largest = recording && recording.canvas.width > (program?.canvas.width ?? 0) ? recording : program;
     // Compose once at the largest active size, even for a 720p stream with a 1080p window.
     const cameraCanvas = camera && !camera.stopping ? camera.context.canvas : null;
     const windowFirst = verticalWindowOpen(layout) &&
-      layout.resolution.width > (program?.canvas.width ?? cameraCanvas?.width ?? 0);
+      layout.resolution.width > (largest?.canvas.width ?? cameraCanvas?.width ?? 0);
     if (windowFirst) paintVerticalWindow(layout);
-    const master = windowFirst ? layout.projector.context : program;
-    if (program && windowFirst) program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
-    else if (program) draw(layout, program, false);
+    const master = windowFirst ? layout.projector.context : largest;
+    if (largest && !windowFirst) draw(layout, largest, false);
+    if (program && program !== master) program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
+    if (recording) {
+      if (recording !== master) recording.drawImage(master.canvas, 0, 0, recording.canvas.width, recording.canvas.height);
+      markFrame(clip);
+      clip.requestFrame?.();
+    }
     if (camera && !camera.stopping) {
       if (master) {
         const { width, height } = camera.context.canvas;
@@ -2379,13 +2737,13 @@ function drawFrame() {
       markFrame(output);
       output.requestFrame?.();
     }
-    if (!windowFirst) paintVerticalWindow(layout, program?.canvas ?? cameraCanvas);
+    if (!windowFirst) paintVerticalWindow(layout, largest?.canvas ?? cameraCanvas);
   }
   previewTick = (previewTick + 1) % 6;
   // Only refresh copies at full cadence. Avoid recomposing idle scenes for extra preview frames.
   const streaming = isStreaming(horizontal) || isStreaming(vertical);
   const stride = previewStride(streaming, performance.now() < reducePreviewUntil,
-    cameraActive || !(horizontal.session || vertical.session));
+    cameraActive || !(horizontal.session || vertical.session || horizontal.clipSession || vertical.clipSession));
   if (!document.hidden && (!programActive || previewTick % stride === 0) && previewRequest === undefined) {
     const copiesOnly = programActive && stride === 1 && previewTick % 3 !== 0;
     previewRequest = requestAnimationFrame(() => paintPreviews(copiesOnly));
@@ -2397,9 +2755,40 @@ function drawFrame() {
 }
 setTimeout(drawFrame, framePeriod);
 
-function failOutput(layout, session, error, camera) {
+function canStartClip(layout) {
+  return engineReady && !switchingScene && !layout.starting && !clipRunning(layout) &&
+    !records(layout.session?.mode) && (Boolean(layout.program) || canStartVideo(layout));
+}
+
+function clipStatus(layout, text, state = '') {
+  layout.clipStatus.textContent = text;
+  layout.clipStatus.dataset.state = state;
+}
+
+async function startClip(layout) {
+  layout.clipStarting = true;
+  clipStatus(layout, 'Iniciando clip…');
+  updateSceneControls();
+  updateOutputButtons();
+  try {
+    const episode = episodes.recording();
+    await Promise.all([ensureAudio(), mixReady]);
+    await beginOutput(layout, { clip: true, episode });
+    clipStatus(layout, 'Grabando clip');
+  } catch (error) {
+    clipStatus(layout, error.message, 'failed');
+  } finally {
+    layout.clipStarting = false;
+    updateSceneControls();
+    updateOutputButtons();
+  }
+}
+
+function failOutput(layout, session, error, camera, reason = 'capture') {
+  const slot = camera ? 'cameraSession' : session.clip ? 'clipSession' : 'session';
+  if (session !== layout[slot]) return;
   session.error = error || 'Falló la captura de la composición.';
-  void endOutput(layout, camera);
+  void endOutput(layout, slot, reason);
 }
 
 function sendOutputChunk(layout, session, data, camera) {
@@ -2417,7 +2806,7 @@ function sendOutputChunk(layout, session, data, camera) {
       const part = data.size <= block ? data : data.slice(start, start + block);
       await request(`output/${session.id}/chunk?seq=${session.sequence++}`, 'POST', part);
     }
-  }).catch(error => failOutput(layout, session, error.message, camera)).finally(() => { session.queued -= data.size; });
+  }).catch(error => failOutput(layout, session, error.message, camera, 'transfer')).finally(() => { session.queued -= data.size; });
 }
 
 async function beginOutput(layout, starting, camera = false) {
@@ -2426,10 +2815,11 @@ async function beginOutput(layout, starting, camera = false) {
   let output;
   let context;
   let fastCamera;
-  const mode = camera ? 'camera' : layout.mode.value;
-  const slot = camera ? 'cameraSession' : 'session';
+  const clip = Boolean(starting.clip);
+  const mode = camera ? 'camera' : clip ? 'record' : layout.mode.value;
+  const slot = camera ? 'cameraSession' : clip ? 'clipSession' : 'session';
   const settings = currentScene().outputs[layout.format];
-  if (!visibleVideo(layout)) {
+  if (!(clip && layout.program) && !visibleVideo(layout)) {
     throw new Error('Agrega o conecta una fuente de video visible.');
   }
   try {
@@ -2437,7 +2827,8 @@ async function beginOutput(layout, starting, camera = false) {
     if (starting.cancelled) return;
     starting.twitchChat = destinations.some(destination => destination.platform === 'twitch');
     const lowerStreamResolution = destinations.length > 0 && settings.streamQuality === '720';
-    const videoQuality = camera || (mode === 'stream' && lowerStreamResolution) ? 720 : Number(layout.quality.value);
+    const videoQuality = camera || (mode === 'stream' && lowerStreamResolution) ? 720 :
+      Number(clip && layout.program ? layout.program.scene.outputs[layout.format].quality : layout.quality.value);
     const longSide = videoQuality === 720 ? 1280 : 1920;
     const cameraMime = 'video/mp4;codecs=avc1';
     const cameraMp4 = camera && MediaRecorder.isTypeSupported(cameraMime);
@@ -2497,7 +2888,7 @@ async function beginOutput(layout, starting, camera = false) {
       input,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
-    const session = { ...output, mode, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
+    const session = { ...output, mode, clip, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
       twitchChat: starting.twitchChat,
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
     layout[slot] = session;
@@ -2505,8 +2896,7 @@ async function beginOutput(layout, starting, camera = false) {
     recorder.addEventListener('dataavailable', ({ data }) => sendOutputChunk(layout, session, data, camera));
     recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
     recorder.start(camera ? 80 : 300);
-    if (!camera) {
-      layout.element.querySelector('.rec-badge').hidden = !records(mode);
+    if (!camera && !clip) {
       for (const input of [layout.mode, layout.quality, layout.streamQuality, layout.streamBitrate]) input.disabled = true;
       streamDestinations.render(layout, settings, true);
       layout.stop.hidden = false;
@@ -2515,26 +2905,26 @@ async function beginOutput(layout, starting, camera = false) {
     fastCamera?.close();
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());
-    if (output) await request(`output/${output.id}/stop`, 'POST').catch(() => {});
+    if (output) await request(`output/${output.id}/stop`, 'POST', { reason: 'startup' }).catch(() => {});
     layout[slot] = null;
     throw error;
   }
 }
 
-async function endOutput(layout, camera = false) {
-  const slot = camera ? 'cameraSession' : 'session';
+async function endOutput(layout, slot, reason) {
+  const camera = slot === 'cameraSession';
+  const clip = slot === 'clipSession';
+  const report = (text, state = '') => clip ? clipStatus(layout, text, state) : outputStatus(layout, text, state, camera);
   const session = layout[slot];
   if (!session || session.stopping) return;
   session.stopping = true;
-  if (!camera) {
-    layout.stop.disabled = true;
-    layout.element.querySelector('.rec-badge').hidden = true;
-  }
-  outputStatus(layout, camera ? 'Deteniendo cámara…' : 'Finalizando…', '', camera);
+  if (!camera && !clip) layout.stop.disabled = true;
+  report(camera ? 'Deteniendo cámara…' : clip ? 'Guardando clip…' : 'Finalizando…');
   updateOutputButtons();
   try {
     await drainOutput(session);
     const result = await request(`output/${session.id}/stop`, 'POST', {
+      reason,
       maxFrameGap: session.maxFrameGap, inputBacklog: session.inputBacklog, pauses: session.pauses ?? 0,
       previewFps: session.previewMs ? session.previewFrames * 1000 / session.previewMs : undefined,
       displayFps: session.displayMs ? session.displayFrames * 1000 / session.displayMs : undefined
@@ -2543,15 +2933,15 @@ async function endOutput(layout, camera = false) {
     const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
     const completion = result.file ? `Guardado: ${result.file}` :
       session.mode === 'camera' ? 'Cámara virtual detenida.' : 'Transmisión finalizada.';
-    outputStatus(layout, failed.length ? `${completion} · Fallaron: ${failed.join(', ')}.` : completion, failed.length ? 'failed' : '', camera);
+    report(failed.length ? `${completion} · Fallaron: ${failed.join(', ')}.` : completion, failed.length ? 'failed' : '');
   } catch (error) {
-    outputStatus(layout, error.message, 'failed', camera);
+    report(error.message, 'failed');
   } finally {
     session.stream?.getTracks().forEach(track => track.stop());
     session.fastCamera?.close();
     layout[slot] = null;
     if (!hasProgramOutput(layout)) layout.program = null;
-    if (!camera) {
+    if (!camera && !clip) {
       layout.stop.hidden = true;
       layout.stop.disabled = false;
     }
@@ -2579,7 +2969,7 @@ async function drainOutput(session) {
   }
 }
 
-function stopOutput(layout, camera = false) {
+function stopOutput(layout, camera, reason) {
   const starting = camera ? layout.cameraStarting : layout.starting;
   if (starting) {
     if (starting.cancelled) return;
@@ -2587,11 +2977,11 @@ function stopOutput(layout, camera = false) {
     starting.cancelCountdown?.();
     outputStatus(layout, 'Cancelando inicio…', '', camera);
     updateOutputButtons();
-  } else void endOutput(layout, camera);
+  } else void endOutput(layout, camera ? 'cameraSession' : 'session', reason);
 }
 
 function toggleCamera(layout) {
-  if (cameraRunning(layout)) return stopOutput(layout, true);
+  if (cameraRunning(layout)) return stopOutput(layout, true, 'camera');
   if (!canStartVideo(layout)) return;
   layout.cameraStarting = { cancelled: false };
   outputStatus(layout, 'Iniciando cámara…', '', true);
@@ -2701,7 +3091,7 @@ async function startFormat(layout, audioReady, camera = false) {
   } finally {
     layout[slot] = null;
     if (starting.cancelled) {
-      if (camera ? layout.cameraSession : layout.session) void endOutput(layout, camera);
+      if (camera ? layout.cameraSession : layout.session) void endOutput(layout, camera ? 'cameraSession' : 'session', 'cancel');
       else outputStatus(layout, 'Inicio cancelado.', '', camera);
     }
     syncOutput(layout, true);
@@ -2710,11 +3100,21 @@ async function startFormat(layout, audioReady, camera = false) {
   }
 }
 
+function directClick(event) {
+  // Keyboard activation has detail 0. Ignore scripted events and the second click of a double-click.
+  return event.isTrusted && event.button === 0 && event.detail === 1 && !!event.pointerType;
+}
+
+function allowOutputClick(event, outputs) {
+  return directClick(event) || !outputs.some(layout => records(layout.session?.mode ?? layout.mode.value));
+}
+
 for (const button of outputButtons) {
-  button.addEventListener('click', () => {
+  button.addEventListener('click', event => {
     const action = outputAction(button);
-    if (!action.enabled) return;
-    if (action.stopping) action.stop.forEach(layout => stopOutput(layout));
+    if (!action.enabled || !allowOutputClick(event, action.stopping ? action.stop : action.start)) return;
+    const reason = button.dataset.output === 'both' ? 'both' : 'single';
+    if (action.stopping) action.stop.forEach(layout => stopOutput(layout, false, reason));
     else startOutputs(action.start);
   });
 }
@@ -2745,14 +3145,15 @@ function displayRates(layout, session) {
   return details;
 }
 
-function pollOutput(layout, camera = false) {
-  const slot = camera ? 'cameraSession' : 'session';
+function pollOutput(layout, slot = 'session') {
+  const camera = slot === 'cameraSession';
   const session = layout[slot];
   if (!session || session.stopping || session.polling) return;
   session.polling = true;
   void request(`output/${session.id}`).then(result => {
     if (layout[slot] !== session || session.stopping) return;
     if (result.state === 'active') {
+      if (session.clip) return;
       const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :
         { record: 'Grabando', stream: 'Transmitiendo', both: 'Grabando y transmitiendo', camera: 'OBS Virtual Camera activa' }[session.mode];
@@ -2779,7 +3180,7 @@ function pollOutput(layout, camera = false) {
       outputStatus(layout, details.join(' · '), failed.length || result.congested || result.reconnecting ? 'failed' : 'active', camera);
     } else if (result.state === 'failed') {
       session.error = result.message;
-      void endOutput(layout, camera);
+      void endOutput(layout, slot, 'encoder');
     }
   }).catch(() => {}).finally(() => { session.polling = false; });
 }
@@ -2790,14 +3191,15 @@ setInterval(() => {
   for (const layout of layouts.values()) {
     layout.element.querySelector('.preview-priority').hidden = !priority || !hasProgramOutput(layout);
     pollOutput(layout);
+    pollOutput(layout, 'clipSession');
   }
-  pollOutput(layouts.get('vertical'), true);
+  pollOutput(layouts.get('vertical'), 'cameraSession');
 }, 1800);
 
 window.addEventListener('beforeunload', event => {
   clearTimeout(saveTimer);
   saveNow();
-  if ([...layouts.values()].some(layout => outputRunning(layout) || cameraRunning(layout))) event.preventDefault();
+  if ([...layouts.values()].some(anyCapture)) event.preventDefault();
 });
 window.addEventListener('pagehide', () => {
   saveNow();
@@ -2811,6 +3213,8 @@ try {
   const [project, media] = await Promise.all([loadProject(), loadMedia()]);
   initialScene = project?.sceneId;
   microphoneEnabled = project?.microphoneEnabled ?? true;
+  if (Number.isFinite(project?.desktopLevel)) desktop.level = clamp(project.desktopLevel, 0, 100);
+  updateDesktop();
   voice.restore(project?.voice);
   for (const asset of media) {
     if (asset.file) {

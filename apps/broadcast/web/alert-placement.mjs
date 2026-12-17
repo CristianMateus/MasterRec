@@ -1,7 +1,9 @@
 // Older scenes store just {x, y}. Both states inherit that position until moved.
 export function position(settings, format, phase) {
   const saved = settings?.alertPositions?.[format];
-  return saved?.[phase] ?? { x: saved?.x ?? 50, y: saved?.y ?? (format === 'vertical' ? 100 : 0) };
+  const common = { x: saved?.x ?? 50, y: saved?.y ?? (format === 'vertical' ? 100 : 0) };
+  if (saved?.scale) common.scale = saved.scale;
+  return { ...common, ...saved?.[phase] };
 }
 
 export function setPosition(settings, format, phase, point) {
@@ -26,5 +28,5 @@ export function alertRect(settings, format, phase, width, height) {
 
 export function movedPosition(rect, dx, dy) {
   const move = (value, delta, travel) => Math.max(0, Math.min(100, Math.round((value + delta * 100 / travel) * 10) / 10));
-  return { x: move(rect.point.x, dx, rect.travelX), y: move(rect.point.y, dy, rect.travelY) };
+  return { ...rect.point, x: move(rect.point.x, dx, rect.travelX), y: move(rect.point.y, dy, rect.travelY) };
 }

@@ -1,4 +1,4 @@
-// IDs stay inside this browser session. No tab titles, URLs or page access.
+// Store only the link, tab ID and mode. Song metadata is never persisted.
 const links = new Map();
 let pending;
 async function send(port, data, signal) {
@@ -37,8 +37,13 @@ async function listen(port, signal) {
       for (const { key, serial } of requests ?? []) {
         const item = links.get(key);
         if (!item || signal.aborted) continue;
-        const ok = await focus(item.tabId).catch(() => false);
-        await send(port, { action: 'ack', key, serial, ok }, signal);
+        if (item.music) {
+          const data = await chrome.tabs.sendMessage(item.tabId, 'song').catch(() => null);
+          await send(port, { action: 'ack', key, serial, ok: !!data, song: data?.song }, signal);
+        } else {
+          const ok = await focus(item.tabId).catch(() => false);
+          await send(port, { action: 'ack', key, serial, ok }, signal);
+        }
       }
     } catch {
       if (!signal.aborted) {
@@ -54,29 +59,32 @@ const ready = chrome.storage.session.get('links').then(data => {
   restart();
 });
 chrome.runtime.onMessage.addListener(({ code, tabId }, sender, respond) => {
-  const match = /^MR-(\d{1,5})-([a-f0-9-]{36})$/.exec(code);
-  if (!match || sender.id !== chrome.runtime.id || !Number.isInteger(tabId) || +match[1] > 65535) return;
-  const port = +match[1];
+  const match = /^MR-(MUSIC-)?(\d{1,5})-([a-f0-9-]{36})$/.exec(code);
+  if (!match || sender.id !== chrome.runtime.id || !Number.isInteger(tabId) || +match[2] > 65535) return;
+  const port = +match[2];
+  const music = Boolean(match[1]);
   ready.then(async () => {
-    const { key } = await send(port, { action: 'claim', code: match[2] });
+    if (music && !await chrome.tabs.sendMessage(tabId, 'song').catch(() => null)) return respond(false);
+    const { key } = await send(port, { action: 'claim', code: match[3], music });
     if (!key) return respond(false);
-    links.set(key, { port, tabId });
+    links.set(key, { port, tabId, music });
     await chrome.storage.session.set({ links: [...links] });
     restart();
     respond(true);
   }).catch(() => respond(false));
   return true;
 });
-function forget(id) {
+function forget(id, focusOnly = false) {
   void ready.then(() => {
-    const found = [...links].filter(([, item]) => item.tabId === id);
+    const found = [...links].filter(([, item]) => item.tabId === id && !(focusOnly && item.music));
     if (!found.length) return;
     for (const [key] of found) links.delete(key);
     void chrome.storage.session.set({ links: [...links] });
     restart();
   });
 }
-chrome.tabs.onRemoved.addListener(forget);
+chrome.tabs.onRemoved.addListener(id => forget(id));
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (change.status === 'loading') forget(id);
+  // YouTube Music can navigate between tracks. Only its content script can answer.
+  if (change.status === 'loading') forget(id, true);
 });

@@ -75,7 +75,7 @@ El rótulo aparece centrado en la parte inferior del formato vertical y en la pa
 
 Arrastra la tarjeta del ganador o del objetivo manual directamente en la vista previa. Si está ampliada, cambias la posición de la alerta ampliada. Pulsa **Contraer alerta** y arrástrala de nuevo para colocar la versión minimizada. Las alertas cortas usan la posición minimizada desde el principio. Cada escena conserva las posiciones por separado para horizontal y vertical.
 
-En **Realización → Ruleta → Posición de la alerta ganadora** puedes preparar la posición incluso sin un desafío activo. Escoge el formato y elige **Ampliada**, **Minimizada** o **Ambos estados**. Mover los deslizadores con **Ambos estados** reemplaza las dos posiciones por una común. **Volver a la posición común** quita solo el ajuste del estado elegido. **Restablecer posición del formato** recupera los valores iniciales de ese formato.
+Arrastra la esquina superior izquierda o inferior derecha para ajustar el tamaño. En **Realización → Ruleta → Posición y tamaño de la alerta ganadora** puedes prepararlo incluso sin un desafío activo. Escoge el formato y elige **Ampliada**, **Minimizada** o **Ambos estados**. Cada deslizador modifica solo su propio valor. El tamaño solicitado va del 50 % al 200 %. La tarjeta limita el aumento para caber en el cuadro y conservar las páginas de la descripción ampliada. **Usar posición y tamaño comunes** quita el ajuste del estado elegido. **Restablecer posición y tamaño** recupera los valores iniciales del formato.
 
 El movimiento se ve al aire. El contorno al pasar el cursor solo se ve en el editor. Se puede deshacer con **Ctrl+Z** y rehacer con **Ctrl+Y**. La tarjeta conserva un margen dentro del lienzo. Si ocupa casi todo el ancho, el recorrido horizontal será corto.
 
@@ -134,6 +134,8 @@ Con la GTX 1660 SUPER, la prueba de ráfaga que antes interrumpía el envío pro
 
 ### Pruebas de regresión
 
+Para comprobar el tamaño de la alerta y el orden de las fuentes, ejecuta desde la raíz `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/workspace-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs` con Node 24, Playwright y Edge. La última prueba agranda un objetivo manual minimizado, reordena fuentes en horizontal, comprueba que el orden vertical se conserva y deshace los cambios. Usa perfiles temporales y fuentes sintéticas. No requiere una capturadora física ni una emisión pública.
+
 La prueba de Edge en `node apps/broadcast/tests/direction-browser.mjs` simula un error 503 al registrar los atajos y una pulsación después del reintento. Comprueba que el efecto entre en reproducción con la escucha local activada. No mide los altavoces ni pulsa teclas físicas. Para comprobar el registro en Windows se usó `createHotkeys().configure` con Ctrl+Alt+Mayús+F24, una asignación duplicada y un nuevo registro, liberando las teclas al terminar.
 
 Para el Soundboard, `node apps/broadcast/tests/direction-browser.mjs` abre el selector de archivos con datos sintéticos. Comprueba que un archivo inválido conserve el efecto, que el reemplazo mantenga el bucle y que la búsqueda encuentre un audio reciente tras recargar, incluso sin tildes. La prueba automatiza la selección sin teclear una ruta en Windows ni usar atajos físicos.
@@ -152,6 +154,10 @@ El nivelador filtra por debajo de 65 Hz y permite hasta 6 dB de refuerzo tras 12
 Con Node 24, Edge y FFmpeg, ejecuta desde la raíz `node apps/broadcast/tests/voice-browser.mjs`, `node apps/broadcast/tests/load-browser.mjs --dual --voices` y `node apps/broadcast/tests/load-browser.mjs --vertical-voice` por separado. La primera compara picos independientes. Las otras decodifican el audio sintético y comprueban cuatro cambios de voz. La última prueba usa el perfil TikTok con receptor local, entrada duplicada, nivel principal inferior y silencio final. No comprueba el micrófono físico ni el retorno real de TikTok. Para objetivos manuales sin descripción y breves, y botones H/V, ejecuta `node apps/broadcast/tests/direction-browser.mjs`.
 
 ## Diagnóstico de grabación
+
+Para probar clips durante el directo ejecuta `node apps/broadcast/tests/load-browser.mjs --clips --720` desde la raíz. Usa dos receptores RTMP locales, la ventana vertical y fuentes sintéticas. Verifica que ambos directos sigan activos tras detener los clips y comprueba audio, video, resolución y duración con FFprobe. Se permite una grabación y una transmisión por formato. Comparten la composición a la mayor resolución necesaria, con codificadores independientes para los clips. Esto añade carga. La prueba no mide el consumo de TikTok LIVE Studio, un juego ni una capturadora física.
+
+Con Node 24, Edge y Playwright, ejecuta `node apps/broadcast/tests/recording-browser.mjs` desde la raíz. La prueba verifica que Enter, Espacio y clics sintéticos no activen los controles de grabación, incluso durante la cuenta atrás. También comprueba el doble clic, la parada directa y su origen en el registro local. La prueba usa fuentes sintéticas y carpetas temporales. No simula fallos de hardware.
 
 Para comprobar el micrófono sin usar dispositivos físicos ejecuta `node --test apps/broadcast/tests/voice.test.mjs` y `node apps/broadcast/tests/voice-browser.mjs`. El procesador local usa una anticipación de 4 ms, reducción a partir de un pico de 0,5 y dos líneas de retardo para los cambios de tono. El detector compara huellas de bloques de 10 ms en la señal anterior al efecto. Puede avisar por señales periódicas y omitir distorsiones que no repiten muestras ni introducen silencios digitales. La prueba sintética no reproduce el controlador de un micrófono real.
 

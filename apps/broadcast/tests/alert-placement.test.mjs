@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alertRect, movedPosition, position, setPosition } from '../web/alert-placement.mjs';
 
+test('moving a resized card preserves its scale independently per phase and format', () => {
+  const settings = {};
+  setPosition(settings, 'vertical', 'both', { x: 10, y: 30, scale: 110 });
+  setPosition(settings, 'vertical', 'compact', { x: 30, y: 40, scale: 150 });
+  const rect = alertRect(settings, 'vertical', 'compact', .98, .2);
+  setPosition(settings, 'vertical', 'compact', movedPosition(rect, .05, .05));
+  assert.equal(position(settings, 'vertical', 'compact').scale, 150);
+  assert.equal(position(settings, 'vertical', 'expanded').scale, 110);
+  assert.equal(position(settings, 'horizontal', 'compact').scale, undefined);
+});
+
 test('old settings remain shared until an individual state is moved', () => {
   const settings = { alertPositions: { horizontal: { x: 20, y: 45 } } };
   setPosition(settings, 'horizontal', 'compact', { x: 8, y: 87 });

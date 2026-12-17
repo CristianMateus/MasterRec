@@ -63,6 +63,12 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
   }
 
   const delay = document.querySelector('#wheel-delay');
+  const quickDelay = document.querySelector('#quick-wheel-delay');
+  quickDelay.replaceChildren(...Array.from(delay.options, option => option.cloneNode(true)));
+  quickDelay.onchange = () => {
+    delay.value = quickDelay.value;
+    delay.onchange();
+  };
   const hide = document.querySelector('#wheel-hide');
   const intro = document.querySelector('#wheel-show');
   const preview = document.querySelector('#wheel-preview').getContext('2d');
@@ -102,6 +108,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
     const settings = active.scene.streamTools;
     const winner = noRepeat.checked ? drawTicket(pool, settings.wheelRound ??= {}) : undefined;
     const spin = createSpin(options, now, from, Math.random, winner);
+    spin.formats = new Set(formats);
     spin.confetti = confetti();
     challenges.prepare(spin, formats);
     void sound.play(formats);
@@ -137,6 +144,9 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
     const spinning = spin && performance.now() < spin.end;
     const ready = options.length >= 2 && hasWheel && !preparing;
     wheelOptions.disabled = delay.disabled = Boolean(spinning || presentation || preparing);
+    quickDelay.value = delay.value;
+    quickDelay.disabled = delay.disabled;
+    document.querySelector('#quick-wheel-time').hidden = !hasWheel;
     challenges.lock(wheelOptions.disabled, spinning);
     noRepeat.disabled = resetRound.disabled = wheelOptions.disabled;
     refreshRound();
@@ -244,7 +254,10 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
     beginAlertDrag: challenges.beginDrag,
     restoreAlertPosition: challenges.restorePosition,
     drawGoal(scene, context, format) {
-      const goal = states.get(scene)?.goal;
+      const state = states.get(scene);
+      const spin = presentation?.scene === scene ? presentation.spin : state?.spin;
+      if (spin?.formats.has(format) && clock < spin.end) return;
+      const goal = state?.goal;
       const rect = drawChallenge(context, goal, format, clock, scene.streamTools);
       if (rect) return Object.assign(rect, { goal, scene });
     },

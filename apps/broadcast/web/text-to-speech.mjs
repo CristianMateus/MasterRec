@@ -1,3 +1,5 @@
+import { audioWave } from './audio-wave.mjs';
+
 const maxQueue = 12;
 
 export function createTextToSpeech({ request, getAudio, save }) {
@@ -16,6 +18,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
   let available = false;
   let run;
   let current;
+  panel.querySelector('[data-tts-setting="volume"]').before(audioWave(() => current?.volume));
   let lastEnded = -Infinity;
   let recent = [];
 

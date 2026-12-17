@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-// The studio and the video browser can use different profiles. Only opaque
-// session keys cross this bridge. The extension never receives a studio token.
+// Focus and metadata links have separate capabilities. Neither gets the studio token.
 export function createTabFocus() {
   const entries = new Map();
   const expire = () => {
@@ -13,27 +12,28 @@ export function createTabFocus() {
     entry?.finish?.(false);
     entry?.wake?.();
   }
-  function studio({ action, id }) {
+  function studio({ action, id, music = false }) {
     expire();
     if (action === 'pair' && entries.size < 128) {
       const code = randomUUID(), id = randomUUID();
-      entries.set(id, { code, until: Date.now() + 90000 });
+      entries.set(id, { code, music: music === true, until: Date.now() + 90000 });
       return { id, code };
     }
     const entry = entries.get(id);
     if (action === 'release') remove(id);
     if (!entry?.key || action === 'release') return { ready: false };
-    if (action === 'focus') {
+    if (action === 'focus' || action === 'song') {
+      if (entry.music !== (action === 'song')) return { ready: false };
       entry.finish?.(false);
       return new Promise(resolve => {
         const serial = entry.serial = randomUUID();
         const timeout = setTimeout(() => finish(false), 2000);
-        function finish(ok) {
+        function finish(ok, song) {
           if (entry.serial !== serial) return;
           clearTimeout(timeout);
           delete entry.serial;
           delete entry.finish;
-          resolve({ ready: true, ok });
+          resolve(entry.music ? { ready: true, ok, song: song ?? null } : { ready: true, ok });
         }
         entry.finish = finish;
         entry.wake?.();
@@ -41,11 +41,11 @@ export function createTabFocus() {
     }
     return { ready: true };
   }
-  function extension({ action, code, keys, key, serial, ok }, origin, res) {
+  function extension({ action, code, keys, key, serial, ok, music, song }, origin, res) {
     expire();
     if (action === 'claim' && typeof code === 'string') {
       const entry = [...entries.values()].find(item => item.code === code);
-      if (!entry) return {};
+      if (!entry || entry.music !== (music === true)) return {};
       delete entry.code;
       entry.key = randomUUID();
       entry.origin = origin;
@@ -55,7 +55,11 @@ export function createTabFocus() {
     const owned = [...entries.values()].filter(item => item.origin === origin && item.key);
     if (action === 'ack') {
       const entry = owned.find(item => item.key === key && item.serial === serial);
-      entry?.finish?.(ok === true);
+      if (entry?.music) {
+        const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0,120) : '';
+        const title = clean(song?.title);
+        entry.finish?.(ok === true, ok === true && title ? { title, artist: clean(song.artist) } : null);
+      } else entry?.finish?.(ok === true);
       return {};
     }
     if (action !== 'wait' || !Array.isArray(keys)) return {};

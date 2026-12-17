@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createTabFocus } from '../tab-focus.mjs';
 
+test('music pairing is opt-in and isolated from focus, limits metadata and rejects other origins', async () => {
+  const { studio, extension } = createTabFocus();
+  const { code, id } = studio({ action: 'pair', music: true });
+  assert.deepEqual(extension({ action: 'claim', code }, 'first'), {});
+  const { key } = extension({ action: 'claim', code, music: true }, 'first');
+  assert.ok(key);
+  assert.equal(studio({ action: 'focus', id }).ready, false);
+  const waiting = extension({ action: 'wait', keys: [key] }, 'first', new EventEmitter());
+  const result = studio({ action: 'song', id });
+  const [request] = (await waiting).requests;
+  extension({ action: 'ack', ...request, ok: true, song: { title: 'wrong' } }, 'second');
+  extension({ action: 'ack', ...request, ok: true, song: { title: ' A  B ', artist: 'x'.repeat(500), extra: true } }, 'first');
+  assert.deepEqual(await result, { ready: true, ok: true, song: { title: 'A B', artist: 'x'.repeat(120) } });
+  studio({ action: 'release', id });
+  assert.equal(studio({ action: 'song', id }).ready, false);
+});
+
 test('only the paired extension can receive and acknowledge a focus request', async () => {
   const { studio, extension } = createTabFocus();
   const { code, id } = studio({ action:'pair' });

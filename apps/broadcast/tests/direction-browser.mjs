@@ -134,6 +134,17 @@ try {
   await page.waitForSelector('#quick-result:visible');
   assert.equal(await page.textContent('#quick-name'), 'Meta del chat');
   assert.equal(await page.textContent('#quick-scope'), 'Vertical');
+  const manualCard = page.locator('[data-format=vertical] .alert-drag');
+  await manualCard.hover();
+  const initial = await manualCard.boundingBox();
+  await manualCard.locator('[data-resize="-1"]').hover();
+  await page.mouse.down();
+  await page.mouse.move(initial.x - 24, initial.y - 10, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(height => document.querySelector('[data-format=vertical] .alert-drag').getBoundingClientRect().height > height + 1, initial.height);
+  assert.ok(Number(await page.inputValue('#alert-scale')) > 100);
+  await click('#undo-layout');
+  assert.equal(await page.inputValue('#alert-scale'), '100');
   await click('[data-action=challenge-expand]');
   await page.waitForSelector('[data-format=vertical] .alert-drag[data-phase=expanded]');
   await click('[data-action=challenge-expand]');
@@ -384,17 +395,22 @@ try {
   await click(toggle);
   await wait(250);
   assert.deepEqual(await sampleRow(.19), compact);
-  const detailPixels = () => page.locator('[data-format=horizontal] .program-canvas').evaluate(canvas => {
-    const scale = canvas.height / 720;
-    const pixels = canvas.getContext('2d').getImageData(canvas.width / 2 - 180 * scale,
-      89 * scale, 360 * scale, 21 * scale).data;
-    return pixels.reduce((sum, n, index) => (sum + n * index) % 1000000007, 0);
+  // Sample on the page clock so a delayed Playwright round trip cannot consume the 4 s hold.
+  const [still, held, scrolling] = await page.locator('[data-format=horizontal] .program-canvas').evaluate(async canvas => {
+    const sample = () => {
+      const scale = canvas.height / 720;
+      const pixels = canvas.getContext('2d').getImageData(canvas.width / 2 - 180 * scale,
+        89 * scale, 360 * scale, 21 * scale).data;
+      return pixels.reduce((sum, n, index) => (sum + n * index) % 1000000007, 0);
+    };
+    const start = sample();
+    await new Promise(resolve => setTimeout(resolve, 900));
+    const held = sample();
+    await new Promise(resolve => setTimeout(resolve, 3600));
+    return [start, held, sample()];
   });
-  const still = await detailPixels();
-  await wait(900);
-  assert.equal(await detailPixels(), still);
-  await wait(3600);
-  assert.notEqual(await detailPixels(), still);
+  assert.equal(held, still);
+  assert.notEqual(scrolling, still);
   const card = page.locator('[data-format=horizontal] .alert-drag');
   await card.scrollIntoViewIfNeeded();
   const original = await card.boundingBox();
@@ -442,7 +458,20 @@ try {
   await click('[data-action=challenge-clear]');
   assert.equal(await guide.isVisible(), false);
   await add('ticker', 'both');
+  await select('#edit-format', 'vertical');
+  const rows = page.locator('#sources .source');
+  const verticalOrder = await rows.allTextContents();
   await select('#edit-format', 'horizontal');
+  const order = await rows.allTextContents();
+  await page.locator('#sources').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const targetHeight = await rows.nth(1).evaluate(el => el.clientHeight);
+  await rows.first().dragTo(rows.nth(1), { targetPosition: { x: 12, y: targetHeight - 5 } });
+  assert.deepEqual(await rows.allTextContents(), [order[1], order[0], ...order.slice(2)]);
+  await select('#edit-format', 'vertical');
+  assert.deepEqual(await rows.allTextContents(), verticalOrder);
+  await select('#edit-format', 'horizontal');
+  await click('#undo-layout');
+  assert.deepEqual(await rows.allTextContents(), order);
   const message = 'Gracias por acompañarnos\nObjetivo de hoy · 10 victorias';
   await page.fill('#ticker-text', message);
   await click('#ticker-apply');

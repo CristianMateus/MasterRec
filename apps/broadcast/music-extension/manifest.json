@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MasterRec · Ahora suena",
+  "version": "1.0.0",
+  "description": "Muestra en Broadcast el título y el artista de YouTube Music.",
+  "host_permissions": ["https://music.youtube.com/*"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    { "matches": ["https://music.youtube.com/*"], "js": ["metadata.js"] },
+    { "matches": ["http://127.0.0.1/*"], "js": ["broadcast.js"] }
+  ]
+}

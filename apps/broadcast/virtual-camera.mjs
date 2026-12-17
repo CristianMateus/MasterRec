@@ -1,10 +1,25 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const script = fileURLToPath(new URL('./virtual-camera.ps1', import.meta.url));
+
+// Listing devices opens no camera. Keep device names out of logs and HTTP responses.
+let checking;
+export function detectVirtualCamera(ffmpeg) {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  checking ??= new Promise(resolve => {
+    execFile(ffmpeg, ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'],
+      { windowsHide: true, timeout: 8000, maxBuffer: 256 * 1024 }, (error, stdout, stderr) => {
+        // FFmpeg exits nonzero even after a successful enumeration.
+        if (error?.killed || !/\(video\)/i.test(stderr)) return resolve(null);
+        resolve(/"OBS Virtual Camera"\s*\(video\)/i.test(stderr));
+      });
+  }).finally(() => { checking = undefined; });
+  return checking;
+}
 
 export function hasVirtualCamera() {
   return process.platform === 'win32' && spawnSync('reg.exe', [

@@ -22,7 +22,8 @@ const folder = await mkdtemp(join(base, 'masterrec-load-'));
 const target = 'rtmp://127.0.0.1:24883/live/test';
 const verticalOnly = process.argv.includes('--vertical-voice');
 const voices = verticalOnly || process.argv.includes('--voices');
-const dual = process.argv.includes('--dual');
+const clips = process.argv.includes('--clips');
+const dual = clips || process.argv.includes('--dual');
 const secondTarget = 'rtmp://127.0.0.1:24885/live/vertical';
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
@@ -197,16 +198,16 @@ try {
     await page.waitForSelector('.saved-destination:nth-child(2)');
   }
   await page.keyboard.press('Escape');
-  await page.selectOption('[data-format=horizontal] [data-field=mode]', 'both');
+  await page.selectOption('[data-format=horizontal] [data-field=mode]', clips ? 'stream' : 'both');
   await page.check('[data-format=horizontal] .destination-toggle input');
   if (dual) {
-    await page.selectOption('[data-format=vertical] [data-field=mode]', 'both');
+    await page.selectOption('[data-format=vertical] [data-field=mode]', clips ? 'stream' : 'both');
     await page.locator('[data-format=vertical] .destination-toggle input').last().check();
   }
   if (process.argv.includes('--720')) {
     await page.click('[data-format=horizontal] .light-stream');
     assert.equal(await page.inputValue('[data-format=horizontal] [data-field=quality]'), '1080');
-    assert.match(await page.textContent('#upload-estimate'), /3,2 Mb/);
+    assert.match(await page.textContent('#upload-estimate'), dual ? /8,8 Mb/ : /3,2 Mb/);
   }
   if (verticalOnly) {
     await page.selectOption('[data-format=horizontal] [data-field=mode]', 'off');
@@ -219,7 +220,22 @@ try {
   } else {
     await page.click('[data-format=vertical] .vertical-window');
     await page.click('[data-output=both]');
-    await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes('Grabando')));
+    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes(label)), clips ? 'Transmitiendo' : 'Grabando');
+    if (clips) {
+      await page.check('#rec-delay');
+      for (const format of ['vertical', 'horizontal']) {
+        const view = page.locator('[data-format=' + format + ']');
+        const start = view.locator('.clip-start');
+        await start.press('Space');
+        assert.ok(await start.isVisible());
+        await start.click();
+        await view.locator('.clip-stop').waitFor({ timeout: 4500 });
+        assert.ok(await start.isHidden());
+        assert.ok(await view.locator('.rec-count').isHidden());
+        await view.locator('.clip-stop').press('Enter');
+        assert.ok(await view.locator('.rec-badge').isVisible());
+      }
+    } else assert.equal(await page.locator('.clip-start:visible').count(), 0);
     if (tab) {
       await page.waitForSelector('.preview-priority:visible');
       const preview = page.locator('[data-format=horizontal] .program-canvas');
@@ -273,9 +289,21 @@ try {
     await page.click('[data-format=vertical] .stop');
     await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 4000))]);
   } else {
-    if (!process.argv.includes('--drop')) assert.match(await page.textContent('[data-format=horizontal] .output-status'), /Codificador del directo: \d+ fps/);
+    if (clips) {
+      for (const format of ['vertical', 'horizontal']) {
+        const view = page.locator('[data-format=' + format + ']');
+        await view.locator('.clip-stop').click();
+        await view.locator('.clip-start').waitFor();
+        assert.match(await view.locator('.clip-status').textContent(), /Guardado/);
+        assert.match(await view.locator('.output-status').textContent(), /Transmitiendo/);
+        assert.equal(await view.locator('[data-field=mode]').inputValue(), 'stream');
+      }
+      await page.waitForTimeout(2500);
+      assert.equal(receiver.exitCode, null);
+      assert.equal(secondReceiver.exitCode, null);
+    } else if (!process.argv.includes('--drop')) assert.match(await page.textContent('[data-format=horizontal] .output-status'), /Codificador del directo: \d+ fps/);
     await page.click('[data-output=both]');
-    await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes('Guardado')));
+    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes(label)), clips ? 'finalizada' : 'Guardado');
     await Promise.race([Promise.all([closed,secondClosed]), new Promise(resolve => setTimeout(resolve, 2000))]);
   }
   const log = await readFile(join(folder, 'broadcast.log'), 'utf8');

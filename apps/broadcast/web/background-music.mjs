@@ -1,4 +1,5 @@
 import { addMedia } from './project-store.mjs';
+import { audioWave } from './audio-wave.mjs';
 
 export function createBackgroundMusic({ library, getAudio, save }) {
   const input = document.querySelector('#music-file');
@@ -12,6 +13,7 @@ export function createBackgroundMusic({ library, getAudio, save }) {
   const status = document.querySelector('#music-status');
   const players = new Map();
   let active;
+  volume.before(audioWave(() => active?.gain));
   let routes = new Map();
 
   function render() {

@@ -79,6 +79,7 @@ export function createChallenges(save, recordEdit) {
   let lastPage = -1;
   const format = $('alert-format'), x = $('alert-x'), y = $('alert-y');
   const phase = $('alert-phase');
+  const scale = $('alert-scale');
   let sliderEdit;
   function beginEdit(key) {
     const scene = state.scene;
@@ -95,15 +96,27 @@ export function createChallenges(save, recordEdit) {
     const point = position(state.scene.streamTools, format.value, phase.value);
     x.value = point.x;
     y.value = point.y;
-    $('alert-reset').textContent = phase.value === 'both' ? 'Restablecer posición del formato' : 'Volver a la posición común';
+    scale.value = point.scale ?? 100;
+    $('alert-percent').value = scale.value + '%';
+    $('alert-reset').textContent = phase.value === 'both' ? 'Restablecer posición y tamaño' : 'Usar posición y tamaño comunes';
   }
   format.onchange = phase.onchange = syncPosition;
-  x.oninput = y.oninput = () => {
+  x.oninput = y.oninput = scale.oninput = event => {
     sliderEdit ??= beginEdit(format.value);
-    setPosition(state.scene.streamTools, format.value, phase.value, { x: Number(x.value), y: Number(y.value) });
+    const settings = state.scene.streamTools;
+    const field = event.target === scale ? 'scale' : event.target === x ? 'x' : 'y';
+    const point = phase.value === 'both' ? settings.alertPositions?.[format.value] : position(settings, format.value, phase.value);
+    const next = { ...point, [field]: Number(event.target.value) };
+    if (phase.value === 'both') {
+      for (const key of ['expanded', 'compact']) {
+        if (next[key]) next[key][field] = next[field];
+      }
+    }
+    setPosition(settings, format.value, phase.value, next);
+    syncPosition();
     save();
   };
-  x.onchange = y.onchange = () => { sliderEdit?.(); sliderEdit = null; };
+  x.onchange = y.onchange = scale.onchange = () => { sliderEdit?.(); sliderEdit = null; };
   $('alert-reset').onclick = () => {
     const commit = beginEdit(format.value);
     setPosition(state.scene.streamTools, format.value, phase.value, null);
@@ -331,14 +344,20 @@ export function createChallenges(save, recordEdit) {
       setPosition(state.scene.streamTools, key, 'both', structuredClone(value));
       syncPosition();
     },
-    beginDrag(key, rect) {
+    beginDrag(key, rect, corner) {
       const { scene, goal } = state;
       if (!goal || rect.goal !== goal || rect.scene !== scene) return;
       const commit = beginEdit(key);
       return {
         move(dx, dy) {
           if (state.scene !== scene || state.goal !== goal) return;
-          setPosition(scene.streamTools, key, rect.phase, movedPosition(rect, dx, dy));
+          let point;
+          if (corner) {
+            const change = (dx * rect.aspect + dy) / (rect.width * rect.aspect + rect.height);
+            const size = Math.round(rect.scale * (1 + corner * change));
+            point = { ...rect.point, scale: Math.max(50, Math.min(200, size)) };
+          } else point = movedPosition(rect, dx, dy);
+          setPosition(scene.streamTools, key, rect.phase, point);
           format.value = key;
           phase.value = rect.phase;
           syncPosition();
@@ -394,11 +413,16 @@ export function createChallenges(save, recordEdit) {
 export function drawChallenge(ctx, goal, format, now, settings) {
   if (!goal?.formats.has(format) || expired(goal, now)) return;
   const { width, height } = ctx.canvas;
-  const unit = Math.min(width, height) / 720;
-  const max = Math.min(width / unit * .92, 850);
+  const base = Math.min(width, height) / 720;
   const label = timeLabel(goal, now);
   const page = currentPage(goal, now);
   const expanded = page >= 0;
+  const phase = expanded ? 'expanded' : 'compact';
+  const requested = (position(settings, format, phase).scale ?? 100) / 100;
+  const natural = Math.min(width / base * .92, 850);
+  // Keep expanded pages intact. Compact descriptions scroll in the available width.
+  const unit = base * Math.min(requested, width * .98 / base / (expanded ? natural : 345));
+  const max = Math.min(natural, width * .98 / unit);
   const lines = expanded ? goal.pages[page] : null;
   ctx.save();
   try {
@@ -411,7 +435,9 @@ export function drawChallenge(ctx, goal, format, now, settings) {
     const detail = !expanded && goal.detailLine;
     const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, (goal.detailWidth ?? 0) + 44) + clockWidth);
     const h = expanded ? 96 + Math.max(0, lines.length - 1) * 23 : detail ? 96 : 72;
-    const rect = alertRect(settings, format, expanded ? 'expanded' : 'compact', w * unit / width, h * unit / height);
+    const rect = alertRect(settings, format, phase, w * unit / width, h * unit / height);
+    rect.scale = unit / base * 100;
+    rect.aspect = width / height;
     ctx.translate((rect.left + rect.width / 2) * width, rect.top * height);
     ctx.scale(unit, unit);
     ctx.translate(-w / 2, 0);

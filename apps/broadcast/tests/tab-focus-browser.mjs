@@ -69,6 +69,52 @@ try {
   assert.equal(await target.title(), 'Video');
   assert.equal(ctx.pages().length, 4);
   console.log('OK · Second segment activated the existing tab in a separate temporary browser.');
+  await p.click('#ep-close');
+  await p.click('#open-sources');
+  await p.click('[data-add=nowPlaying]');
+  await p.check('#song-auto');
+  await p.click('#song-pair');
+  await p.waitForSelector('#song-code:visible');
+  const musicCode = await p.inputValue('#song-code');
+  assert.match(musicCode, /^MR-MUSIC-24885-/);
+  const music = await ctx.newPage();
+  await music.route('**/*', route => route.fulfill({ contentType: 'text/html', body:
+    '<ytmusic-player-bar><span class="title">Prueba</span><span class="byline"><a>Artista</a></span></ytmusic-player-bar><video></video>' }));
+  await music.goto('https://music.youtube.com/');
+  await popup.reload();
+  await music.bringToFront();
+  await popup.evaluate(code => {
+    document.querySelector('input').value = code;
+    document.querySelector('form').requestSubmit();
+  }, musicCode);
+  await popup.waitForFunction(() => document.querySelector('[role=status]').textContent.length);
+  assert.match(await popup.innerText('[role=status]'), /^Vinculada a Ahora suena/);
+  await other.bringToFront();
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
+  assert.ok(await p.isHidden('#song-code'));
+  // A synthetic DOM media element reports playback without loading any media.
+  await music.evaluate(() => {
+    const video = document.querySelector('video');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    video.srcObject = canvas.captureStream(5);
+    video.muted = true;
+    const draw = setInterval(() => ctx.fillRect(0, 0, 20, 20), 200);
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(Error('No synthetic frame')), 5000));
+    return Promise.race([video.play(), timeout]).finally(() => clearInterval(draw));
+  });
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent === 'Prueba · Artista');
+  await music.evaluate(() => {
+    history.pushState(null, '', '/watch?v=synthetic');
+    document.querySelector('.title').textContent = 'Segunda prueba';
+  });
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent === 'Segunda prueba · Artista');
+  assert.equal(await other.evaluate(() => document.visibilityState), 'visible');
+  await music.evaluate(() => document.querySelector('video').pause());
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
+  await p.uncheck('#song-auto');
+  assert.equal(await p.textContent('#song-info'), 'Sin canción');
+  console.log('OK · Music metadata across profiles, pause, focus and disconnect.');
 } finally {
   await ctx?.close();
   await browser?.close();

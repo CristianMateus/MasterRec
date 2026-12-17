@@ -50,6 +50,16 @@ La grabación y la transmisión siguen en marcha. Durante la reconexión faltar�
 
 Al cambiar de escena con salidas activas, Broadcast actualiza los formatos que existan en la escena seleccionada. Una salida cuyo formato no existe en esa escena conserva su programa anterior. La calidad y el destino de una salida activa se mantienen hasta detenerla, y los ajustes guardados se aplican al siguiente arranque. El micrófono principal y el soundboard se oyen en ambas salidas. Las demás entradas siguen la escena que está en programa para cada formato.
 
+### Control de grabación
+
+Para guardar un momento del directo, haz clic en **● REC** sobre la vista horizontal o vertical. Empieza a grabar desde ese momento, sin cuenta atrás. Usa **■ Detener clip** en la misma vista para guardar el MKV y seguir en directo. El botón **Detener** de la salida principal sigue controlando esa salida.
+
+Cada formato tiene su propio clip. **REC** se oculta mientras ese formato ya esté grabando. Puedes usarlo con **Transmitir**, con la ventana vertical de TikTok LIVE Studio o sin activar una salida. El clip usa **Calidad**, la mezcla de audio de Broadcast y la carpeta del episodio o `recordings`. Las entradas y efectos añadidos únicamente en TikTok LIVE Studio quedan fuera del archivo. Los controles están fuera de la imagen del programa.
+
+En **Grabar** y **Grabar y transmitir**, haz un clic directo para iniciar, cancelar la cuenta atrás o detener la grabación. Esto también se aplica al botón de ambas salidas cuando la acción afecta a una grabación y a **Detener** bajo cada vista. Enter, Espacio, los clics generados por scripts y el segundo clic de un doble clic se ignoran.
+
+Si una toma acaba antes de tiempo, consulta **Ver registro**. Busca la entrada de parada del formato para distinguir el botón usado, un fallo de captura o envío local y el cierre de Broadcast. El cierre de la aplicación y los fallos técnicos siguen pudiendo finalizar una grabación. Si el proceso se interrumpe bruscamente, puede faltar el motivo.
+
 ### Estudio y accesos rápidos
 
 Al preparar un episodio en escritorio se sitúan las vistas horizontal y vertical junto al guion. La barra derecha permite ir a **Guion**, **Fuentes**, **Avatar**, **Acciones** y **Mezcla**. Desplázate dentro de la columna para consultar controles largos sin perder de vista el programa. Por debajo de 871 píxeles de ancho, las herramientas pasan debajo de las vistas.
@@ -79,6 +89,34 @@ Al mover una fuente, verás las distancias desde el contenido visible a los bord
 Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las entradas físicas que Windows siga detectando y que ya tengan permiso en el navegador. **Avatar Capture** se conecta directamente cuando Avatar Studio está abierto con una versión compatible. Para una captura de pantalla, una ventana normal o la salida de B-roll, pulsa **Conectar fuente** y confirma el permiso de Chromium. La fila te avisa cuando una señal está pendiente. Para tu primera prueba, graba ambos formatos a 720p y revisa video y audio antes de emitir.
 
 ## Mezclador y soundboard
+
+Encima de cada volumen, la onda muestra los últimos cinco segundos de señal. La barra más reciente aparece a la derecha. El verde indica señal, el ámbar indica picos a partir del 80 % y el rojo avisa al llegar al 98 %. En **Yo** y **Público** la forma refleja cada ajuste de volumen y silencio. La onda representa esa fuente antes de la mezcla final, no el nivel recibido por una aplicación externa. Solo se dibuja en el editor.
+
+### Escuchar la PS5 en privado
+
+En la barra derecha, entra en **Acciones → Audio · Yo y público**. Busca la capturadora o su entrada USB. Deja **Yo** activo y pulsa **Activo** en **Público** hasta que indique **Mudo**. Cada fila tiene su propio volumen y conserva el porcentaje aunque la silencies. También puedes cambiar estos ajustes en **Mezcla**. Se guardan por escena. Comprueba que la misma entrada no esté activa en otra fuente o como micrófono.
+
+**Público** controla el audio de las grabaciones y transmisiones de Broadcast. Si TikTok LIVE Studio captura la ventana o la cámara, configura también allí sus entradas. Si captura los mismos altavoces donde oyes la PS5, el juego puede llegar al público por esa ruta. Usa audífonos y evita compartir esa salida del sistema.
+
+### Compartir sonido del PC
+
+En **Acciones → Audio · Yo y público → Escritorio**, pulsa **Conectar audio**. Marca compartir audio en el selector del navegador. Para aislar una aplicación web, elige solo su pestaña. Selecciona la pantalla completa con audio del sistema si quieres incluir el resto del PC, incluidas notificaciones y posiblemente tu monitor. Broadcast descarta la pista de video y no agrega ninguna imagen del escritorio.
+
+La conexión empieza silenciada. Ajusta el volumen y pulsa **Mudo** para activar el envío a ambos formatos. **Desconectar** libera la captura. El volumen se recuerda entre sesiones. Debes volver a elegir la captura al abrir Broadcast. La escucha normal del PC se ajusta en Windows. Evita activar simultáneamente el mismo audio en una fuente de pantalla.
+
+### Ahora suena
+
+En **Fuentes → Añadir fuente → Ahora suena · YouTube Music**, elige el formato. En **Acciones → Ahora suena** introduce el título y el artista y pulsa **Mostrar**. Arrastra o redimensiona la tarjeta como cualquier fuente. **Quitar canción** limpia el rótulo. Solo se guarda su posición y visibilidad. No captura ni reproduce música.
+
+**YouTube Music en tu navegador habitual.** Broadcast usa su propio perfil. Puedes vincular la pestaña en otro perfil de Chrome o Edge con la misma [extensión de Multimedia](tab-extension/).
+
+1. Antes del directo, cierra y vuelve a abrir Broadcast si acabas de actualizarlo. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.1.0 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Recarga la pestaña de YouTube Music para que se active el lector.
+2. En **Acciones → Ahora suena**, marca **Leer la pestaña de YouTube Music** y pulsa **Copiar código de Ahora suena**. Si se bloquea el portapapeles, copia el texto seleccionado. El código empieza por **MR-MUSIC-** y vence en 90 segundos.
+3. En la pestaña de YouTube Music abre **MasterRec · Multimedia y música**, pega el código y pulsa **Vincular esta pestaña**. El enlace solo consulta el título y artista cada dos segundos. No cambia el foco, no comparte audio y no necesita una captura de pantalla. La tarjeta se oculta en pausa. Desmarca la lectura para desconectar. Si cierras la pestaña o Broadcast, genera un código nuevo.
+
+Si ya usas [music-extension](music-extension/) en el mismo perfil que Broadcast, se conserva la lectura directa en el puerto 4790. No hace falta instalar ambas extensiones. Si cambia el reproductor o no se puede leer, usa el modo manual.
+
+Verificación desde la raíz con `node apps/broadcast/tests/quick-audio-browser.mjs`, `node apps/broadcast/tests/voice-browser.mjs` y `node apps/broadcast/tests/tab-focus-browser.mjs`. Se usan perfiles temporales, dispositivos y metadatos simulados. Estas pruebas no verifican la capturadora física, la separación de audio del sistema en cada versión del navegador ni la página real de YouTube Music.
 
 - El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. El micrófono principal se activa al abrir Broadcast si el navegador tiene permiso, y puedes desactivarlo desde la barra superior. Los archivos de audio y video nuevos, la capturadora y las entradas físicas se oyen por defecto en el computador cuando están en la mezcla. El icono de altavoz controla la escucha local. El retorno del micrófono principal y de las capturas de pantalla o ventana empieza desactivado.
 - Si dos capas usan la misma entrada física, Broadcast la mezcla una sola vez por formato y una sola vez en la salida de audio local. El selector de pantalla solicita audio de la ventana o pestaña elegida para evitar recapturar la mezcla completa del equipo.
@@ -123,7 +161,11 @@ Las alertas reales usan la conexión de **Chat combinado** de Social Stream Ninj
 
 ## Stream Tools
 
-Arrastra la alerta del ganador o del objetivo manual en la vista previa para colocarla. Puedes elegir una posición al aparecer ampliada y otra al minimizarse. Para configurar ambas sin tener que girar, abre **Realización → Ruleta → Posición de la alerta ganadora**.
+En **Acciones → Ruleta tras el giro** elige un tiempo de ocultado automático o **No ocultar**. La elección se guarda por escena y se sincroniza con **Realización → Ruleta**. La ruleta se queda a la vista después del giro hasta que pulses **Ocultar** o, en una presentación, continúes la secuencia. Durante el giro se oculta el objetivo anterior solo en los formatos en los que gira la ruleta. Al detenerse aparece el ganador si está activado **Fijar el desafío ganador en pantalla**.
+
+En la vista previa, pasa el cursor sobre el objetivo manual o la alerta del ganador. Arrastra una esquina marcada para cambiar el tamaño o el centro para moverla. Para agrandarla sin expandir la descripción, hazlo cuando esté minimizada. Cada escena guarda el tamaño y la posición por estado y formato. También puedes ajustarlos en **Realización → Ruleta → Posición y tamaño de la alerta ganadora**.
+
+En **Fuentes**, arrastra el nombre de una fuente y suéltala donde indique la línea de color. Las primeras filas quedan delante. Solo cambia el orden del formato que estás editando. Puedes deshacer con **Ctrl+Z**.
 
 En **Acciones rápidas**, puedes expandir o contraer un objetivo manual aunque solo tenga título. La tarjeta muestra el formato y el texto. Los controles H/V cambian la visibilidad de cada widget de la escena actual y el ojo actúa en ambos formatos incluidos. Una encuesta configurada se puede abrir, cerrar y retirar junto a las vistas.
 
@@ -167,6 +209,8 @@ La ventana se ajusta al espacio disponible. Haz doble clic sobre la imagen para 
 Broadcast compone primero la vertical cuando usas la ventana o la cámara. Si coinciden varias salidas verticales, dibuja la composición de mayor resolución una vez y la reutiliza para las demás. Si se retrasa un cuadro, el reloj puede continuar sin esperar otro periodo completo ni acumular cuadros pendientes.
 
 ## Cámara virtual vertical para TikTok LIVE Studio
+
+Usa **Comprobar OBS** bajo la vista vertical para saber si Windows ofrece **OBS Virtual Camera** mediante DirectShow. La comprobación no abre la cámara ni cambia la salida. Si Windows la detecta pero LIVE Studio no la ofrece, antes de iniciar el directo activa la cámara en Broadcast, espera a que aparezca activa y abre de nuevo el selector de cámaras en LIVE Studio. Si ya estás en directo, conserva **Ventana vertical**. Broadcast no puede confirmar desde Windows qué dispositivos acepta TikTok.
 
 Como alternativa, pulsa **Ventana vertical** debajo del preview. En TikTok LIVE Studio añade una captura de ventana y elige **MasterRec · Ventana vertical**. La ventana muestra la composición limpia en 9:16 y se puede redimensionar. Mantén Broadcast abierto y utiliza una fuente de audio en TikTok LIVE Studio.
 
