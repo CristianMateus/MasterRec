@@ -51,6 +51,22 @@ button.ep-primary { color: #10241c; background: var(--accent); font-weight: 700;
 #ep-now { overflow-wrap: anywhere; }
 #episodes label.free-time { display: flex; align-items: center; min-height: 38px; }
 #episodes .free-time input { width: auto; accent-color: var(--accent); }
+#episodes .ep-card { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #111a1b; margin: 12px 0; }
+#episodes .ep-card h3 { margin: 0 0 5px; font-size: .93rem; color: var(--accent); }
+#episodes .ep-card small { display: block; line-height: 1.5; margin-top: 5px; }
+#episodes #ep-list button { cursor: grab; position: relative; padding: 10px 8px 10px 26px; line-height: 1.35; }
+#ep-list button::before { content: '⠿'; position: absolute; left: 6px; top: 10px; color: var(--muted); }
+#ep-list button[aria-pressed=true] { background: #1f3932; }
+#ep-list button[data-drop=before] { box-shadow: inset 0 3px var(--accent); }
+#ep-list button[data-drop=after] { box-shadow: inset 0 -3px var(--accent); }
+#ep-list button.dragging { opacity: .5; cursor: grabbing; }
+#ep-rehearsal { margin: 8px auto; max-width: 100%; border-radius: 6px; }
+#intro-dialog { grid-template-columns: minmax(0,1fr); width: min(680px, calc(100% - 28px)); }
+#intro-dialog .actions { flex-wrap: wrap; }
+#intro-canvas { max-width: 100%; max-height: 60vh; width: auto; height: auto; margin: auto; object-fit: contain; }
+#scene-form fieldset:last-of-type { display: grid; gap: 8px; }
+#scene-dialog { overflow-y: auto; max-height: 92vh; }
+@media(min-width:1180px) { #ep-edit > .ep-grid { grid-template-columns: minmax(235px, 1fr) minmax(0, 2.4fr); } }
 .media-panel { display: grid; gap: 9px; margin-block: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; background: #111a19; }
 .media-panel > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .media-panel :is(select,button,label,details,small,strong) { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
@@ -302,6 +318,15 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; }
 #avatar-effects [aria-pressed=true] { color: var(--accent); background: #21463b; border-color: var(--accent); }
 #avatar-controls .actions { margin-top: 10px; flex-wrap: wrap; }
 #avatar-controls .actions button { flex: 1; }
+#avatar-base { margin-block: 5px; }
+#avatar-effects { margin-top: 8px; }
+#surprise, #live-monitor { margin-block: 8px; padding-block: 5px; border-bottom: 1px solid var(--line); }
+#surprise summary, #live-monitor summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+#surprise .row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+#surprise label, #live-monitor p, #live-recent { margin-block: 8px; font-size: .85rem; }
+#surprise textarea { width: 100%; resize: vertical; }
+#live-recent { padding-left: 18px; overflow-wrap: anywhere; }
+#live-recent:empty { display: none; }
 .audio-panel { display: grid; gap: 12px; }
 .audio-panel .actions { flex-wrap: wrap; }
 #mixer { display: grid; gap: 8px; }
@@ -405,6 +430,8 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 #challenge-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
 .challenge-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 74px auto 60px auto; gap: 6px; margin: 8px 0; font-size: .84rem; }
 .challenge-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.challenge-row .prize-field { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; }
+#quick-prize, #challenge-prize { color: #ffd28b; font-weight: 700; flex-basis: 100%; overflow-wrap: anywhere; }
 #direction #challenge-live { grid-column: 1 / -1; border: 1px solid #42866d; border-radius: 10px; background: #142b24; padding: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 #challenge-live div { flex: 1 1 160px; overflow-wrap: anywhere; }
 #challenge-time { color: var(--accent); display: block; font-variant-numeric: tabular-nums; }
@@ -502,6 +529,14 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 #quick-wheel-delay { flex: 1; min-width: 0; margin: 0; }
 #now-playing { margin: 8px 0; font-size: .85rem; overflow-wrap: anywhere; }
 #now-playing summary { cursor: pointer; color: var(--accent); }
+#song-requests { margin: 8px 0; font-size: .85rem; overflow-wrap: anywhere; }
+#song-requests summary, #request-list .playing { color: var(--accent); }
+#song-requests summary { cursor: pointer; }
+#request-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 8px 0; }
+#request-list { padding-left: 24px; max-height: 32vh; overflow: auto; }
+#request-list li { padding: 6px 0; border-bottom: 1px solid #ffffff24; }
+#request-list div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+#request-list button { padding: 4px 7px; font-size: .8rem; min-height: 28px; }
 #song-form:not([hidden]) { display: grid; gap: 6px; margin-top: 6px; }
 #song-link:not([hidden]) { display: grid; gap: 6px; margin-block: 8px; }
 #song-code { min-width: 0; width: 100%; font-family: monospace; }

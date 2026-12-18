@@ -19,17 +19,22 @@ export const clock = n => [Math.floor(n / 60), n % 60].map(i => String(i).padSta
 const total = steps => steps.reduce((sum, item) => sum + item.time, 0);
 const id = () => crypto.randomUUID();
 const segment = (name, time = 120) => ({ id: id(), name, time, warning: Math.min(30, Math.floor(time / 5)),
-  priority: 'Normal', script: '', scene: '', entry: { kind: 'scene', ms: 600 } });
+  priority: 'Normal', script: '', scene: '', entry: { kind: 'episode', ms: 600 } });
 
-export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [] }) {
+export function segmentEntry(episode, item) {
+  return !item.entry || item.entry.kind === 'episode' ? episode.entry ?? {kind:'scene'} : item.entry;
+}
+
+export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [], onTake, introFor, previewIntro, rehearse }) {
   const $ = key => document.getElementById(key);
   const el = key => $('ep-' + key);
   let list = [], book, step, run, busy = false;
 
   function entryControls(prefix, target, inherit) {
     const kind = $(prefix + '-kind'), ms = $(prefix + '-ms');
-    if (inherit) kind.add(new Option('Usar entrada de la escena', 'scene'));
-    kind.add(new Option('Usar global', 'global'));
+    if (prefix === 'ep') kind.add(new Option('Usar transición del episodio', 'episode'));
+    if (inherit) kind.add(new Option('Usar transición de la escena', 'scene'));
+    kind.add(new Option(prefix === 'entry' ? 'Usar global' : 'Usar ajuste de Realización', 'global'));
     for (const [value, name] of Object.entries(transitions)) kind.add(new Option(name, value));
     const sync = () => {
       ms.parentElement.hidden = !Object.hasOwn(transitions, kind.value) || ['cut', 'stinger'].includes(kind.value);
@@ -41,17 +46,44 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       ms.value = Math.max(100, Math.min(5000, Number(ms.value) || 600));
       item.entry = { kind: kind.value, ms: Number(ms.value) };
       sync();
+      summary();
       save();
     };
     return () => {
       const entry = target()?.entry;
-      kind.value = entry?.kind ?? (inherit ? 'scene' : 'global');
+      kind.value = entry?.kind ?? kind.options[0].value;
       ms.value = entry?.ms ?? 600;
       sync();
     };
   }
   const sceneEntry = entryControls('entry', currentScene, false);
+  const bookEntry = entryControls('ep-default', () => book, true);
   const stepEntry = entryControls('ep', () => step, true);
+  const destination = () => {
+    const previous = book?.steps.slice(0, book.steps.indexOf(step)+1).findLast(part => part.scene);
+    return previous ? scenes.get(previous.scene) : currentScene();
+  };
+  const effective = item => resolveEntry({kind: $('transition').value || 'cut', ms: $('duration').value},
+    scenes.get(item.scene)?.entry, segmentEntry(book,item));
+  const transitionLabel = item => {
+    const {kind,ms} = effective(item);
+    return transitions[kind] + (['cut','stinger'].includes(kind) ? '' : ' · ' + ms/1000 + ' s');
+  };
+  function describe() {
+    el('rehearsal').hidden = true;
+    if (!step) return;
+    el('rehearse').disabled = !step.scene || !scenes.has(step.scene);
+    el('entry-info').textContent = step.scene ? transitionLabel(step) + ' al entrar desde otra escena.' :
+      'Elige una escena distinta para aplicar una transición.';
+    const intro = introFor(destination(), book);
+    el('intro-info').textContent = (step.news ? 'Intro al dar paso' : 'Sin intro al dar paso') +
+      (intro.subtitle ? ' · «' + intro.subtitle + '»' : ' · Sin subtítulo');
+  }
+  el('rehearse').onclick = () => rehearse(effective(step), el('rehearsal'));
+  el('preview').onclick = () => previewIntro(introFor(destination(),book).subtitle);
+  el('intro').onchange = () => { book.intro = el('intro').value; describe(); save(); };
+  el('subtitle').oninput = () => { book.subtitle = el('subtitle').value; describe(); save(); };
+  $('news-subtitle').addEventListener('input', describe);
   const sceneName = item => item.scene ? scenes.get(item.scene)?.name ?? 'Escena ausente' : 'Mantener escena';
   function refreshWidgets() {
     for (const widget of widgets) widget.closeEditor?.();
@@ -61,7 +93,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     el('widgets').replaceChildren();
     if (scene) for (const widget of widgets) widget.editor(el('widgets'), scene, step, book.steps.slice(0, book.steps.indexOf(step) + 1));
   }
-  $('episodes').addEventListener('toggle', refreshWidgets);
+  $('episodes').addEventListener('toggle', () => { refreshWidgets(); if ($('episodes').open) summary(); });
   function refresh() {
     refreshWidgets();
     sceneEntry();
@@ -70,6 +102,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       ...Array.from(scenes.values(), s => new Option(s.name, s.id)));
     if (step?.scene && !scenes.has(step.scene)) el('scene').add(new Option('Escena ausente', step.scene));
     el('scene').value = step?.scene || '';
+    el('character').value = step?.character || '';
+    el('news').checked = !!step?.news;
     el('kind').disabled = el('ms').disabled = !step?.scene;
     summary();
   }
@@ -85,7 +119,46 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   const duration = item => item.untimed ? 'Sin límite' : clock(item.time);
   const plannedTime = item => item.steps.some(s => s.untimed) ? 'Duración abierta' : clock(total(item.steps));
   const bookDetail = item => item.steps.length + ' segmentos · ' + plannedTime(item);
-  const stepDetail = item => duration(item) + ' · ' + sceneName(item) + ' · ' + item.priority;
+  const stepDetail = item => [duration(item),sceneName(item),item.scene && transitionLabel(item),
+    item.news && 'Potaje News',item.priority !== 'Normal' && item.priority].filter(Boolean).join(' · ');
+  let dragging;
+  function clearDrag() {
+    dragging = null;
+    for (const row of el('list').children) {
+      row.classList.remove('dragging');
+      delete row.dataset.drop;
+    }
+  }
+  function segmentRow(item, index) {
+    const button = row((index+1) + '. ' + (item.name || 'Sin nombre'), stepDetail(item), item === step, () => select(book,item));
+    button.draggable = true;
+    button.ondragstart = event => {
+      dragging = item;
+      button.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-masterrec-segment', item.id);
+    };
+    button.ondragover = event => {
+      if (!dragging || dragging === item) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      button.dataset.drop = book.steps.indexOf(dragging) < index ? 'after' : 'before';
+    };
+    button.ondragleave = event => { if (!button.contains(event.relatedTarget)) delete button.dataset.drop; };
+    button.ondragend = clearDrag;
+    button.ondrop = event => {
+      event.preventDefault();
+      const from = book.steps.indexOf(dragging);
+      clearDrag();
+      if (from < 0 || from === index) return;
+      const [moved] = book.steps.splice(from,1);
+      book.steps.splice(index,0,moved);
+      select(book,moved);
+      el('list').children[index].scrollIntoView({block:'nearest'});
+      save();
+    };
+    return button;
+  }
   function updateTotal() {
     el('free').checked = el('target').disabled = !!book.free;
     el('untimed').checked = el('time').disabled = el('warning').disabled = !!step?.untimed;
@@ -121,8 +194,9 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   };
   el('export').onclick = () => {
     const { title, description, target, free, steps } = book;
-    const data = { version: 1, title, description, target, free,
-      steps: steps.map(({ name, time, warning, priority, script, untimed }) => ({ name, time, warning, priority, script, untimed })) };
+    const data = { version: 1, title, description, target, free, intro:book.intro, subtitle:book.subtitle, entry:book.entry,
+      steps: steps.map(({ name, time, warning, priority, script, untimed, character, news, entry }) =>
+        ({ name, time, warning, priority, script, untimed, character, news, entry })) };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = safeBase(title) + '.masterrec-episode.json';
@@ -136,15 +210,22 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     if (!file) return;
     try {
       if (file.size > 5 * 1024 * 1024) throw Error();
-      const { version, title, description = '', target, free, steps } = JSON.parse(await file.text());
+      const { version, title, description = '', target, free, steps, intro, subtitle, entry } = JSON.parse(await file.text());
       if (version !== 1 || typeof title !== 'string' || typeof description !== 'string' ||
           !(Number.isFinite(target) && target >= 1 && target <= 1440) || !Array.isArray(steps)) throw Error();
-      const parts = steps.map(({ name, time, warning, priority, script, untimed }) => {
+      const readEntry = (value, fallback) => ({
+        kind: Object.hasOwn(transitions,value?.kind) || ['scene','global'].includes(value?.kind) ? value.kind : fallback,
+        ms: Math.max(100,Math.min(5000, Number(value?.ms) || 600))
+      });
+      const parts = steps.map(({ name, time, warning, priority, script, untimed, character, news, entry }) => {
         if (typeof name !== 'string' || typeof script !== 'string' || !Number.isInteger(time) || time < 1 || time > 86400 ||
             !Number.isFinite(warning) || warning < 0 || !['Normal','Esencial','Opcional'].includes(priority)) throw Error();
-        return { ...segment(name, time), warning, priority, script, untimed: !!untimed };
+        return { ...segment(name, time), warning, priority, script, untimed: !!untimed, news: news === true,
+          entry:readEntry(entry,'episode'),
+          character: [...el('character').options].some(o => o.value === character) ? character : '' };
       });
-      insert({ id: id(), title, description, target, free: !!free, steps: parts });
+      insert({ id: id(), title, description, target, free: !!free, steps: parts, entry:readEntry(entry,'scene'),
+        intro: ['on','off'].includes(intro) ? intro : 'scene', subtitle: typeof subtitle === 'string' ? subtitle.slice(0,48) : '' });
     } catch { alert('Selecciona un guion de MasterRec válido de hasta 5 MB.'); }
   };
   function summary() {
@@ -157,8 +238,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     if (!book) return;
     filenames();
     updateTotal();
-    el('list').replaceChildren(...book.steps.map((item, i) => row((i + 1) + '. ' + (item.name || 'Sin nombre'),
-      stepDetail(item), item === step, () => select(book, item))));
+    describe();
+    el('list').replaceChildren(...book.steps.map(segmentRow));
     el('prepare').disabled = !book.steps.length || busy;
     el('resume').hidden = !book.steps.some(s => s.id === book.cursor);
     el('resume').disabled = busy;
@@ -167,6 +248,9 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     book = item;
     step = part;
     if (book) {
+      bookEntry();
+      el('intro').value = book.intro ?? 'scene';
+      el('subtitle').value = book.subtitle ?? '';
       for (const k of ['title', 'target', 'description', 'folder', 'recordName']) el(k).value = book[k] ?? '';
       el('step').hidden = !part;
       if (part) {
@@ -182,6 +266,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   }
   el('search').oninput = summary;
   function insert(item) {
+    item.entry ??= {kind:'scene',ms:600};
     el('search').value = '';
     list.unshift(item);
     select(item);
@@ -217,7 +302,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     save();
   }
   for (const action of ['delete','add','clone','up','down']) el(action).onclick = () => edit(action);
-  for (const k of ['title','description','name','script','priority','scene']) {
+  el('news').onchange = () => { if (step) { step.news = el('news').checked; summary(); save(); } };
+  for (const k of ['title','description','name','script','priority','scene','character']) {
     el(k).oninput = () => {
       const item = ['title','description'].includes(k) ? book : step;
       item[k] = el(k).value;
@@ -337,8 +423,11 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       const destination = scenes.get(item.scene) ?? origin;
       for (const widget of widgets) pending.push(await widget.prepare(destination, item));
       if (origin !== currentScene() || locked()) throw new Error('La escena cambió. Intenta de nuevo.');
-      const applyWidgets = () => { for (const task of pending) task.commit(); };
-      if (destination !== origin) await switchScene(item.scene, false, item.entry, applyWidgets);
+      const applyWidgets = () => {
+        for (const task of pending) task.commit();
+        onTake?.(item, run);
+      };
+      if (destination !== origin) await switchScene(item.scene, false, segmentEntry(run,item), applyWidgets);
       else applyWidgets();
       if (item.scene && currentScene().id !== item.scene) throw new Error('No se pudo cambiar de escena.');
       Object.assign(run, { index, ready: false, started: performance.now(), elapsed: 0 });
@@ -372,6 +461,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   };
   return {
     refresh, refreshWidgets, serialize: () => list,
+    prepared: () => run,
     recording: () => run ? recording(list.find(item => item.id === run.id) ?? run) : undefined,
     widgetReferences(id) {
       const segmentRefs = list.flatMap(item => item.steps).filter(part => part.multimedia?.[id]);
@@ -385,6 +475,11 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     restore(data) {
       list = Array.isArray(data) ? data.filter(b => Array.isArray(b?.steps) && typeof b.title === 'string'
         && b.steps.every(s => s?.id && Number.isFinite(s.time))) : [];
+      for (const episode of list) {
+        if (episode.entry) continue;
+        episode.entry = { kind:'scene', ms:600 };
+        for (const part of episode.steps) if (part.entry?.kind === 'scene') part.entry.kind = 'episode';
+      }
       select(list[0]);
     }
   };

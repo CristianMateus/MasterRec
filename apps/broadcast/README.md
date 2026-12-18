@@ -72,7 +72,35 @@ En **Mostrar completo**, los tiradores se ajustan a la imagen visible y conserva
 
 Verificación desde la raíz con Node 24 y Edge en perfiles temporales. Ejecuta `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/workspace-browser.mjs`, `node apps/broadcast/tests/episodes-browser.mjs`, `node apps/broadcast/tests/avatar-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs`. La prueba del estudio guarda capturas sintéticas en una carpeta temporal y comprueba tres tamaños de escritorio. No mide el rendimiento con dispositivos físicos ni una emisión pública.
 
+### Potaje News y personajes por segmento
+
+En **Episodios → Intro predeterminada** escribe hasta 48 caracteres o deja el campo vacío para ocultar el subtítulo. Se guarda con el proyecto. Puedes probarlo en horizontal y vertical sin salir al aire. En **Configurar escena** activa la intro al grabar y, si quieres, define otro subtítulo. En **Estilo del episodio** puedes heredar el ajuste, forzar la intro o desactivarla. El subtítulo del episodio preparado tiene prioridad sobre el de la escena y el del proyecto.
+
+En Episodios, elige la escena, el personaje y, si quieres, **Mostrar Potaje News al dar paso**. Por ejemplo, usa Terapia con Potaje en el estudio y Kilómetro 12 para el móvil en la calle. Añade Avatar Capture a las escenas donde quieras verlo. Preparar o editar el guion no cambia el programa. Al dar paso al segmento, Broadcast pide el cambio al mismo Avatar Studio por su conexión directa. El selector también funciona sin cambiar de escena. Si el enlace aún está arrancando espera hasta 12 segundos por el personaje sin detener el programa. La captura manual de ventana solo lleva video. Todas las fuentes que comparten ese estudio ven un único personaje, incluso en una salida que conserva otra escena.
+
+La cortina dura cuatro segundos y mantiene la mezcla de audio del programa. Si usas REC durante un directo independiente, la intro de grabación se añade solo al clip. En modo combinado grabar y transmitir se comparte el video. La intro de segmento sí se muestra al público. Para exportar ambas vistas con Edge y FFmpeg ejecuta desde la raíz `node apps/broadcast/tests/render-news.mjs CARPETA_EXISTENTE RUTA_FFMPEG` en una carpeta de pruebas vacía.
+
+### Premios de la ruleta
+
+En **Realización → Ruleta → Tiempo y premio por opción** puedes escribir un premio por objetivo. La plantilla CSV incluye la columna opcional **premio**. Conserva las columnas objetivo, descripción y minutero. Puedes omitir URL y premio o dejarlos vacíos. Si el premio contiene el separador, enciérralo entre comillas. Por ejemplo, con separador de coma, escribe «"10 mil dólares, un carro y un yate"» en una sola celda. El premio se muestra en la alerta fijada del ganador, incluso al contraerla, y en Acciones rápidas. Objetivo manual también permite asignar o quitar un premio.
+
+### Modo sorpresa
+
+Abre **Acciones rápidas → Modo sorpresa**. Escribe un reto por línea y pulsa **Lanzar ahora** o activa el temporizador. El público ve el distintivo y el reto. Solo tú ves cuándo se lanzará. El intervalo inicial es aleatorio entre 3 y 7 minutos y cada reto dura 90 segundos. Se evita repetir el último si hay alternativas. Durante un giro o una presentación la ruleta tiene prioridad. Si vence la espera se sortea un nuevo intervalo al terminar. **Reto extra** conserva la misión y su reloj. **Reemplazar** descarta la misión anterior. **Terminar reto** quita la sorpresa actual. Desactivar el automático evita futuros sorteos. La configuración se guarda por escena y el automático se activa por sesión.
+
+### TikTok LIVE experimental
+
+Sigue emitiendo desde LIVE Studio. En Chrome o Edge recarga la extensión local de Multimedia 1.2.0 en `apps/broadcast/tab-extension`, acepta el acceso al sitio y recarga la pestaña silenciada de tu directo en `https://www.tiktok.com/@usuario/live`. En Acciones rápidas abre TikTok LIVE, copia el código y pégalo en la extensión en esa pestaña antes de 90 segundos. Si cambias de directo o recargas la pestaña, vuelve a vincularla.
+
+El lector compara filas visibles en la página vinculada. Los comentarios alimentan el chat y las encuestas y los avisos compatibles de seguimiento activan las alertas. Añade esas fuentes si quieres mostrarlas. Desactiva TikTok en Social Stream Ninja para evitar duplicados. **Probar panel** solo muestra un ejemplo privado. No se solicitan credenciales, cookies ni control de LIVE Studio. Los eventos recientes se mantienen en memoria. La extensión no confirma la identidad del votante, usa el nombre visible. Una pestaña conectada no garantiza que la página muestre eventos compatibles. Pueden perderse filas rápidas, aparecer duplicados al reconstruir la página o cambiar los selectores. No hay conteo fiable de regalos, likes o audiencia.
+
 ### Avatar Control Center
+
+Activa **Mantener escena de Avatar Studio** y elige un **Personaje**. También funciona con los personajes de Episodios. El estudio mantiene su fondo, reproducción de video, rotación, widgets y encuadre, y guarda la selección en su perfil. Al desactivar la opción vuelve a la escena propia del personaje actual. El estado se comparte por el mismo canal de Avatar Capture y no crea otra captura.
+
+Selecciona **Animación base** en Broadcast. Avatar Studio guarda la elección en su perfil. Al terminar una reacción breve o detener un bucle se recupera la base. Para volver al movimiento normal elige **Ninguna**. En **Sonidos y música**, cada efecto permite elegir una reacción al reproducir con botón o atajo. La escucha privada y detener un bucle no disparan la reacción. Si se pierde el enlace, el sonido sigue funcionando.
+
+Para verificar desde la raíz con Node 24, Edge y Playwright, ejecuta `node --test apps/broadcast/tests/*.test.mjs` y luego `node apps/broadcast/tests/avatar-browser.mjs`, `node apps/broadcast/tests/episodes-browser.mjs`, `node apps/broadcast/tests/direction-browser.mjs` y `node apps/broadcast/tests/tab-focus-browser.mjs`. Usan perfiles temporales y datos sintéticos. No validan una emisión real, la carga de GPU durante el juego ni los atajos físicos de Windows.
 
 Pulsa **Abrir Avatar Studio** en la barra de aplicaciones. Desde Broadcast, Avatar Studio arranca minimizado sin abrir las ventanas auxiliares de captura y controles. Si necesitas autorizar la cámara o el micrófono, restaura el estudio desde la barra de tareas. Déjalo abierto mientras usas el avatar.
 
@@ -110,9 +138,15 @@ En **Fuentes → Añadir fuente → Ahora suena · YouTube Music**, elige el for
 
 **YouTube Music en tu navegador habitual.** Broadcast usa su propio perfil. Puedes vincular la pestaña en otro perfil de Chrome o Edge con la misma [extensión de Multimedia](tab-extension/).
 
-1. Antes del directo, cierra y vuelve a abrir Broadcast si acabas de actualizarlo. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.1.0 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Recarga la pestaña de YouTube Music para que se active el lector.
+1. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.2.1 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Después del directo, recarga la pestaña de YouTube Music y Broadcast para activar los cambios.
 2. En **Acciones → Ahora suena**, marca **Leer la pestaña de YouTube Music** y pulsa **Copiar código de Ahora suena**. Si se bloquea el portapapeles, copia el texto seleccionado. El código empieza por **MR-MUSIC-** y vence en 90 segundos.
 3. En la pestaña de YouTube Music abre **MasterRec · Multimedia y música**, pega el código y pulsa **Vincular esta pestaña**. El enlace solo consulta el título y artista cada dos segundos. No cambia el foco, no comparte audio y no necesita una captura de pantalla. La tarjeta se oculta en pausa. Desmarca la lectura para desconectar. Si cierras la pestaña o Broadcast, genera un código nuevo.
+
+Puedes vincular en pausa. El lector se inicia al abrir la página y la extensión espera hasta diez segundos antes de indicar que no responde. Si ocurre, comprueba el acceso de la extensión a `music.youtube.com` y recarga esa pestaña. Si falla la conexión local, comprueba el acceso a `127.0.0.1`. Un código vencido o utilizado requiere copiar uno nuevo.
+
+Busca en la misma pestaña. Si falta temporalmente el lector o el título, **Reconectando** conserva la última tarjeta durante unos seis segundos y después la oculta. Broadcast espera hasta un minuto antes de pedir otro código. Una pausa explícita oculta la tarjeta en la siguiente lectura. La extensión reintenta fallos locales breves mientras siga vigente el enlace del servidor. El cierre de la pestaña o del servidor requiere volver a vincular.
+
+`node apps/broadcast/tests/tab-focus-browser.mjs` simula una búsqueda sin título durante más de ocho segundos, un segundo vídeo y un fallo de comunicación local. Usa perfiles temporales de Edge y no reproduce canciones reales.
 
 Si ya usas [music-extension](music-extension/) en el mismo perfil que Broadcast, se conserva la lectura directa en el puerto 4790. No hace falta instalar ambas extensiones. Si cambia el reproductor o no se puede leer, usa el modo manual.
 
@@ -126,6 +160,20 @@ Verificación desde la raíz con `node apps/broadcast/tests/quick-audio-browser.
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
 - Si Windows tarda en iniciar el registro de atajos, Broadcast espera hasta 12 segundos y reintenta hasta tres veces ante fallos temporales. Si el aviso persiste, pulsa **Activar atajos globales**. Si aparece una combinación ocupada, cambia solo esa combinación. Para comprobar la escucha local sin enviar el efecto al programa, usa **Escuchar en privado**. Un atajo sí envía el sonido al programa aunque el altavoz esté desactivado.
 - Escenas, archivos importados y ajustes se guardan en el perfil local de Broadcast. Vuelve a conectar las fuentes físicas o ventanas desde la lista si el navegador necesita permiso al abrir otra sesión.
+
+En **Acciones → Ahora suena → Movimiento de las barras** elige la captura con audio de la pestaña musical para que las cinco barras respondan a distintas frecuencias. El medidor lee la señal antes del volumen, incluso con la fuente en silencio para el público. Elegirlo no activa el envío de audio. Con **Escritorio** se incluyen todos los sonidos capturados. Sin captura, la animación varía según el título y el artista, sin sincronización con el ritmo. La selección es temporal y se comparte entre formatos.
+
+Prueba desde la raíz con `node --test apps/broadcast/tests/song-bars.test.mjs`. Usa niveles simulados y no comprueba dispositivos físicos ni YouTube Music real.
+
+## Peticiones musicales
+
+En **Fuentes → Añadir fuente → Peticiones musicales** selecciona el formato o ambos. En **Acciones → Peticiones musicales** escribe la canción y, si quieres, el artista y el nombre público del seguidor. Pulsa Enter o **Añadir a la cola**. La tarjeta muestra las primeras cinco filas y el número de pedidos restantes. Se oculta al vaciarse.
+
+Usa las flechas para ordenar. **Suena** fija un pedido arriba y **Terminada** lo retira. **Quitar** elimina un pendiente. Puedes deshacer el último cambio. Las marcas son manuales e independientes de YouTube Music y de **Ahora suena**. No se lee el chat ni se inicia audio.
+
+La cola se guarda localmente con el proyecto y se comparte entre escenas que incluyan la fuente, incluso si un formato conserva una escena al aire. Cada salida mantiene su posición y visibilidad. Al reabrir, la primera canción sigue en la lista sin marcarse como activa.
+
+Verifica desde la raíz con `node --test apps/broadcast/tests/song-requests.test.mjs` y `node apps/broadcast/tests/workspace-browser.mjs`. Las pruebas usan datos ficticios y no comprueban el aspecto en una transmisión real.
 
 ## Deshacer y rehacer
 

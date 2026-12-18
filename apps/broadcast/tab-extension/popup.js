@@ -4,13 +4,27 @@ form.onsubmit = async event => {
   const status = document.querySelector('[role=status]');
   const code = form.querySelector('input').value.trim();
   const music = code.startsWith('MR-MUSIC-');
+  const button = form.querySelector('button');
+  if (button.disabled) return;
+  button.disabled = true;
+  status.textContent = music ? 'Esperando al lector de YouTube Music…' : 'Vinculando…';
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const ok = await chrome.runtime.sendMessage({ code, tabId: tab.id });
-    if (!ok) throw new Error();
+    const result = await chrome.runtime.sendMessage({ code, tabId: tab.id });
+    if (result !== true) {
+      const errors = {
+        live: 'Abre www.tiktok.com/@usuario/live y recarga la pestaña. Comprueba el permiso de la extensión.',
+        invalid: 'El código está incompleto o tiene otro formato. Cópialo de nuevo desde Broadcast.',
+        reader: 'El lector no responde. En music.youtube.com, permite que la extensión lea este sitio y recarga la pestaña. El código no se ha usado.',
+        expired: 'Código vencido, usado o desconocido. Copia uno nuevo desde Broadcast.',
+        offline: 'No se pudo contactar con Broadcast. Comprueba que siga abierto y que la extensión tenga acceso a 127.0.0.1.'
+      };
+      status.textContent = errors[result] || 'Recarga la extensión MasterRec y vuelve a abrir este panel.';
+      return;
+    }
     form.hidden = true;
     status.textContent = music ? 'Vinculada a Ahora suena. Puedes dejar esta pestaña en segundo plano.' : 'Vinculada. Ya puedes volver a Broadcast.';
   } catch {
-    status.textContent = music ? 'Abre y recarga music.youtube.com en esta pestaña. Usa un código vigente de Ahora suena.' : 'No se pudo vincular. Copia un código nuevo desde Broadcast.';
-  }
+    status.textContent = 'No se pudo contactar con la extensión. Recárgala y vuelve a abrir este panel.';
+  } finally { button.disabled = false; }
 };

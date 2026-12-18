@@ -45,17 +45,49 @@ export function createAvatarControls() {
   const links = new Map();
   let active;
   let hasAvatar = false;
+  let pending;
+  const base = panel.querySelector('#avatar-base');
+  const character = panel.querySelector('#avatar-character');
+  const keep = panel.querySelector('#avatar-keep');
+  const owner = panel.querySelector('#avatar-owner');
+  const characters = [...document.querySelector('#ep-character').options].filter(option => option.value);
+  character.replaceChildren(...characters.map(option => new Option(option.text, option.value)));
+  character.onchange = () => send(active, 'character:' + character.value);
+  keep.onchange = () => send(active, keep.checked ? 'keep:1' : 'keep:0');
+  function options(select, value) {
+    select.replaceChildren(new Option('Ninguna', ''), ...Array.from(labels, ([key, name]) => new Option(name, key)));
+    select.value = labels.has(value) ? value : '';
+  }
+  options(base);
+  base.onchange = () => send(active, 'base:' + base.value);
 
   function render() {
     active = [...links.values()].find(link => link.state);
     const state = active?.state;
+    if (pending && state) {
+      const { id, scene, current, feedback } = pending;
+      pending = null;
+      if (current() === scene && (!state.characters?.includes(id) || !send(active, 'character:' + id))) {
+        feedback('No se pudo cambiar el personaje. Actualiza Avatar Studio.', true);
+      }
+    }
     panel.dataset.ready = String(!!state);
     status.textContent = !state ? (links.size ? 'Video conectado. Esperando controles compatibles de Avatar Studio.' :
       hasAvatar ? 'Abre Avatar Studio y conecta la fuente directamente.' : 'Añade Avatar Capture en Fuentes para conectar.') :
       state.kind ? labels.get(state.kind) + (state.continuous ? ' · En bucle' : ' · Una vez') :
       'Conectado · Pulsa una reacción o ∞ para repetir.';
     center.disabled = !state?.center;
-    stop.disabled = !state?.kind;
+    character.disabled = !Array.isArray(state?.characters);
+    for (const option of character.options) option.disabled = character.disabled || !state.characters.includes(option.value);
+    character.value = state?.character || '';
+    keep.disabled = typeof state?.keepScene !== 'boolean';
+    keep.checked = !!state?.keepScene;
+    const pinned = characters.find(option => option.value === state?.sceneOwner);
+    owner.textContent = keep.checked && pinned ? 'Fondo, encuadre y widgets de ' + pinned.text :
+      state && keep.disabled ? 'Actualiza Avatar Studio para mantener la escena.' : '';
+    base.disabled = typeof state?.base !== 'string';
+    base.value = state?.base || '';
+    stop.disabled = !state?.kind || !!state.atBase;
     for (const [command, button] of buttons) {
       const supported = !Array.isArray(state?.kinds) || state.kinds.includes(command.split(':')[1]);
       button.parentElement.hidden = !supported;
@@ -66,7 +98,7 @@ export function createAvatarControls() {
 
   function send(link, command) {
     if (!link || link.peer.connectionState !== 'connected' || link.channel.readyState !== 'open') return;
-    try { link.channel.send(command); }
+    try { link.channel.send(command); return true; }
     catch { link.channel.close(); }
   }
   center.onclick = () => send(active, 'center');
@@ -88,6 +120,21 @@ export function createAvatarControls() {
   }
   render();
   return {
+    options,
+    react(kind) {
+      if (labels.has(kind) && active?.state.kinds?.includes(kind)) send(active, 'once:' + kind);
+    },
+    take(id, scene, current, feedback) {
+      pending = null;
+      if (!id) return;
+      const task = pending = { id, scene, current, feedback };
+      render();
+      if (pending) setTimeout(() => {
+        if (task !== pending) return;
+        pending = null;
+        if (current() === scene) feedback('Personaje sin conectar. Comprueba Avatar Studio y la fuente Avatar Capture.', true);
+      }, 12000);
+    },
     update(present) {
       if (present === hasAvatar) return;
       hasAvatar = present;
@@ -109,7 +156,7 @@ export function createAvatarControls() {
       peer.addEventListener('connectionstatechange', sync);
       channel.onmessage = ({ data }) => {
         if (links.get(source) !== link || peer.connectionState !== 'connected' ||
-            channel.readyState !== 'open' || typeof data !== 'string' || data.length > 256) return;
+            channel.readyState !== 'open' || typeof data !== 'string' || data.length > 1024) return;
         let state;
         try { state = JSON.parse(data); } catch { return; }
         if (typeof state?.center !== 'boolean' || typeof state.continuous !== 'boolean' ||

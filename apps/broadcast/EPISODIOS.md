@@ -2,6 +2,12 @@
 
 ## Grabación y guion
 
+Arrastra cada tarjeta de la escaleta hasta la posición que quieres o usa Subir y Bajar. El guion, los archivos, el personaje y la transición viajan con el segmento. Una escaleta ya preparada conserva su orden hasta que vuelvas a prepararla.
+
+En **Estilo del episodio**, elige la transición habitual, por ejemplo **Corte directo** o **Fundido**. En **Entrada del segmento**, elige una excepción o deja que herede la del episodio. Si el episodio usa la entrada de la escena y esta usa el ajuste de Realización, se aplica el estilo global. Solo se realiza la transición al cambiar de escena. **Probar transición** ensaya el efecto con la imagen actual en un lienzo privado.
+
+La opción de grabación controla cada inicio de grabación, incluso si preparas el episodio sin dar paso a ningún segmento. **Mostrar Potaje News al dar paso** sirve para abrir una sección durante la emisión aunque no se inicie ninguna grabación. Los ajustes de intro y transición se incluyen al exportar el guion.
+
 En la barra superior, **Cuenta atrás · 5 s** está activa por defecto y recuerda tu elección en este equipo. Si pulsas ambas salidas y alguna graba, las dos esperan la misma cuenta. Cancela con el botón de inicio durante la cuenta. Una emisión sin grabación y la cámara virtual arrancan como antes. El indicador rojo **● REC** aparece debajo de cada vista mientras su grabador está activo. La cuenta y REC solo se ven en el editor.
 
 Si al avanzar falta una captura, usa **Guion → Reconectar**, elige la ventana o pestaña y comprueba **Vista privada**. Pulsa **Reintentar** para realizar el cambio pendiente. Elegir la ventana mantiene el segmento actual en programa.

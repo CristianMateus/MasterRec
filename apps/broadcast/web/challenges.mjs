@@ -46,6 +46,7 @@ export function createChallenges(save, recordEdit) {
     if (previous) {
       name.value = previous.name.slice(0, name.maxLength);
       $('manual-description').value = previous.description.slice(0, $('manual-description').maxLength);
+      $('manual-prize').value = previous.prize;
       $('manual-minutes').value = Math.floor(previous.duration / 60000);
       $('manual-seconds').value = previous.duration / 1000 % 60;
     }
@@ -69,7 +70,8 @@ export function createChallenges(save, recordEdit) {
     if (!formats.length) return;
     const seconds = Number($('manual-minutes').value) * 60 + Number($('manual-seconds').value);
     const now = performance.now();
-    state.goal = startChallenge({ name: title, seconds, description: $('manual-description').value.trim() }, formats, now);
+    state.goal = startChallenge({ name: title, seconds, description: $('manual-description').value.trim(),
+      prize: $('manual-prize').value.trim() }, formats, now);
     state.goal.manual = true;
     prepareDescription(state.goal, now);
     state.guide = link ? { name: title, url: link } : null;
@@ -125,6 +127,11 @@ export function createChallenges(save, recordEdit) {
   };
 
   function prepareDescription(goal, now) {
+    if (goal?.prize) {
+      measure.font = '700 18px system-ui';
+      const detailLine = 'Premio · ' + goal.prize;
+      goal.prizeLine = { detailLine, detailWidth: measure.measureText(detailLine).width, compactAt: now };
+    }
     if (!goal?.description) {
       if (goal?.manual) {
         goal.pages = [[]];
@@ -200,7 +207,7 @@ export function createChallenges(save, recordEdit) {
 
   $('wheel-template').onclick = () => {
     const link = document.createElement('a');
-    const sample = '\uFEFFobjetivo,descripción,minutero,URL\r\nSin saltar,Juega sin usar el salto,02:30,\r\nEl chat elige,Espera a que el chat decida,,\r\n';
+    const sample = '\uFEFFobjetivo,descripción,minutero,URL,premio\r\nSin saltar,Juega sin usar el salto,02:30,,10 mil dólares\r\nEl chat elige,Espera a que el chat decida,,,Un yate\r\n';
     link.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
     link.download = 'desafios-ruleta.csv';
     link.click();
@@ -224,7 +231,7 @@ export function createChallenges(save, recordEdit) {
       }
       const text = imported.map(optionLine).join('\n');
       delete state.scene.streamTools.wheelRound;
-      state.scene.streamTools.wheelDescriptions = imported.map(({ name, description, url }) => ({ name, description, url }));
+      saveDetails(imported);
       list.value = text;
       list.dispatchEvent(new Event('input', { bubbles: true }));
       message.textContent = 'Lista reemplazada · ' + imported.length + ' opciones de ' + file.name;
@@ -235,6 +242,10 @@ export function createChallenges(save, recordEdit) {
       importButton.disabled = list.disabled;
     }
   };
+
+  function saveDetails(items) {
+    state.scene.streamTools.wheelDescriptions = items.map(({ name, description, url, prize }) => ({ name, description, url, prize }));
+  }
 
   function editTime(index, seconds) {
     const lines = list.value.split('\n');
@@ -277,6 +288,20 @@ export function createChallenges(save, recordEdit) {
       const minutes = number('Minutos', Math.floor(seconds / 60), 9999);
       const secs = number('Segundos', seconds % 60, 59);
       row.append(label, minutes, 'min', secs, 's');
+      const field = document.createElement('label');
+      field.className = 'prize-field';
+      const prize = document.createElement('input');
+      prize.setAttribute('aria-label', 'Premio de la opción ' + (index + 1));
+      prize.placeholder = 'Opcional';
+      prize.value = entries[index].prize ?? '';
+      prize.onchange = () => {
+        entries[index].prize = prize.value.trim();
+        saveDetails(entries);
+        revision++;
+        save();
+      };
+      field.append('Premio', prize);
+      row.append(field);
       return row;
     }));
     $('challenge-page').textContent = entries.length ? (start + 1) + '–' + Math.min(entries.length, start + pageSize) +
@@ -331,6 +356,8 @@ export function createChallenges(save, recordEdit) {
     nextPage.hidden = page < 0 || goal.pages.length < 2;
     if (!nextPage.hidden) nextPage.textContent = 'Siguiente · ' + (page + 1) + '/' + goal.pages.length;
     $('challenge-name').textContent = goal.name;
+    $('challenge-prize').hidden = !goal.prize;
+    $('challenge-prize').textContent = goal.prize ? 'Premio · ' + goal.prize : '';
     $('challenge-description').hidden = !goal.description;
     $('challenge-description').textContent = goal.description;
     $('challenge-time').textContent = label || 'Sin límite de tiempo';
@@ -392,6 +419,7 @@ export function createChallenges(save, recordEdit) {
       enabled.disabled = busy;
       importButton.disabled = busy || reading;
     },
+    prepareDescription,
     prepare(spin, formats) {
       const entry = entries[spin.winner];
       spin.result = { goal: enabled.checked ? startChallenge(entry, formats, spin.end) : null,
@@ -433,8 +461,9 @@ export function drawChallenge(ctx, goal, format, now, settings) {
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '500 18px system-ui';
     const detail = !expanded && goal.detailLine;
-    const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, (goal.detailWidth ?? 0) + 44) + clockWidth);
-    const h = expanded ? 96 + Math.max(0, lines.length - 1) * 23 : detail ? 96 : 72;
+    const w = expanded ? max : Math.min(max, Math.max(230, nameWidth + 44, (goal.detailWidth ?? 0) + 44,
+      (goal.prizeLine?.detailWidth ?? 0) + 44) + clockWidth);
+    const h = (expanded ? 96 + Math.max(0, lines.length - 1) * 23 : detail ? 96 : 72) + (goal.prizeLine ? 26 : 0);
     const rect = alertRect(settings, format, phase, w * unit / width, h * unit / height);
     rect.scale = unit / base * 100;
     rect.aspect = width / height;
@@ -453,7 +482,7 @@ export function drawChallenge(ctx, goal, format, now, settings) {
     ctx.fillStyle = '#94f0cd';
     ctx.font = '800 14px system-ui';
     const counter = expanded && goal.pages.length > 1 ? '   ·   ' + (page + 1) + '/' + goal.pages.length : '';
-    ctx.fillText((goal.manual ? 'OBJETIVO DEL DIRECTO' : 'RULETA RUSA · DESAFÍO') + counter, 20, 19);
+    ctx.fillText((goal.surprise ? '⚡ MODO SORPRESA' : goal.manual ? 'OBJETIVO DEL DIRECTO' : 'RULETA RUSA · DESAFÍO') + counter, 20, 19);
     ctx.font = '700 23px system-ui';
     ctx.fillStyle = '#fff';
     if (expanded && !lines.length) ctx.font = '700 32px system-ui';
@@ -464,6 +493,14 @@ export function drawChallenge(ctx, goal, format, now, settings) {
       if (expanded) lines.forEach((line, index) => ctx.fillText(line, 20, 74 + 23 * index));
       else drawCompactDescription(ctx, goal, now, available);
       ctx.font = '700 23px system-ui';
+    }
+    if (goal.prizeLine) {
+      ctx.save();
+      ctx.translate(0, h - 96);
+      ctx.fillStyle = '#ffd28b';
+      ctx.font = '700 18px system-ui';
+      drawCompactDescription(ctx, goal.prizeLine, now, available);
+      ctx.restore();
     }
     if (label) {
       if (!expanded) {

@@ -45,13 +45,13 @@ El efecto comienza al girar, no al presentar. Suena una vez en los formatos part
 En **Realización → Ruleta**, pulsa **Descargar plantilla** para obtener un ejemplo. Edita el archivo y pulsa **Importar CSV**. Cada importación válida reemplaza todas las opciones de la escena actual. Un archivo con errores conserva la lista anterior. El desafío ya fijado en pantalla permanece hasta que termine, lo retires o haya otro ganador.
 
 ```csv
-objetivo,descripción,minutero,URL
-Sin saltar,Juega sin usar el salto,02:30,
-Solo caminar,Avanza sin correr,5,https://example.org/guia
-El chat elige,"Espera la votación, luego empieza",,
+objetivo,descripción,minutero,URL,premio
+Sin saltar,Juega sin usar el salto,02:30,,10 mil dólares
+Solo caminar,Avanza sin correr,5,https://example.org/guia,"Un carro, una moto y un yate"
+El chat elige,"Espera la votación, luego empieza",,,
 ```
 
-Las tres primeras columnas son obligatorias. **URL** es opcional. Puedes mantener tu CSV de tres columnas o dejar la dirección vacía en ciertas filas. Se admite cualquier orden de columnas y se necesitan al menos dos objetivos. Se aceptan comas o punto y coma, UTF-8 o Windows-1252 y encabezados con o sin tilde. El minutero acepta minutos o MM:SS. Cero o vacío deja la opción sin reloj. La descripción puede quedar vacía. Los textos largos se acortan en el rótulo y se muestran completos en el panel. La importación es local.
+Objetivo, descripción y minutero son obligatorios. **URL** y **premio** son opcionales. Puedes mantener tu CSV anterior o dejar el premio vacío en ciertas filas. Se admite cualquier orden de columnas y se necesitan al menos dos objetivos. Se aceptan comas o punto y coma, UTF-8 o Windows-1252 y encabezados con o sin tilde. El minutero acepta minutos o MM:SS. Cero o vacío deja la opción sin reloj. La descripción puede quedar vacía. El premio admite texto libre y se desplaza cuando supera el ancho disponible. La importación es local.
 
 ### Consultar guías y controlar el directo
 
@@ -61,7 +61,7 @@ Pulsa **Ver controles junto a las vistas** para ir a la barra de realización si
 
 ### Desafíos con reloj opcional
 
-En **Ruleta**, deja activado **Fijar el desafío ganador en pantalla**. Abre **Tiempo por opción** y asigna los minutos y segundos a cada fila. Cero en ambos campos significa que el desafío no tiene límite de tiempo. También puedes pegar la lista directamente.
+En **Ruleta**, deja activado **Fijar el desafío ganador en pantalla**. Abre **Tiempo y premio por opción** y asigna los minutos, segundos y premio a cada fila. Cero en ambos campos de tiempo significa que el desafío no tiene límite de tiempo. También puedes pegar la lista directamente.
 
 ```text
 Jugar sin saltar | 02:30

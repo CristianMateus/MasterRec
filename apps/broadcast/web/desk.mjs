@@ -53,6 +53,8 @@ function previewControls(show) {
     $('quick-time').textContent = goal ? time.textContent : '';
     $('quick-scope').textContent = goal ? $('challenge-live').dataset.formats : '';
     $('quick-description').hidden = !goal || $('challenge-description').hidden;
+    $('quick-prize').hidden = !goal || $('challenge-prize').hidden;
+    $('quick-prize').textContent = goal ? $('challenge-prize').textContent : '';
     $('quick-description').textContent = goal ? $('challenge-description').textContent : '';
     $('quick-votes').textContent = $('poll-status').textContent;
     $('quick-result').hidden = !goal && guide.hidden;
@@ -69,7 +71,7 @@ function previewControls(show) {
     observer.observe(original, { attributes: true, childList: true });
   }
   observer.observe($('quick-sequence'), { childList: true });
-  for (const item of [guide, title, time, status, $('challenge-description'), $('poll-status'), $('challenge-live'), $('wheel-status')]) {
+  for (const item of [guide, title, time, status, $('challenge-description'), $('challenge-prize'), $('poll-status'), $('challenge-live'), $('wheel-status')]) {
     observer.observe(item, { attributes: true, childList: true });
   }
   $('quick-sequence').onchange = update;

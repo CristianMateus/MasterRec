@@ -36,7 +36,8 @@ public sealed class AvatarStudioWindows
     private const int showNormal = 1, showMaximized = 3, showNormalWithoutActivation = 4, showMinimizedWithoutActivation = 7;
     private readonly HashSet<IntPtr> minimizedOnStartup = new HashSet<IntPtr>();
     private readonly HashSet<IntPtr> positionedControls = new HashSet<IntPtr>();
-    private readonly HashSet<IntPtr> maximizedCaptures = new HashSet<IntPtr>();
+    private readonly HashSet<IntPtr> startedCaptures = new HashSet<IntPtr>();
+    private readonly HashSet<IntPtr> pendingCaptures = new HashSet<IntPtr>();
     private readonly string placementPath;
     private Rect? lastBounds;
 
@@ -71,6 +72,27 @@ public sealed class AvatarStudioWindows
     private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr flags);
+
+    private void StartCapture(IntPtr window)
+    {
+        if (startedCaptures.Contains(window) || !IsWindowVisible(window)) return;
+        var placement = new Placement { Length = Marshal.SizeOf(typeof(Placement)) };
+        if (!GetWindowPlacement(window, ref placement)) return;
+        if (placement.ShowCommand != showMaximized && pendingCaptures.Add(window))
+        {
+            ShowWindowAsync(window, showMaximized);
+            return;
+        }
+        // Address only the capture HWND. Never send keystrokes to the foreground app.
+        var f11 = new IntPtr(0x7A);
+        startedCaptures.Add(window);
+        if (PostMessage(window, 0x0100, f11, new IntPtr(0x00570001)))
+        {
+            PostMessage(window, 0x0101, f11, new IntPtr(unchecked((int)0xC0570001)));
+        }
+    }
     [DllImport("user32.dll")]
     private static extern bool GetWindowPlacement(IntPtr window, ref Placement placement);
     [DllImport("user32.dll")]
@@ -174,7 +196,8 @@ public sealed class AvatarStudioWindows
         var controlsTitle = browserMode ? browserControlsTitle : "Avatar Live Controls | Avatar Studio";
         minimizedOnStartup.RemoveWhere(window => !IsWindow(window));
         positionedControls.RemoveWhere(window => !IsWindow(window));
-        maximizedCaptures.RemoveWhere(window => !IsWindow(window));
+        startedCaptures.RemoveWhere(window => !IsWindow(window));
+        pendingCaptures.RemoveWhere(window => !IsWindow(window));
         EnumWindows((window, parameter) =>
         {
             uint processId;
@@ -217,9 +240,7 @@ public sealed class AvatarStudioWindows
                     SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, noSize | noMove | noActivate | noOwnerZOrder);
             }
             if (studio && IsWindowVisible(window)) UpdateStudio(window);
-            if (capture && IsWindowVisible(window) && !maximizedCaptures.Contains(window) &&
-                ShowWindowAsync(window, showMaximized))
-                maximizedCaptures.Add(window);
+            if (capture) StartCapture(window);
             return true;
         }, IntPtr.Zero);
         return browserProcessId;

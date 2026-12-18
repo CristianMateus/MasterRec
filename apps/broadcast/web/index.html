@@ -61,6 +61,12 @@
             <button id="ep-import">Importar guion</button><input id="ep-json" type="file" accept=".json" hidden></div>
           <input type="search" id="ep-search" placeholder="Buscar episodio…" aria-label="Buscar episodio">
           <div id="ep-library"></div>
+          <details class="ep-card">
+            <summary>Intro predeterminada</summary>
+            <label>Subtítulo de Potaje News<input id="news-subtitle" maxlength="48" placeholder="Sin subtítulo"></label>
+            <button type="button" id="news-preview">Ver intro · 4 s</button>
+            <small>Se usa si la escena y el episodio no tienen subtítulo propio.</small>
+          </details>
         </aside>
         <div id="ep-edit" hidden>
           <div class="actions">
@@ -70,6 +76,18 @@
             <button id="ep-copy">Duplicar episodio</button><button id="ep-remove">Eliminar episodio</button>
           </div>
           <label>Objetivo del programa<input id="ep-description"></label>
+          <section class="ep-card">
+            <h3>Estilo del episodio</h3>
+            <div class="actions">
+              <label>Al empezar a grabar<select id="ep-intro">
+                <option value="scene">Usar ajuste de la escena</option><option value="on">Potaje News · 4 s</option><option value="off">Sin intro</option>
+              </select></label>
+              <label>Subtítulo del episodio<input id="ep-subtitle" maxlength="48" placeholder="Heredar de la escena"></label>
+              <label>Transición entre escenas<select id="ep-default-kind"></select></label>
+              <label>Duración (ms)<input id="ep-default-ms" type="number" min="100" max="5000" step="50"></label>
+            </div>
+            <small>Prepara el episodio para aplicar estos ajustes. En modo grabar y transmitir, la intro también sale al aire.</small>
+          </section>
           <details id="ep-output">
             <summary>Grabación y guion</summary>
             <label>Nombre del archivo<input id="ep-recordName" maxlength="100" placeholder="Usar título del episodio"></label>
@@ -79,23 +97,40 @@
             </div>
             <small id="ep-filenames" style="overflow-wrap:anywhere"></small>
             <p>Prepara el episodio antes de grabar. Deja la carpeta vacía para usar la predeterminada.</p>
-            <button id="ep-export">Exportar guion</button> <small>Incluye textos y tiempos, sin archivos ni escenas.</small>
+            <button id="ep-export">Exportar guion</button> <small>Incluye textos, tiempos, personajes, intro y transiciones. Los archivos y las escenas quedan en este proyecto.</small>
           </details>
           <p id="ep-total"></p>
           <div class="ep-grid">
-            <div><h2>Escaleta</h2><div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
+            <div><h2>Escaleta</h2><small>Arrastra un segmento hasta su nueva posición.</small><div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
             <div id="ep-step" hidden>
               <div class="actions">
                 <label>Nombre del segmento<input id="ep-name"></label>
                 <label>Escena<select id="ep-scene"></select></label>
+                <label>Personaje de Avatar Studio<select id="ep-character"><option value="">Mantener personaje</option>
+                  <option value="route">Tabla de ruta</option><option value="robot">Robot</option>
+                  <option value="kilometro-12">Kilómetro 12</option><option value="potaje">Terapia con Potaje</option>
+                  <option value="bunuelo-gangster">Buñuelo Gangster</option></select></label>
                 <label>Tiempo (min:seg)<input id="ep-time" placeholder="02:30"></label>
                 <label class="free-time"><input type="checkbox" id="ep-untimed">Sin límite</label>
               </div>
-              <details class="segment-settings">
-                <summary>Transición, aviso y prioridad</summary>
+              <section class="ep-card">
+                <h3>Entrada del segmento</h3>
                 <div class="actions">
-                <label>Entrada<select id="ep-kind"></select></label>
+                <label>Al cambiar de escena<select id="ep-kind"></select></label>
                 <label>Duración (ms)<input id="ep-ms" type="number" min="100" max="5000" step="50"></label>
+                <button type="button" id="ep-rehearse">Probar transición</button>
+                </div>
+                <small id="ep-entry-info"></small>
+                <canvas id="ep-rehearsal" width="320" height="180" hidden aria-label="Simulación privada de la transición"></canvas>
+                <div class="actions">
+                  <label class="free-time"><input type="checkbox" id="ep-news"> Mostrar Potaje News al dar paso · 4 s</label>
+                  <button type="button" id="ep-preview">Vista privada de intro</button>
+                </div>
+                <small id="ep-intro-info"></small>
+              </section>
+              <details class="segment-settings">
+                <summary>Aviso y prioridad</summary>
+                <div class="actions">
                 <label>Aviso previo (s)<input id="ep-warning" type="number" min="0"></label>
                 <label>Prioridad<select id="ep-priority"><option>Normal</option><option>Esencial</option><option>Opcional</option></select></label>
                 </div>
@@ -200,7 +235,7 @@
             <button id="wheel-import" disabled>Importar CSV</button>
             <button id="wheel-template">Descargar plantilla</button>
           </div>
-          <small>El CSV reemplaza las opciones de esta escena. Incluye objetivo, descripción y minutero. Añade URL si quieres consultar una guía al ganar.</small>
+          <small>El CSV reemplaza las opciones de esta escena. Incluye objetivo, descripción y minutero. Premio y URL de la guía son opcionales.</small>
           <p id="wheel-import-status" role="status"></p>
           <label class="check challenge-check"><input type="checkbox" id="challenge-enabled" checked> Fijar el desafío ganador en pantalla</label>
           <details id="alert-position">
@@ -222,9 +257,9 @@
           </label>
           <small>Las descripciones largas se amplían al ganar. Al terminar la última página queda un resumen.</small>
           <details id="challenge-editor">
-            <summary>Tiempo por opción</summary>
+            <summary>Tiempo y premio por opción</summary>
             <p>Deja ambos valores en cero para jugar sin reloj. También puedes pegar líneas como «Jugar sin saltar | 02:30».</p>
-            <fieldset id="challenge-fields" aria-label="Duración de cada desafío">
+            <fieldset id="challenge-fields" aria-label="Duración y premio de cada desafío">
               <div id="challenge-rows"></div>
               <div class="desk-line">
                 <button id="challenge-prev">Anterior</button>
@@ -256,7 +291,7 @@
           </div>
         </div>
         <div id="challenge-live" hidden>
-          <div><strong id="challenge-name"></strong><p id="challenge-description" hidden></p><span id="challenge-time"></span></div>
+          <div><strong id="challenge-name"></strong><p id="challenge-prize" hidden></p><p id="challenge-description" hidden></p><span id="challenge-time"></span></div>
           <button id="challenge-expand" hidden>Expandir alerta</button>
           <button id="challenge-next-page" hidden>Siguiente página</button>
           <button id="challenge-pause">Pausar</button>
@@ -333,6 +368,7 @@
       <template id="sound-template">
         <div class="sound-slot">
           <label>Nombre<input type="text" data-sound="name" maxlength="100"></label>
+          <label>Reacción al reproducir<select data-sound="reaction"></select></label>
           <label>Volumen<input type="range" data-sound="volume" min="0" max="100"></label>
           <label class="check"><input type="checkbox" data-sound="loop"> Bucle</label>
           <div class="actions">
@@ -465,6 +501,28 @@
     </section>
     <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
       <h2>Acciones rápidas</h2>
+      <details id="surprise"><summary>⚡ Modo sorpresa</summary>
+        <label class="check"><input id="surprise-enabled" type="checkbox"> Activar en esta escena</label>
+        <label>Al lanzar<select id="surprise-mode"><option value="extra">Reto extra · conservar misión</option><option value="replace">Reemplazar objetivo actual</option></select></label>
+        <div class="row">
+          <label>Desde (min)<input id="surprise-min" type="number" min="1" max="120"></label>
+          <label>Hasta (min)<input id="surprise-max" type="number" min="1" max="120"></label>
+          <label>Duración (s)<input id="surprise-seconds" type="number" min="10" max="3600"></label>
+        </div>
+        <label>Retos · uno por línea, hasta 110 caracteres<textarea id="surprise-list" rows="5" maxlength="12000"></textarea></label>
+        <button type="button" id="surprise-fire">Lanzar ahora</button>
+        <button type="button" id="surprise-end" hidden>Terminar reto</button>
+        <p id="surprise-info"></p>
+      </details>
+      <details id="live-monitor"><summary>TikTok LIVE · experimental</summary>
+        <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia esa pestaña y pega el código en MasterRec 1.2. Envía nombres, comentarios y seguidores visibles al chat, las votaciones y las alertas. Evita duplicar TikTok en Social Stream Ninja.</p>
+        <button type="button" id="live-pair">Copiar nuevo código</button>
+        <button type="button" id="live-unlink" disabled>Desconectar</button>
+        <button type="button" id="live-test">Probar panel</button>
+        <input id="live-code" aria-label="Código de TikTok LIVE" readonly hidden>
+        <p id="live-info" role="status">Desconectado</p>
+        <ol id="live-recent"></ol>
+      </details>
       <details id="quick-audio" open>
         <summary>Audio · Yo y público</summary>
         <div id="quick-inputs"></div>
@@ -487,11 +545,23 @@
         <button data-action="resume-cue" class="primary">Continuar</button>
         <button data-action="stop-cue">Cancelar</button>
       </div>
+      <details id="song-requests" hidden>
+        <summary>Peticiones musicales (<span id="request-count">0</span>)</summary>
+        <form id="request-form" autocomplete="off">
+          <input id="request-title" aria-label="Canción solicitada" placeholder="Canción" required maxlength="120" pattern=".*\S.*">
+          <input name="artist" aria-label="Artista solicitado" placeholder="Artista (opcional)" maxlength="80">
+          <input name="fan" aria-label="Quién la pidió" placeholder="@seguidor (opcional)" maxlength="50">
+          <button type="submit" class="primary">Añadir a la cola</button>
+        </form>
+        <small>Se muestran las primeras 5. «Suena» solo marca la canción en pantalla.</small>
+        <ol id="request-list"></ol>
+        <button type="button" id="request-undo" hidden>Deshacer último cambio</button>
+      </details>
       <details id="now-playing" hidden>
         <summary>Ahora suena · YouTube Music</summary>
         <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
         <div id="song-link" hidden>
-          <small>Si YouTube Music está en otro navegador o perfil, usa la extensión MasterRec · Enfocar pestaña 1.1 en esa pestaña. Solo muestra título y artista.</small>
+          <small>Si YouTube Music está en otro navegador o perfil, usa la extensión MasterRec · Enfocar pestaña 1.2 en esa pestaña. Solo muestra título y artista.</small>
           <button type="button" id="song-pair">Copiar código de Ahora suena</button>
           <input id="song-code" readonly hidden aria-label="Código de Ahora suena" autocomplete="off">
           <small id="song-help" role="status"></small>
@@ -502,6 +572,12 @@
           <button>Mostrar</button>
         </form>
         <p id="song-info" role="status">Sin canción</p>
+        <label>Movimiento de las barras
+          <select id="song-meter" autocomplete="off">
+            <option value="">Animación según el título</option>
+            <option value="desktop">Audio del escritorio</option>
+          </select>
+        </label>
         <button type="button" id="song-clear">Quitar canción</button>
       </details>
       <div id="quick-widgets"></div>
@@ -515,6 +591,7 @@
         <strong id="quick-name"></strong>
         <span id="quick-time"></span>
         <small id="quick-scope"></small>
+        <span id="quick-prize" hidden></span>
         <span id="quick-description" hidden></span>
         <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
         <button data-action="challenge-expand" hidden>Expandir alerta</button>
@@ -527,6 +604,11 @@
     <details class="panel" id="avatar-controls" open>
       <summary>Avatar Control Center</summary>
       <p id="avatar-status" role="status"></p>
+      <label>Personaje<select id="avatar-character"></select></label>
+      <label class="check"><input id="avatar-keep" type="checkbox"> Mantener escena de Avatar Studio</label>
+      <small id="avatar-owner"></small>
+      <label>Animación base<select id="avatar-base"></select></label>
+      <small>Una reacción breve vuelve a la base. El bucle ∞ continúa hasta pulsar Detener.</small>
       <div id="avatar-effects"></div>
       <div class="actions">
         <button type="button" id="avatar-center" disabled>Centrar rostro</button>
@@ -627,6 +709,7 @@
       <p id="manual-hint"></p>
       <label>Objetivo<input id="manual-name" maxlength="180" required placeholder="Ganar la siguiente partida" autofocus></label>
       <label>Descripción opcional<textarea id="manual-description" rows="3" maxlength="2000"></textarea></label>
+      <label>Premio opcional<input id="manual-prize" type="text" placeholder="Ej. 10 mil dólares, un carro o un yate"></label>
       <div class="config">
         <label>Minutos<input id="manual-minutes" type="number" min="0" max="9999" step="1" value="0"></label>
         <label>Segundos<input id="manual-seconds" type="number" min="0" max="59" step="1" value="0"></label>
@@ -689,6 +772,7 @@
       <button type="button" data-add="text">Texto</button>
       <button type="button" data-add="ticker">Cinta de noticias</button>
       <button type="button" data-add="nowPlaying">Ahora suena · YouTube Music</button>
+      <button type="button" data-add="songRequests">Peticiones musicales</button>
       <button type="button" data-add="chat">Chat combinado</button>
       <button type="button" data-add="followers">Alertas de seguidores</button>
       <button type="button" data-add="poll">Encuesta por chat</button>
@@ -716,9 +800,20 @@
         <label class="check"><input type="checkbox" id="scene-horizontal"> Horizontal · 16:9</label>
         <label class="check"><input type="checkbox" id="scene-vertical"> Vertical · 9:16</label>
       </fieldset>
+      <fieldset><legend>Potaje News · 4 segundos</legend>
+        <label class="check"><input type="checkbox" id="scene-intro"> Incluir intro al empezar a grabar</label>
+        <label>Subtítulo de la escena<input id="scene-subtitle" maxlength="48" placeholder="Usar el predeterminado"></label>
+        <small>REC añade la intro al clip. En modo grabar y transmitir también aparece en el directo.</small>
+        <button type="button" id="scene-preview">Vista privada de intro</button>
+      </fieldset>
       <p id="scene-error" role="status"></p>
       <div class="actions"><button type="button" id="scene-cancel">Cancelar</button><button type="submit" class="primary">Guardar escena</button></div>
     </form>
+  </dialog>
+  <dialog id="intro-dialog">
+    <h2>Potaje News · Vista privada</h2>
+    <canvas id="intro-canvas" width="640" height="360"></canvas>
+    <div class="actions"><button id="intro-horizontal">Repetir 16:9</button><button id="intro-vertical">Repetir 9:16</button><button id="intro-close">Cerrar</button></div>
   </dialog>
 </body>
 </html>

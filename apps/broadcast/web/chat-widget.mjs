@@ -176,20 +176,8 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     });
     client.addEventListener('message', event => {
       if (socket !== client) return;
-      const item = readMessage(event.data);
-      if (!item) return;
-      if (item.follower) {
-        followerReceived(item);
-        report('Recibiendo eventos de Social Stream Ninja.');
-        return;
-      }
-      if (item.id && messages.some(message => message.id === item.id)) return;
-      messages.push(item);
-      messageReceived(item);
-      if (messages.length > 30) messages.shift();
-      messagesChanged(messages);
-      cache.clear();
-      report('Recibiendo mensajes de Social Stream Ninja.');
+      const item = receive(readMessage(event.data));
+      if (item) report(item.follower ? 'Recibiendo eventos de Social Stream Ninja.' : 'Recibiendo mensajes de Social Stream Ninja.');
     });
     client.addEventListener('close', () => {
       if (socket !== client) return;
@@ -248,7 +236,24 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   dialog.addEventListener('close', () => { input.value = ''; });
   report('Sin sesión conectada.');
 
+  function receive(item) {
+    if (!item) return;
+    if (item.follower) followerReceived(item);
+    else {
+      if (item.id && messages.some(message => message.id === item.id)) return;
+      messages.push(item);
+      messageReceived(item);
+      if (messages.length > 30) messages.shift();
+      messagesChanged(messages);
+      cache.clear();
+    }
+    return item;
+  }
   return {
+    live({name, message, follow}) {
+      return receive(readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,
+        textonly:true,event:follow ? 'follow' : undefined})));
+    },
     open() { if (!dialog.open) dialog.showModal(); },
     serialize: () => encrypted,
     async restore(value) {

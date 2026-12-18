@@ -93,6 +93,32 @@ try {
       assert.ok(target.y >= 0 && target.y < height, id);
     }
   }
+  await p.setViewportSize({ width: 1366, height: 768 });
+  await p.click('#open-sources');
+  await p.click('[data-add=songRequests]');
+  const requests = p.locator('#request-list li');
+  for (const name of ['Primera', 'Segunda']) {
+    await p.fill('#request-title', name);
+    await p.fill('#request-form [name=fan]', '@prueba');
+    await p.press('#request-title', 'Enter');
+  }
+  assert.equal(await requests.count(), 2);
+  await requests.last().locator('[title=Subir]').click();
+  assert.match(await requests.first().textContent(), /Segunda.*@prueba/);
+  await requests.first().locator('[title="Marcar como actual"]').click();
+  assert.ok(await requests.last().locator('[title=Subir]').isDisabled());
+  await requests.first().locator('[title=Terminada]').click();
+  assert.equal(await requests.count(), 1);
+  await p.click('#request-undo');
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.songRequests?.[0]?.title === 'Segunda');
+  await p.reload();
+  await p.waitForSelector('#song-requests:not([hidden])');
+  await p.click('#song-requests summary');
+  assert.equal(await requests.count(), 2);
+  assert.match(await requests.first().textContent(), /^Segunda/);
+  await requests.first().locator('[title=Quitar]').click();
+  await requests.first().locator('[title=Quitar]').click();
+  assert.equal(await requests.count(), 0);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

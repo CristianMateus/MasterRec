@@ -12,7 +12,7 @@ function clientId() {
 const client = clientId();
 const permitted = /^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|F(?:[1-9]|1[01]|1[3-9]|2[0-4]))$/;
 
-export function createSoundboard({ request, getAudio, library, save }) {
+export function createSoundboard({ request, getAudio, library, save, avatarControls }) {
   const playing = new Map();
   let previewSignal;
   const buffers = new Map();
@@ -114,6 +114,7 @@ export function createSoundboard({ request, getAudio, library, save }) {
       }
     };
     node.start();
+    if (!privatePreview && slot.reaction) avatarControls.react(slot.reaction);
     if (!privatePreview) render();
     return 'playing';
   }
@@ -200,6 +201,8 @@ export function createSoundboard({ request, getAudio, library, save }) {
       const row = template.content.firstElementChild.cloneNode(true);
       const input = key => row.querySelector(`[data-sound="${key}"]`);
       input('name').value = slot.name;
+      avatarControls.options(input('reaction'), slot.reaction);
+      input('reaction').onchange = event => { slot.reaction = event.target.value; save(); };
       input('name').addEventListener('change', event => { slot.name = event.target.value.trim() || slot.name; save(); });
       input('volume').value = slot.volume;
       input('volume').before(audioWave(() => previewSignal?.id === slot.id ? previewSignal.gain : playing.get(slot.id)?.gain));

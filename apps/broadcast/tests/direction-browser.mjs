@@ -24,6 +24,7 @@ async function verifySoundPicker(page) {
   const name = slot.locator('[data-sound=name]');
   await page.click('#add-sound');
   await chooseFile('Explosión.wav');
+  await slot.locator('[data-sound=reaction]').selectOption('burst');
   await slot.locator('[data-sound=loop]').check();
   await slot.locator('[data-sound=change]').click();
   await chooseFile('error.wav', Buffer.from('invalid'));
@@ -38,6 +39,7 @@ async function verifySoundPicker(page) {
   await page.click('#setup-nav [aria-controls="audio-setup"]');
   await slot.locator('[data-sound=change]').click();
   await page.fill('#sound-search', 'ausente');
+  assert.equal(await slot.locator('[data-sound=reaction]').inputValue(), 'burst');
   assert.equal(await page.locator('#sound-recent button').count(), 0);
   await page.fill('#sound-search', 'EXPLOSION');
   await page.click('#sound-recent button:text("Explosión.wav")');
@@ -129,9 +131,18 @@ try {
   await page.waitForSelector('#scenes option', { state: 'attached' });
   await click('#preview-controls [data-manual-goal]');
   await page.fill('#manual-name', 'Meta del chat');
+  await page.fill('#manual-prize', '10 mil dólares');
   await select('#manual-scope', 'vertical');
   await click('#manual-submit');
   await page.waitForSelector('#quick-result:visible');
+  assert.equal(await page.textContent('#quick-prize'), 'Premio · 10 mil dólares');
+  await click('#surprise summary');
+  await page.fill('#surprise-list', 'Cambia a una cicla');
+  await click('#surprise-fire');
+  await page.waitForSelector('#surprise-info:text("Cambia a una cicla")');
+  assert.equal(await page.textContent('#challenge-name'), 'Meta del chat');
+  await click('#surprise-end');
+  await click('#surprise summary');
   assert.equal(await page.textContent('#quick-name'), 'Meta del chat');
   assert.equal(await page.textContent('#quick-scope'), 'Vertical');
   const manualCard = page.locator('[data-format=vertical] .alert-drag');
@@ -264,12 +275,15 @@ try {
   await click('#wheel-add');
   await page.fill('#wheel-options', 'Primer desafío\nSegundo desafío | 01:30');
   await click('#challenge-editor summary');
+  await page.getByLabel('Premio de la opción 1').fill('Un yate');
+  await page.getByLabel('Premio de la opción 2').fill('Un carro');
   await page.getByLabel('Minutos de la opción 1').fill('1');
   await page.getByLabel('Segundos de la opción 1').fill('30');
   await page.getByLabel('Segundos de la opción 1').press('Tab');
   assert.equal(await page.inputValue('#wheel-options'), 'Primer desafío | 01:30\nSegundo desafío | 01:30');
   await click('#wheel-spin');
   await page.waitForFunction(() => document.querySelector('#wheel-status').textContent.includes('Ruleta oculta'));
+  assert.equal(await page.textContent('#challenge-prize'), (await page.textContent('#challenge-name')) === 'Primer desafío' ? 'Premio · Un yate' : 'Premio · Un carro');
   assert.deepEqual(await pixels(), before);
   assert.equal((await top()).vertical, beforeTop.vertical);
   assert.notEqual((await bottom()).vertical, beforeBottom.vertical);
@@ -297,6 +311,21 @@ try {
   assert.equal(await page.inputValue('#wheel-options'), list);
   assert.equal(await page.inputValue('#wheel-sound'), 'file');
   assert.match(await page.textContent('#wheel-round'), /1999 de 2000/);
+  await click('#rename-scene');
+  await page.check('#scene-intro');
+  await page.fill('#scene-subtitle','Ensayo privado');
+  await click('#scene-preview');
+  await click('#intro-close');
+  await click('#scene-form [type=submit]');
+  await page.evaluate(() => {
+    window.intros = new Set();
+    const paint = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function(text,...args) {
+      if (text === 'Ensayo privado' && this.canvas.width >= 720)
+        window.intros.add(this.canvas.width > this.canvas.height ? 'horizontal' : 'vertical');
+      return paint.call(this,text,...args);
+    };
+  });
   await click('[data-output=both]');
   console.log('Esperando el inicio de ambas grabaciones');
   await page.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.dataset.state === 'active'),
@@ -305,6 +334,7 @@ try {
     throw error;
   });
   console.log('Grabaciones activas');
+  await page.waitForFunction(() => window.intros.size === 2);
   await click('#show-preview-controls');
   await click('[data-action=wheel-spin]');
   await page.waitForSelector('#quick-result:visible');

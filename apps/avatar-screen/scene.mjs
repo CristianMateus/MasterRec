@@ -1670,10 +1670,10 @@ function drawFramedCharacter(ctx, face, hands, character, now, reaction, framing
 }
 
 export function renderAvatarWindow(ctx, face, hands, character = "route", now = 0, background, reaction, {
-  transition, ticker, widgets, televisionVideo
+  transition, ticker, widgets, televisionVideo, sceneOwner = character
 } = {}) {
   const { width, height } = ctx.canvas;
-  drawBackgroundTransition(ctx, width, height, background, transition, now, isBunuelo(character));
+  drawBackgroundTransition(ctx, width, height, background, transition, now, isBunuelo(sceneOwner));
   const avatarHeight = ticker ? Math.round(height * .922) : height;
   const regions = [];
   const clock = Date.now();

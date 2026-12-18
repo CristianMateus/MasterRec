@@ -2,6 +2,8 @@
 
 Estudio local para controlar un avatar con tu cámara y usarlo como fuente de captura de ventana en OBS.
 
+Con la conexión directa de Broadcast, cada segmento puede seleccionar un personaje disponible en **Character**. Se utiliza el mismo estudio y un solo personaje a la vez. La **Animación base** elegida en Broadcast se recuerda en este perfil y reaparece al terminar una reacción temporal o detener un bucle. Elige **Ninguna** para quitarla. La prueba local `node apps/broadcast/tests/avatar-browser.mjs` desde la raíz utiliza Edge con un perfil temporal y sin cámara física.
+
 ## Abrir en Windows
 
 Haz doble clic en **Avatar Studio** en el escritorio. La ventana principal arranca minimizada. Al restaurarla desde la barra de tareas, recupera el tamaño y la posición que tenía antes de cerrarla. El acceso directo usa Edge en modo aplicación, con Chrome como alternativa. **Full screen** entra en pantalla completa y **Esc** sale de ese modo.
@@ -22,9 +24,17 @@ Desde la raíz, ejecuta `node apps/avatar-screen/preview.test.mjs` con Edge y Pl
 
 ## Cámara y fondo
 
+**Tracking → Live mode · lower CPU** viene activado y se guarda en este navegador. Sin la ventana Avatar Capture, el estudio dibuja hasta 30 fps, igual que el enlace directo a Broadcast. La cámara conserva su resolución. El estudio analiza hasta unas 20 muestras de cara y 10 de manos por segundo y suaviza la cara entre muestras. Los gestos muy rápidos pueden perder detalle. Desmarca la casilla para recuperar el ritmo anterior sin reiniciar la cámara.
+
+Con **Avatar Capture** abierta se respeta su calidad, incluso a 60 fps. Para escenas pesadas con enlace directo basta con Avatar Studio. Si necesitas la ventana de captura, prueba 720p a 30 fps. El modo de directo mantiene el ahorro de seguimiento en ambos casos.
+
+Desde la raíz, `node apps/avatar-screen/preview.test.mjs` compara los dos modos con un reloj de 60 Hz y un detector simulado. `node apps/broadcast/tests/avatar-browser.mjs` comprueba el enlace local. Estas pruebas no miden consumo con la cámara física, modelos reales ni emisión a plataformas.
+
 En **Avatar → Character**, elige **Kilómetro 12**, un personaje original para streams de GTA VI inspirado en el peatón Orange 12 de GTA: San Andreas. La selección se guarda en el perfil local del navegador y se refleja en **Avatar Capture**.
 
-El formato inicial es **Landscape (16:9)**. Cambia a **Portrait (9:16)** en la parte superior del estudio para TikTok. El selector actualiza la vista previa y **Avatar Capture** en el momento y funciona con cualquier personaje. **Terapia con Potaje** y **Buñuelo Gangster** usan el seguimiento facial y la sincronización por micrófono. El seguimiento de manos se pausa mientras uno de estos personajes está seleccionado. En **Background for this avatar**, elige **Scene default** para volver a la sala con chimenea.
+El formato inicial es **Landscape (16:9)**. Cambia a **Portrait (9:16)** en la parte superior del estudio para TikTok. El selector actualiza la vista previa y **Avatar Capture** en el momento y funciona con cualquier personaje. **Terapia con Potaje** y **Buñuelo Gangster** usan el seguimiento facial y la sincronización por micrófono. El seguimiento de manos se pausa mientras uno de estos personajes está seleccionado. En **Scene background**, elige **Scene default** para volver a la sala con chimenea.
+
+Marca **Keep scene when changing character** antes de cambiar de personaje para conservar el fondo, el video en curso, el carrusel, el tamaño y los widgets. **Editing scene** indica en qué escena se guardan los cambios. La selección se conserva al reiniciar y se comparte con **Mantener escena de Avatar Studio** en Broadcast. Al desmarcarla recuperas la escena del personaje seleccionado. La prueba de vista previa verifica la persistencia y la apertura limpia. La barra de tareas física y la respuesta del navegador a F11 requieren comprobar el acceso directo en Windows.
 
 La cámara arranca al abrir el estudio. Autoriza el acceso si el navegador lo solicita. Mira al frente en tu postura habitual y pulsa **Center face** para centrar el avatar. Levanta las manos hasta la altura de los hombros o de la cara para que aparezcan los guantes. **Demo motion** permite probar la cabeza sin cámara.
 
@@ -77,10 +87,10 @@ Para verificar los controles desde la raíz, ejecuta `node apps/broadcast/tests/
 
 **Avatar Capture** usa **1080p · 30 fps** por defecto para equilibrar nitidez y carga. En el selector de calidad, elige **720p · 30 fps** para reducir carga o **1080p · 60 fps** para movimientos más fluidos. El ajuste se guarda en el navegador y se aplica a la ventana de captura en ambos formatos. Al usar pantalla completa, el tamaño interno del video se mantiene según el ajuste elegido.
 
-1. Abre el estudio desde el icono del escritorio. **Avatar Capture** se abre maximizada mientras se inician la cámara y el micrófono. Usa **Open avatar window** si cierras la ventana o si el navegador bloquea su apertura automática. Haz doble clic sobre un área sin widgets para entrar o salir de la pantalla completa sin bordes.
+1. Abre el estudio desde el icono del escritorio. El lanzador maximiza **Avatar Capture** y pide pantalla completa con F11 una vez por ventana. Pulsa F11 en esa ventana para volver al modo normal o si el navegador ignoró la solicitud inicial. Usa **Open avatar window** para reabrirla. El doble clic en una zona libre sigue controlando la pantalla completa del documento. Cuando Broadcast inicia Avatar Studio, la conexión directa sigue sin abrir ventanas adicionales.
 2. En OBS, añade **Captura de ventana** y selecciona **Avatar Capture**. Mantén ambas ventanas abiertas y evita minimizar la de captura.
 3. Añade tu micrófono mediante **Captura de entrada de audio**.
-4. En Windows, **Live controls** se abre automáticamente y queda encima de OBS, tanto desde el acceso directo como al abrir el estudio en el navegador. Arrástralo a un lado de OBS. Si lo cierras, puedes volver a abrirlo con **Open live controls**. En OBS, sigue capturando la ventana **Avatar Capture**.
+4. Desde el acceso directo, el panel flotante queda cerrado para dejar la captura despejada. Restaura el editor y pulsa **Open live controls** si lo necesitas. Al abrir la URL directamente se conserva la apertura automática del panel. En OBS, sigue capturando la ventana **Avatar Capture**.
 
 En **Avatar Capture**, un toque o clic rápido ejecuta la acción del widget. Toca la chimenea, la vela o el televisor para encenderlos o apagarlos. Toca la ruleta para girarla, el temporizador para iniciarlo o pausarlo, el contador para sumar uno y la barra de noticias para pausar o reanudar el texto. Para mover un widget, mantén el clic o el dedo presionado un instante y arrástralo. El estudio permite redimensionar, ordenar capas y mover al avatar.
 

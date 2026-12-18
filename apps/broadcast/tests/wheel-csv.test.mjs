@@ -47,6 +47,18 @@ test('a guide must be a full web URL without credentials', () => {
   }
 });
 
+test('premio opcional con comas, filas duplicadas, URL y orden flexible', () => {
+  const rows = parseWheelCSV('objetivo,descripcion,minutero,premio,URL\nA,,1,"10 mil dólares, un carro",https://example.org/a\nA,,2,Un yate\nB,,0');
+  const entries = parseChallenges(rows.map(optionLine).join('\n'));
+  attachDescriptions(entries,rows);
+  assert.deepEqual(entries,rows);
+  assert.equal(startChallenge(entries[0],['vertical'],0).prize,'10 mil dólares, un carro');
+  assert.equal(entries[1].prize,'Un yate');
+  assert.equal(entries[2].prize,undefined);
+  assert.equal(parseWheelCSV('PREMIO;objetivo;minutero;descripción\nUna moto;A;2;\n;B;1;')[0].prize,'Una moto');
+  assert.throws(()=>parseWheelCSV('premio,objetivo,minutero,descripcion,premio\nA,B,1,,C\nA,B,1,,C'),/primera fila/);
+});
+
 test('accepts local Windows CSV files with accented names', async () => {
   const bytes = Buffer.from('objetivo,descripción,minutero\nCafé,,1\nTé,,', 'latin1');
   const rows = await readWheelFile(new Blob([bytes]));

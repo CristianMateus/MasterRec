@@ -1,4 +1,5 @@
 import { createChallenges, drawChallenge } from './challenges.mjs';
+import { createSurprise, drawSurprise } from './surprise.mjs';
 import { fitText } from './chat-widget.mjs';
 import { acceptVote, createPoll, createSpin, drawTicket, wheelPool, readOptions, wheelSectors, wheelOpacity, spinAngle } from './stream-tools-state.mjs';
 
@@ -18,6 +19,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
   const pollStatus = panel.querySelector('#poll-status');
   const wheelStatus = document.querySelector('#wheel-status');
   const challenges = createChallenges(save, recordEdit);
+  const surprise = createSurprise(save, challenges.prepareDescription);
   const states = new WeakMap();
   let wheelFormats = [];
   let active;
@@ -240,6 +242,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
       clock = now;
       challenges.tick(presentation ? presentation.spin : active?.spin, now);
       const spin = active?.spin;
+      surprise.tick(now, !!(presentation || preparing || spin?.end > now || document.getElementById('manual-goal').open));
       if (!spin || spin.hidden || presentation) return;
       if (!spin.reported && now >= spin.end) {
         spin.reported = true;
@@ -259,6 +262,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
       if (spin?.formats.has(format) && clock < spin.end) return;
       const goal = state?.goal;
       const rect = drawChallenge(context, goal, format, clock, scene.streamTools);
+      if (state && !presentation) drawSurprise(context, state, format, clock, rect);
       if (rect) return Object.assign(rect, { goal, scene });
     },
     get presentation() { return presentation; },
@@ -288,6 +292,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
       if (active) active.pollGraphic = undefined;
       active = states.get(scene);
       challenges.activate(active);
+      surprise.activate(active);
       noRepeat.checked = scene.streamTools.noRepeat !== false;
       sound.activate(scene);
       active.pollGraphic = undefined;

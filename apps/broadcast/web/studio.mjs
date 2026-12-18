@@ -1,11 +1,15 @@
 import { bounded, reopenCapture } from './capture-restart.mjs';
 import { plannedUpload } from './stream-rate.mjs';
 import { createTicker } from './ticker.mjs';
+import { createSongBars } from './song-bars.mjs';
+import { createSongRequests } from './song-requests.mjs';
 import { drawTitle } from './titles.mjs';
 import { createWheelSound } from './wheel-sound.mjs';
 import { audioWave } from './audio-wave.mjs';
 import { createDirection } from './direction.mjs';
 import { createEpisodes } from './episodes.mjs';
+import { drawNews, introPreview, introSettings } from './potaje-news.mjs';
+import { liveMonitor } from './live-monitor.mjs';
 import { createVoice } from './voice.mjs';
 import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
 import { createMultimedia } from './multimedia.mjs';
@@ -406,7 +410,8 @@ function saveNow() {
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
     episodes: episodes.serialize(), direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled,
-    voice:voice.serialize(), desktopLevel: desktop.level })
+    songRequests: songRequests.serialize(),
+    voice:voice.serialize(), desktopLevel: desktop.level, newsSubtitle: newsSubtitle.value })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
 }
 
@@ -421,7 +426,7 @@ async function getAudio() {
   return { audio, mix };
 }
 
-const soundboard = createSoundboard({ request, getAudio, library, save: queueSave });
+const soundboard = createSoundboard({ request, getAudio, library, save: queueSave, avatarControls });
 const tts = createTextToSpeech({ request, getAudio, save: queueSave });
 const followerAlerts = createFollowerAlerts({ request });
 const wheelSound = createWheelSound({ getAudio, layouts, library, monitor: () => soundboard.serialize().monitor, save: queueSave });
@@ -491,7 +496,22 @@ const multimedia = createMultimedia({
     return source;
   }
 });
-const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave, locked: () => switchingScene || outputsStarting() });
+const liveConnected = liveMonitor(request, chatWidget.live);
+const newsSubtitle = $('#news-subtitle');
+newsSubtitle.addEventListener('input', queueSave);
+const previewIntro = introPreview();
+const introFor = (scene, episode) => introSettings(scene, episode, newsSubtitle.value);
+$('#news-preview').onclick = () => previewIntro(newsSubtitle.value.trim());
+$('#scene-preview').onclick = () => previewIntro(introFor({ subtitle: $('#scene-subtitle').value }).subtitle);
+let segmentIntro;
+const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave,
+  introFor, previewIntro, rehearse: (entry, canvas) => direction.rehearseEntry(entry, canvas),
+  locked: () => switchingScene || outputsStarting(),
+  onTake(item, episode) {
+    segmentIntro = item.news ? { start: performance.now(), scene:currentScene(), subtitle: introFor(currentScene(), episode).subtitle } : null;
+    avatarControls.take(item.character, currentScene(), () => currentScene(), feedback);
+  }
+});
 function sharedScreens() {
   return [...liveSources.values()].filter(s => s.kind === 'screen' && s.stream);
 }
@@ -542,6 +562,10 @@ $('#follower-configure').addEventListener('click', () => chatWidget.open());
 
 // Metadata is ephemeral. Only the position and visibility of the widget are saved.
 const songAuto = $('#song-auto');
+const songRequests = createSongRequests($('#song-requests'), queueSave);
+const songMeter = $('#song-meter');
+const updateSongBars = createSongBars();
+let songBars = [16, 34, 24, 42, 18];
 let song;
 let lastSongUpdate = 0;
 let songLink;
@@ -591,7 +615,8 @@ async function pollSong(link) {
   if (songLink !== link) return;
   if (result?.ready && result.ok) {
     link.connected = true;
-    link.expires = performance.now() + 8000;
+    link.lastResponse = performance.now();
+    link.expires = link.lastResponse + 60000;
     songCode.hidden = true;
     songCode.value = '';
     songHelp.textContent = 'Pestaña vinculada. Desmarca la lectura para desconectarla.';
@@ -601,7 +626,10 @@ async function pollSong(link) {
     unlinkSong();
     songHelp.textContent = link.connected ? 'Se perdió el enlace. Vuelve a vincular la pestaña.' : 'Código vencido. Copia uno nuevo.';
     showSong('', '', songHelp.textContent);
-  } else if (link.connected) showSong('', '', 'Esperando respuesta de la pestaña…');
+  } else if (link.connected) {
+    songHelp.textContent = 'Reconectando con YouTube Music… Conserva la pestaña abierta.';
+    if (performance.now() - link.lastResponse >= 6000) showSong('', '', 'Esperando respuesta de la pestaña…');
+  }
 }
 function showSong(title, artist, empty = 'Sin canción') {
   const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
@@ -654,7 +682,7 @@ function drawNowPlaying(ctx, x, y, w, h) {
     ctx.fillStyle = 'rgba(12,16,24,.94)';
     ctx.fill();
     ctx.fillStyle = '#ff617a';
-    for (const [i, height] of [16, 34, 24, 42, 18].entries()) ctx.fillRect(18 + i * 7, 44 - height / 2, 4, height);
+    for (const [i, height] of songBars.entries()) ctx.fillRect(18 + i * 7, 44 - height / 2, 4, height);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 12px system-ui';
@@ -669,7 +697,7 @@ function drawNowPlaying(ctx, x, y, w, h) {
 }
 
 function isCanvasWidget(kind) {
-  return ['text', 'ticker', 'chat', 'followers', 'nowPlaying'].includes(kind) || isStreamTool(kind);
+  return ['text', 'ticker', 'chat', 'followers', 'nowPlaying', 'songRequests'].includes(kind) || isStreamTool(kind);
 }
 
 function paintOverlay(layout) {
@@ -1064,6 +1092,7 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
       source.kind === 'followers' ? (key === 'horizontal' ? { x: 4, y: 8, w: 36, h: 15 } : { x: 7, y: 9, w: 86, h: 14 }) :
       isStreamTool(source.kind) ? (key === 'horizontal' ? { x: 53, y: 12, w: 42, h: 70 } : { x: 7, y: 16, w: 86, h: 55 }) :
       source.kind === 'nowPlaying' ? (key === 'horizontal' ? { x: 4, y: 78, w: 32, h: 13 } : { x: 6, y: 68, w: 78, h: 10 }) :
+      source.kind === 'songRequests' ? (key === 'horizontal' ? { x: 4, y: 29, w: 31, h: 46 } : { x: 6, y: 33, w: 76, h: 33 }) :
       source.kind === 'ticker' ? { x: 0, y: key === 'horizontal' ? 90 : 80, w: 100, h: key === 'horizontal' ? 8 : 4 } :
       source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
@@ -1230,10 +1259,13 @@ for (const button of document.querySelectorAll('[data-add]')) {
     if (kind === 'multimedia') return multimedia.add(currentScene(), formats);
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
     if (kind === 'ticker') return addSource({ kind, name: 'Cinta de noticias', text: '' }, formats);
-    if (kind === 'nowPlaying') {
-      addSource({ kind, name: 'Ahora suena' }, formats);
-      $('#now-playing').open = true;
-      $('#now-playing').scrollIntoView({ block: 'center' });
+    if (kind === 'nowPlaying' || kind === 'songRequests') {
+      const requests = kind === 'songRequests';
+      const panel = $(requests ? '#song-requests' : '#now-playing');
+      addSource({ kind, name: requests ? 'Peticiones musicales' : 'Ahora suena' }, formats);
+      panel.open = true;
+      panel.scrollIntoView({ block: 'center' });
+      if (requests) $('#request-title').focus();
       return;
     }
     if (kind === 'followers') return addSource({ kind, name: 'Alertas de seguidores' }, formats);
@@ -1245,7 +1277,7 @@ for (const button of document.querySelectorAll('[data-add]')) {
     }
     if (kind === 'chat') {
       addSource({ kind, name: 'Chat combinado' }, formats);
-      if (!chatWidget.serialize()) chatWidget.open();
+      if (!chatWidget.serialize() && !liveConnected()) chatWidget.open();
       return;
     }
     if (kind === 'avatar') {
@@ -1706,6 +1738,7 @@ function inputControls(source, change, controls, quick) {
 
 function updateDesktop() {
   const connected = Boolean(desktop.stream);
+  songMeter.options[1].text = connected ? 'Escritorio' : 'Escritorio (sin captura)';
   $('#desktop-connect').textContent = connected ? 'Desconectar' : 'Conectar audio';
   $('#desktop-send').disabled = !connected;
   $('#desktop-send').textContent = desktop.audible ? 'Activo' : 'Mudo';
@@ -1776,6 +1809,11 @@ function renderMixer() {
   const quick = $('#quick-inputs');
   quick.replaceChildren();
   const inputs = [microphone, ...sources].filter(source => source?.meter);
+  const selectedMeter = songMeter.value;
+  songMeter.replaceChildren(songMeter.options[0], songMeter.options[1],
+    ...sources.filter(source => source.meter).map(source => new Option(source.name, source.id)));
+  songMeter.value = selectedMeter;
+  if (songMeter.selectedIndex < 0) songMeter.selectedIndex = 0;
   $('#mixer').replaceChildren(...inputs.map(source => {
     const row = document.createElement('div');
     row.className = 'mixer-row';
@@ -1978,6 +2016,7 @@ function renderSources() {
   const format = $('#edit-format').value;
   const widgets = sources.filter(source => (isCanvasWidget(source.kind) || source.kind === 'multimedia') && [...layouts.keys()].some(format => isPresent(format) && included(source, format)));
   $('#now-playing').hidden = !widgets.some(source => source.kind === 'nowPlaying');
+  $('#song-requests').hidden = !widgets.some(source => source.kind === 'songRequests');
   $('#quick-poll').hidden = !widgets.some(source => source.kind === 'poll');
   $('#quick-widgets').replaceChildren(...widgets.map(source => {
     const row = document.createElement('div');
@@ -2267,6 +2306,10 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const y = box.y * canvas.height / 100;
   const w = box.w * canvas.width / 100;
   const h = box.h * canvas.height / 100;
+  if (source.kind === 'songRequests') {
+    songRequests.draw(context, x, y, w, h);
+    return;
+  }
   if (source.kind === 'nowPlaying') {
     drawNowPlaying(context, x, y, w, h);
     return;
@@ -2422,6 +2465,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
     }
   }
   if (!programCanvas) layout.alertRect = (editing || layout.program) && streamTools.drawGoal(chat.scene, context, format);
+  if (!programCanvas && editing && segmentIntro) drawNews(context, (streamTools.clock - segmentIntro.start)/1000, segmentIntro.subtitle);
   if (overflow) drawPasteboard(layout, overflow, chat);
 }
 
@@ -2501,6 +2545,8 @@ for (const [button, operation, title] of [['#new-scene', 'new', 'Nueva escena'],
   const name = scenes.get(sceneId).name;
   $('#scene-name').value = operation === 'new' ? '' : operation === 'copy' ? `${name} (copia)` : name;
   const outputs = operation === 'new' ? defaultOutputs() : currentScene().outputs;
+  $('#scene-intro').checked = operation !== 'new' && !!currentScene().intro;
+  $('#scene-subtitle').value = operation === 'new' ? '' : currentScene().subtitle ?? '';
   for (const format of layouts.keys()) $(`#scene-${format}`).checked = outputs[format].enabled;
   $('#scene-error').textContent = '';
   $('#scene-dialog').showModal();
@@ -2519,10 +2565,12 @@ $('#scene-form').addEventListener('submit', async event => {
     return;
   }
   $('#scene-dialog').close();
+  const intro = $('#scene-intro').checked, subtitle = $('#scene-subtitle').value.trim();
   if (sceneOperation === 'rename') {
     direction.cancel(true);
     updatePrograms(previous, outputs);
     previous.name = name;
+    Object.assign(previous, { intro, subtitle });
     episodes.refresh();
     previous.outputs = outputs;
     renderScenes();
@@ -2535,7 +2583,7 @@ $('#scene-form').addEventListener('submit', async event => {
   const copy = sceneOperation === 'copy';
   const layers = copy ? snapshot() : [];
   for (const layer of layers) if (layer.kind === 'multimedia') layer.id = crypto.randomUUID();
-  scenes.set(id, { id, name, outputs, layers,
+  scenes.set(id, { id, name, outputs, layers, intro, subtitle,
     entry: copy ? structuredClone(previous.entry) : undefined,
     music: copy ? structuredClone(previous.music) : {}, streamTools: copy ? structuredClone(previous.streamTools) : {} });
   await switchScene(id);
@@ -2691,6 +2739,12 @@ function markFrame(session) {
 }
 
 function drawFrame() {
+  if (song) {
+    const id = songMeter.value;
+    const input = id === 'desktop' ? desktop : id && sources.find(source => source.id === id);
+    songBars = updateSongBars(song, input?.meter, performance.now());
+  }
+  if (segmentIntro && (currentScene() !== segmentIntro.scene || performance.now() - segmentIntro.start >= 4000)) segmentIntro = null;
   try { direction.tick(performance.now()); }
   catch (error) {
     direction.cancel();
@@ -2717,8 +2771,6 @@ function drawFrame() {
     if (program && program !== master) program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
     if (recording) {
       if (recording !== master) recording.drawImage(master.canvas, 0, 0, recording.canvas.width, recording.canvas.height);
-      markFrame(clip);
-      clip.requestFrame?.();
     }
     if (camera && !camera.stopping) {
       if (master) {
@@ -2733,11 +2785,18 @@ function drawFrame() {
         }
       } else camera.requestFrame?.();
     }
+    // Copy the clean program to camera, window and independent stream before decorating a recording.
+    if (!windowFirst) paintVerticalWindow(layout, largest?.canvas ?? cameraCanvas);
+    if (recording) {
+      paintRecordingIntro(clip);
+      markFrame(clip);
+      clip.requestFrame?.();
+    }
     if (program) {
+      paintRecordingIntro(output);
       markFrame(output);
       output.requestFrame?.();
     }
-    if (!windowFirst) paintVerticalWindow(layout, largest?.canvas ?? cameraCanvas);
   }
   previewTick = (previewTick + 1) % 6;
   // Only refresh copies at full cadence. Avoid recomposing idle scenes for extra preview frames.
@@ -2809,6 +2868,13 @@ function sendOutputChunk(layout, session, data, camera) {
   }).catch(error => failOutput(layout, session, error.message, camera, 'transfer')).finally(() => { session.queued -= data.size; });
 }
 
+function paintRecordingIntro(session) {
+  if (!session.intro) return;
+  const t = (streamTools.clock - session.intro.start)/1000;
+  if (t >= 4) session.intro = null;
+  else drawNews(session.context, t, session.intro.subtitle);
+}
+
 async function beginOutput(layout, starting, camera = false) {
   let stream;
   let recorder;
@@ -2817,6 +2883,7 @@ async function beginOutput(layout, starting, camera = false) {
   let fastCamera;
   const clip = Boolean(starting.clip);
   const mode = camera ? 'camera' : clip ? 'record' : layout.mode.value;
+  const intro = records(mode) ? introFor(layout.program?.scene ?? currentScene(), episodes.prepared()) : null;
   const slot = camera ? 'cameraSession' : clip ? 'clipSession' : 'session';
   const settings = currentScene().outputs[layout.format];
   if (!(clip && layout.program) && !visibleVideo(layout)) {
@@ -2896,6 +2963,7 @@ async function beginOutput(layout, starting, camera = false) {
     recorder.addEventListener('dataavailable', ({ data }) => sendOutputChunk(layout, session, data, camera));
     recorder.addEventListener('error', event => failOutput(layout, session, event.error?.message, camera));
     recorder.start(camera ? 80 : 300);
+    if (intro?.enabled && !segmentIntro) session.intro = { start: performance.now(), subtitle: intro.subtitle };
     if (!camera && !clip) {
       for (const input of [layout.mode, layout.quality, layout.streamQuality, layout.streamBitrate]) input.disabled = true;
       streamDestinations.render(layout, settings, true);
@@ -3211,7 +3279,9 @@ window.addEventListener('pagehide', () => {
 let initialScene;
 try {
   const [project, media] = await Promise.all([loadProject(), loadMedia()]);
+  songRequests.restore(project?.songRequests);
   initialScene = project?.sceneId;
+  newsSubtitle.value = typeof project?.newsSubtitle === 'string' ? project.newsSubtitle.slice(0, newsSubtitle.maxLength) : '';
   microphoneEnabled = project?.microphoneEnabled ?? true;
   if (Number.isFinite(project?.desktopLevel)) desktop.level = clamp(project.desktopLevel, 0, 100);
   updateDesktop();

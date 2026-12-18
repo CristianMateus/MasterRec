@@ -398,13 +398,13 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
   for (const id of ['transition', 'duration', 'cut-point']) $(id).onchange = () => { settings(); save(); };
 
   // The rehearsal has a dedicated canvas and never writes into a program or its audio.
-  function rehearse(motion, entry) {
+  function rehearse(motion, entry, target) {
     cancelAnimationFrame(rehearsal);
     const layout = motion ? targets(selected())[0] : layouts.get($('edit-format').value);
     if (!layout) return;
-    const canvas = $('rehearsal');
+    const canvas = target ?? $('rehearsal');
     const ctx = canvas.getContext('2d');
-    $('rehearsal-panel').hidden = false;
+    if (!target) $('rehearsal-panel').hidden = false;
     canvas.hidden = false;
     canvas.width = layout.format === 'horizontal' ? 320 : 101;
     const start = performance.now();
@@ -434,6 +434,7 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
 
   return {
     show: desk.show, refresh, tick, prepare, ready, cancel, render,
+    rehearseEntry: (entry, canvas) => rehearse(false, entry, canvas),
     active: format => change?.frames.has(format) || motions.size || (runner && scoped(format)),
     visibility(source, show, formats) {
       if (source.kind === 'wheel' && !show && scope && formats.some(format => scoped(format))) cancel();

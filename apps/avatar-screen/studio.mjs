@@ -33,8 +33,11 @@ const demo = element("demo");
 const tracking = element("tracking");
 const trackHands = element("track-hands");
 const character = element("character");
+const keepScene = element("keep-scene");
+let sceneOwner;
 const captureFormat = element("capture-format");
 const captureQuality = element("capture-quality");
+const liveMode = element("live-mode");
 const handsStatus = element("hands");
 const micButton = element("mic-sync");
 const micStatus = element("mic-status");
@@ -126,6 +129,7 @@ let actionsWindow;
 let actionsPinned = false;
 let liveControls;
 let reaction;
+let baseReaction = "";
 const launcherPinsControls = new URLSearchParams(location.search).get("pin-controls") === "1";
 const browserControlsTitle = document.querySelector('meta[name="avatar-browser-controls-title"]')?.content;
 const desktopPinsControls = launcherPinsControls || Boolean(browserControlsTitle);
@@ -169,15 +173,29 @@ const wantsHands = () => !isBunuelo(character.value) && trackHands.checked;
 
 try {
   trackHands.checked = localStorage.getItem("avatar-studio-track-hands") !== "off";
+  liveMode.checked = localStorage.getItem("avatar-studio-live-mode") !== "off";
   const savedQuality = localStorage.getItem("avatar-studio-capture-quality");
   if (Object.hasOwn(captureProfiles, savedQuality)) captureQuality.value = savedQuality;
   const savedCharacter = localStorage.getItem("avatar-studio-character");
   if (Array.from(character.options).some(({ value }) => value === savedCharacter)) {
     character.value = savedCharacter;
   }
+  const pinned = localStorage.getItem("avatar-studio-pinned-scene");
+  if (backgroundPlaylists.has(pinned)) {
+    sceneOwner = pinned;
+    keepScene.checked = true;
+  }
 } catch {
   // The settings still work for the current session when storage is unavailable.
 }
+
+sceneOwner ??= character.value;
+function showSceneOwner() {
+  element("scene-owner").textContent = keepScene.checked
+    ? "Editing scene · " + Array.from(character.options).find(option => option.value === sceneOwner).text
+    : "";
+}
+showSceneOwner();
 
 function updateCaptureLayout() {
   const portrait = captureFormat.value === "portrait";
@@ -189,6 +207,14 @@ function updateCaptureLayout() {
 
 updateCaptureLayout();
 captureFormat.addEventListener("change", updateCaptureLayout);
+liveMode.addEventListener("change", () => {
+  nextRenderAt = nextTrackingTime = nextHandTime = 0;
+  try {
+    localStorage.setItem("avatar-studio-live-mode", liveMode.checked ? "on" : "off");
+  } catch {
+    // Keep the current session's choice when storage is unavailable.
+  }
+});
 captureQuality.addEventListener("change", () => {
   captureAspect?.();
   nextRenderAt = 0;
@@ -199,18 +225,34 @@ captureQuality.addEventListener("change", () => {
   }
 });
 trackHands.disabled = isBunuelo(character.value);
-character.addEventListener("change", () => {
+function syncSceneOwner() {
+  if (!keepScene.checked && sceneOwner !== character.value) {
+    sceneOwner = character.value;
+    activateBackgroundPlaylist();
+  }
+  showSceneOwner();
   syncAvatarSize();
   undoEditGroup = undefined;
   selectedLayer = outlinedWidget = "";
   setWidgetSelection([]);
-  activateBackgroundPlaylist();
   syncWidgetControls();
   syncWidgetCards();
+}
+keepScene.onchange = () => {
+  syncSceneOwner();
+  try {
+    if (keepScene.checked) localStorage.setItem("avatar-studio-pinned-scene", sceneOwner);
+    else localStorage.removeItem("avatar-studio-pinned-scene");
+  } catch {}
+  broadcastPublisher.refresh?.();
+};
+character.addEventListener("change", () => {
+  syncSceneOwner();
   trackHands.disabled = isBunuelo(character.value);
   hands = [];
   handStatus();
   if (cameraStream) enableHandTracking(cameraStream);
+  broadcastPublisher.refresh?.();
   try {
     localStorage.setItem("avatar-studio-character", character.value);
   } catch {
@@ -547,20 +589,21 @@ function updateReactionControls() {
   for (const button of liveControls.effects) {
     button.classList.toggle("is-playing", button.dataset.reaction === reaction?.kind);
   }
-  liveControls.stop.disabled = !reaction;
+  liveControls.stop.disabled = !reaction || reaction.atBase;
   liveControls.status.textContent = reaction
     ? `Playing ${reaction.label.toLowerCase()}${reaction.continuous ? " (continuous)" : ""}`
     : "Ready";
 }
 
-function playReaction(kind, continuous) {
+function playReaction(kind, continuous, atBase = false) {
   if (!reactionDurations.has(kind)) return;
   const label = element("live-controls-template").content.querySelector(`[data-reaction="${kind}"]`).textContent;
-  reaction = { kind, label, startedAt: performance.now(), duration: reactionDurations.get(kind), continuous };
+  reaction = { kind, label, startedAt: performance.now(), duration: reactionDurations.get(kind), continuous, atBase };
   updateReactionControls();
 }
 
 function stopReaction() {
+  if (baseReaction) return playReaction(baseReaction, true, true);
   reaction = undefined;
   updateReactionControls();
 }
@@ -759,13 +802,19 @@ function handleHandError(error) {
   handStatus("Hand tracking stopped. Re-enable the camera to retry.");
 }
 
+// Keep fractional frame intervals (20 samples/s at 30 fps), skipping missed
+// deadlines after a stall instead of queuing work on the tracking worker.
+function nextSample(previous, now, interval) {
+  return previous && now - previous < interval ? previous + interval : now + interval;
+}
+
 function sampleTracking(now) {
-  if ((!trackingWorker && !detector) || workerBusy || now < nextTrackingTime ||
+  if ((!trackingWorker && !detector) || workerBusy || now + 2 < nextTrackingTime ||
       webcam.readyState < 2 || webcam.currentTime === lastVideoTime) return;
   lastVideoTime = webcam.currentTime;
-  nextTrackingTime = now + 30;
-  const sampleHands = wantsHands() && (workerHandsReady || handDetector) && now >= nextHandTime;
-  if (sampleHands) nextHandTime = now + 65;
+  nextTrackingTime = liveMode.checked ? nextSample(nextTrackingTime, now, 50) : now + 30;
+  const sampleHands = wantsHands() && (workerHandsReady || handDetector) && now + 2 >= nextHandTime;
+  if (sampleHands) nextHandTime = liveMode.checked ? nextSample(nextHandTime, now, 100) : now + 65;
 
   if (trackingWorker) {
     const worker = trackingWorker;
@@ -841,11 +890,15 @@ function renderFrame(now) {
   drawPreviewAndCapture(now);
 }
 
+function renderInterval() {
+  if (captureContext && !captureWindow.closed) return captureProfiles[captureQuality.value].interval;
+  return liveMode.checked ? previewInterval : fullRateInterval;
+}
+
 function renderIfDue() {
   const now = performance.now();
   if (now + 2 < nextRenderAt) return;
-  const frameInterval = captureContext && !captureWindow.closed
-    ? captureProfiles[captureQuality.value].interval : fullRateInterval;
+  const frameInterval = renderInterval();
   nextRenderAt = Math.max(nextRenderAt + frameInterval, now + frameInterval - 2);
   renderFrame(now);
 }
@@ -865,10 +918,36 @@ const broadcastPublisher = publishAvatar(() => {
   return broadcastCanvas;
 }, {
   state: () => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
+    base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
+    keepScene: keepScene.checked, sceneOwner,
+    characters: Array.from(character.options, option => option.value),
     continuous: !!reaction?.continuous, kinds: [...reactionDurations.keys()] }),
   run(command) {
     if (command === "center" && !centerButton.disabled) return centerFace();
     if (command === "stop") return stopReaction();
+    if (command.startsWith("base:")) {
+      const kind = command.slice(5);
+      if (kind && !reactionDurations.has(kind)) return;
+      baseReaction = kind;
+      try { localStorage.setItem("avatar-studio-base", kind); } catch {}
+      if (!reaction || reaction.atBase) stopReaction();
+      else updateReactionControls();
+      return;
+    }
+    if (command === "keep:1" || command === "keep:0") {
+      keepScene.checked = command === "keep:1";
+      keepScene.onchange();
+      return;
+    }
+    if (command.startsWith("character:")) {
+      const id = command.slice(10);
+      if (character.value !== id && Array.from(character.options).some(option => option.value === id)) {
+        character.value = id;
+        character.dispatchEvent(new Event("change"));
+        stopReaction();
+      }
+      return;
+    }
     const match = /^(once|loop):([a-z]+)$/.exec(command);
     if (match) playReaction(match[2], match[1] === "loop");
   }
@@ -877,6 +956,11 @@ setInterval(() => {
   if (!captureContext && document.hidden && broadcastPublisher.active()) renderIfDue();
 }, previewInterval);
 
+try {
+  const savedBase = localStorage.getItem("avatar-studio-base");
+  if (reactionDurations.has(savedBase)) baseReaction = savedBase;
+} catch {}
+if (baseReaction) stopReaction();
 let captureBackdrop;
 function drawPreviewAndCapture(now) {
   if (captureWindow?.closed) {
@@ -899,13 +983,16 @@ function drawPreviewAndCapture(now) {
   if (backgroundTransition && now - backgroundTransition.startedAt >= backgroundTransition.duration) {
     backgroundTransition = undefined;
   }
-  const share = televisionShares.get(character.value);
+  const share = televisionShares.get(sceneOwner);
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
-    transition: backgroundTransition, ticker, widgets: widgetsByCharacter[character.value],
+    sceneOwner, transition: backgroundTransition, ticker, widgets: widgetsByCharacter[sceneOwner],
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
   });
   captureBackdrop?.();
-  if (broadcastPublisher.active() && broadcastCanvas && now + 2 >= nextBroadcastAt) {
+  // At 30 fps every rendered frame is due. A second clock can drop frames
+  // when a late animation callback is followed by an on-time one.
+  const highRate = renderInterval() < previewInterval;
+  if (broadcastPublisher.active() && broadcastCanvas && (!highRate || now + 2 >= nextBroadcastAt)) {
     nextBroadcastAt = Math.max(nextBroadcastAt + previewInterval, now + previewInterval - 2);
     const scale = Math.min(1, 1280 / Math.max(output.canvas.width, output.canvas.height));
     const width = Math.max(2, Math.round(output.canvas.width * scale));
@@ -914,7 +1001,7 @@ function drawPreviewAndCapture(now) {
     if (broadcastCanvas.height !== height) broadcastCanvas.height = height;
     broadcastCanvas.getContext("2d").drawImage(output.canvas, 0, 0, width, height);
   }
-  if (document.hidden || (captureContext && now + 2 < nextPreviewAt)) return;
+  if (document.hidden || (captureContext && highRate && now + 2 < nextPreviewAt)) return;
   nextPreviewAt = Math.max(nextPreviewAt + previewInterval, now + previewInterval - 2);
   canvas.classList.toggle("has-widgets", sceneLayout.regions.length > 0);
   if (selectedWidgets.some((name) => !sceneLayout.regions.some((region) => region.name === name))) {
@@ -989,7 +1076,9 @@ function openAvatarWindow() {
   function updateBackdrop() {
     const spareWidth = capture.innerWidth - capture.innerHeight * output.width / output.height;
     sideBars = spareWidth > 0;
-    backdrop.hidden = !captureDocument.fullscreenElement || Math.abs(spareWidth) < 1;
+    const full = captureDocument.fullscreenElement || capture.matchMedia("(display-mode: fullscreen)").matches ||
+      (capture.innerHeight >= capture.screen.height - 1 && capture.innerWidth >= capture.screen.width - 1);
+    backdrop.hidden = !full || Math.abs(spareWidth) < 1;
   }
   captureDocument.addEventListener("fullscreenchange", updateBackdrop);
   captureWindow.addEventListener("resize", updateBackdrop);
@@ -1103,7 +1192,7 @@ function pauseBackgroundSlideshow() {
 }
 
 function activateBackgroundPlaylist() {
-  activePlaylist = backgroundPlaylists.get(character.value);
+  activePlaylist = backgroundPlaylists.get(sceneOwner);
   showBackgroundStatus("");
   syncBackgroundChoices();
   selectBackground(activePlaylist.items.find(({ id }) => id === activePlaylist.selectedId), performance.now(), false);
@@ -1209,7 +1298,7 @@ function normalizeBackgroundInterval(value) {
 }
 
 async function restoreBackground() {
-  const initialCharacter = character.value;
+  const initialCharacter = sceneOwner;
   try {
     const { playlists, playlist, file, framing } = await backgroundTransaction("readonly", (store) => ({
       playlists: store.get("playlists"),
@@ -1419,7 +1508,7 @@ function bindCaptureWidgets(surface) {
     if (press?.id !== event.pointerId) return;
     if (!cancelled) updatePress(event);
     const { held, travelled, moving, name, avatar, holdTimer } = press;
-    const tap = !cancelled && !held && !travelled && avatar === character.value && name === widgetHit(event)?.region.name;
+    const tap = !cancelled && !held && !travelled && avatar === sceneOwner && name === widgetHit(event)?.region.name;
     capture.clearTimeout(holdTimer);
     if (moving) saveSceneDrag(press);
     press = undefined;
@@ -1570,7 +1659,7 @@ function moveSceneLayer(direction) {
   const destinations = { front: last, forward: Math.min(last, index + 1), backward: Math.max(0, index - 1), back: 0 };
   const destination = destinations[direction];
   if (destination === index) return;
-  const avatar = character.value;
+  const avatar = sceneOwner;
   const previous = sceneLayerOrder(widgetsByCharacter[avatar]?.order);
   const order = previous.filter((name) => name !== selectedLayer);
   const target = order.indexOf(layers[destination]);
@@ -1638,7 +1727,7 @@ function sceneItem(name, avatar) {
 
 function startSceneItemDrag(hit, event) {
   const { region } = hit;
-  const avatar = character.value;
+  const avatar = sceneOwner;
   if (region.name === "avatar") {
     const page = widgetsByCharacter[avatar] ??= {};
     page.avatar ??= { x: 50, y: 50 };
@@ -1675,7 +1764,7 @@ function moveSceneSelection(drag, point) {
     moveSceneItem(drag, point);
     return;
   }
-  if (drag.avatar !== character.value || drag.format !== captureFormat.value) return;
+  if (drag.avatar !== sceneOwner || drag.format !== captureFormat.value) return;
   const dx = Math.max(drag.minX, Math.min(drag.maxX, point.clientX - drag.x));
   const dy = Math.max(drag.minY, Math.min(drag.maxY, point.clientY - drag.y));
   const destination = { clientX: drag.x + dx, clientY: drag.y + dy };
@@ -1683,7 +1772,7 @@ function moveSceneSelection(drag, point) {
 }
 
 function moveSceneItem(drag, point) {
-  if (drag.format !== captureFormat.value || (drag.name !== "ticker" && drag.avatar !== character.value)) return;
+  if (drag.format !== captureFormat.value || (drag.name !== "ticker" && drag.avatar !== sceneOwner)) return;
   const item = sceneItem(drag.name, drag.avatar);
   if (!item) return;
   const dx = point.clientX - drag.x;
@@ -1851,7 +1940,7 @@ try {
   // Widgets are still available in the current session.
 }
 
-function selectedWidget(name = editingWidget, avatar = character.value) {
+function selectedWidget(name = editingWidget, avatar = sceneOwner) {
   return { size: 100, widthScale: 100, heightScale: 100, enabled: false, ...widgetDefaults[name],
     ...widgetsByCharacter[avatar]?.[name] };
 }
@@ -1918,10 +2007,10 @@ function undoWidgetAdjustment() {
   return true;
 }
 
-function applyWidgetData(changes, name, avatar = character.value) {
+function applyWidgetData(changes, name, avatar = sceneOwner) {
   const widgets = widgetsByCharacter[avatar] ??= {};
   widgets[name] = { ...selectedWidget(name, avatar), ...changes };
-  if (name === "avatar" && avatar === character.value) syncAvatarSize();
+  if (name === "avatar" && avatar === sceneOwner) syncAvatarSize();
   if (name === "television" && (changes.enabled === false || changes.source === "static")) {
     if (televisionRequest?.avatar === avatar) televisionRequest.cancelled = true;
     stopTelevisionShare(avatar);
@@ -1932,7 +2021,7 @@ function applyWidgetData(changes, name, avatar = character.value) {
 }
 
 function updateWidgetData(changes, name = editingWidget, group) {
-  const avatar = character.value;
+  const avatar = sceneOwner;
   const previous = selectedWidget(name, avatar);
   const before = Object.fromEntries(Object.keys(changes).map((key) => [key, previous[key]]));
   rememberAdjustment(before, changes, (restored) => applyWidgetData(restored, name, avatar), group);
@@ -1989,15 +2078,15 @@ function syncTelevisionStatus() {
   const widget = selectedWidget("television");
   televisionShare.hidden = widget.source !== "live";
   if (televisionShare.hidden) return;
-  const share = televisionShares.get(character.value);
+  const share = televisionShares.get(sceneOwner);
   const supported = typeof navigator.mediaDevices?.getDisplayMedia === "function";
   televisionChoose.disabled = !widget.enabled || !supported || Boolean(televisionRequest);
   televisionStop.hidden = !share;
   setStatusText(televisionChoose, share ? "Change window or screen" : "Choose window or screen");
-  let status = televisionMessages.get(character.value);
+  let status = televisionMessages.get(sceneOwner);
   if (!widget.enabled) status = "Add Television to the scene to share a source.";
   else if (!supported) status = "Screen sharing is unavailable here. Open Avatar Studio in Edge or Chrome.";
-  else if (televisionRequest?.avatar === character.value) status = "Waiting for the browser’s source picker…";
+  else if (televisionRequest?.avatar === sceneOwner) status = "Waiting for the browser’s source picker…";
   else if (!status && !share) status = "Choose the B-roll output window or a screen.";
   else if (!status) status = share.track.muted || share.video.readyState < 2
     ? "Waiting for video from the shared source…"
@@ -2019,7 +2108,7 @@ televisionSource.addEventListener("change", () => {
 
 televisionChoose.addEventListener("click", async () => {
   if (televisionChoose.disabled) return;
-  const avatar = character.value;
+  const avatar = sceneOwner;
   const request = televisionRequest = { avatar };
   televisionMessages.delete(avatar);
   syncWidgetActionStatus();
@@ -2060,7 +2149,7 @@ televisionChoose.addEventListener("click", async () => {
 });
 
 televisionStop.addEventListener("click", () => {
-  const avatar = character.value;
+  const avatar = sceneOwner;
   if (televisionRequest?.avatar === avatar) televisionRequest.cancelled = true;
   stopTelevisionShare(avatar);
   televisionMessages.delete(avatar);
@@ -2298,7 +2387,7 @@ syncWidgetCards();
 activateBackgroundPlaylist();
 if (new URLSearchParams(location.search).get("broadcast") !== "1") {
   openAvatarWindow();
-  openLiveControls();
+  if (!launcherPinsControls) openLiveControls();
 }
 restoreBackground();
 startCamera();

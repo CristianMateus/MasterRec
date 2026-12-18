@@ -63,14 +63,15 @@ export function parseWheelCSV(raw) {
   const [header, ...rows] = records(text, separator);
   const keys = header?.cells.map(normalize) ?? [];
   const link = keys.indexOf('url');
-  if (keys.length !== (link < 0 ? 3 : 4) || !headings.every(key => keys.includes(key))) {
-    throw new Error('La primera fila debe contener objetivo, descripción y minutero. URL es opcional.');
+  const prize = keys.indexOf('premio');
+  if (keys.length !== headings.length + Number(link >= 0) + Number(prize >= 0) || !headings.every(key => keys.includes(key))) {
+    throw new Error('La primera fila debe contener objetivo, descripción y minutero. URL y premio son opcionales.');
   }
   const [title, description, time] = headings.map(key => keys.indexOf(key));
   const options = rows.map(({ cells, line }) => {
-    if (link === 3 && cells.length === 3) cells.push('');
+    while (cells.length < keys.length && !headings.includes(keys[cells.length])) cells.push('');
     if (cells.length !== keys.length) {
-      const count = link < 0 ? 'tres' : 'cuatro';
+      const count = {3:'tres',4:'cuatro',5:'cinco'}[keys.length];
       throw new Error('Fila ' + line + '. Se esperan ' + count + ' columnas. Encierra en comillas los textos con separadores.');
     }
     const url = cells[link] ? guideURL(cells[link]) : null;
@@ -79,6 +80,7 @@ export function parseWheelCSV(raw) {
     if (!name) throw new Error('Fila ' + line + '. Falta el objetivo.');
     const entry = { name, description: cells[description], seconds: timer(cells[time], line) };
     if (url) entry.url = url.href;
+    if (cells[prize]) entry.prize = cells[prize].replace(/\s*\n\s*/g, ' ');
     return entry;
   });
   if (options.length < 2) throw new Error('El CSV debe incluir al menos dos objetivos.');
@@ -93,9 +95,9 @@ export function optionLine({ name, seconds }) {
 export function attachDescriptions(entries, saved) {
   if (!saved?.length) return;
   const byName = new Map();
-  for (const { name, description, url } of saved) {
+  for (const { name, description, url, prize } of saved) {
     if (!byName.has(name)) byName.set(name, { items: [], next: 0 });
-    byName.get(name).items.push({ description, url });
+    byName.get(name).items.push({ description, url, prize });
   }
   for (const entry of entries) {
     const group = byName.get(entry.name);
@@ -103,6 +105,7 @@ export function attachDescriptions(entries, saved) {
     const details = group.items[group.next++];
     entry.description = details?.description ?? '';
     if (details?.url) entry.url = details.url;
+    if (details?.prize) entry.prize = details.prize;
   }
 }
 
