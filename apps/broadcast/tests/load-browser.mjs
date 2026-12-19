@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, mkdir, statfs } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { tmpdir, cpus } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { installCaptureFixture } from './capture-browser.mjs';
+import { checkTiming } from './check-timing.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -23,14 +24,43 @@ const target = 'rtmp://127.0.0.1:24883/live/test';
 const verticalOnly = process.argv.includes('--vertical-voice');
 const voices = verticalOnly || process.argv.includes('--voices');
 const clips = process.argv.includes('--clips');
-const dual = clips || process.argv.includes('--dual');
+const streamsOnly = process.argv.includes('--streams-only');
+assert.ok(!streamsOnly || (!clips && !verticalOnly), 'Use --streams-only separately from --clips and --vertical-voice');
+const dual = streamsOnly || clips || process.argv.includes('--dual');
+const mode = clips || streamsOnly ? 'stream' : 'both';
 const secondTarget = 'rtmp://127.0.0.1:24885/live/vertical';
+const timing = process.argv.includes('--timing');
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, MASTERREC_BROADCAST_PORT: '24882', MASTERREC_LOGS: folder, MASTERREC_RECORDINGS: folder }
+  env: { ...process.env, MASTERREC_TEST_TIMING: timing ? '1' : '0', MASTERREC_BROADCAST_PORT: '24882', MASTERREC_LOGS: folder, MASTERREC_RECORDINGS: folder }
 });
-const listen = (file, url = target) => spawn(join(bin, 'ffmpeg.exe'), ['-v', 'error', '-listen', '1', '-i', url,
-  '-c', 'copy', join(folder, file)], { windowsHide: true, stdio: 'ignore' });
+const arrivals = new Map();
+function listen(file, url = target) {
+  // A stream copy has no encoder stats. Flush one framecrc line per packet
+  // and measure the arrival time independently from the timestamps in FLV.
+  const monitor = timing ? ['-map', '0:v', '-c:v', 'copy', '-flush_packets', '1', '-f', 'framecrc', 'pipe:1'] : [];
+  const child = spawn(join(bin, 'ffmpeg.exe'), ['-v', 'error', '-listen', '1', '-i', url,
+    '-c', 'copy', join(folder, file), ...monitor], { windowsHide: true, stdio: ['ignore', timing ? 'pipe' : 'ignore', 'ignore'] });
+  if (!timing) return child;
+  const stats = { packets: 0, maxArrivalMs: 0, gaps250: 0 };
+  arrivals.set(file, stats);
+  let previous, partial = '';
+  child.stdout.on('data', data => {
+    const lines = (partial + data).split(/\r?\n/);
+    partial = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('0,')) continue;
+      const now = performance.now();
+      if (++stats.packets > 90) {
+        const gap = now - previous;
+        stats.maxArrivalMs = Math.max(stats.maxArrivalMs, Math.round(gap));
+        if (gap >= 250) stats.gaps250++;
+      }
+      previous = now;
+    }
+  });
+  return child;
+}
 const reconnect = process.argv.includes('--recover');
 const burst = process.argv.includes('--burst');
 const tab = process.argv.includes('--tab');
@@ -40,6 +70,10 @@ let browser, receiver, secondReceiver;
 try {
   const [ready] = await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Servidor'); })]);
   assert.ok(ready.toString().includes('127.0.0.1:24882'));
+  if (timing) {
+    const { createWriteStream } = await import('node:fs');
+    server.stdout.pipe(createWriteStream(join(folder, 'timing.txt')));
+  }
   console.log(folder);
   receiver = listen(reconnect ? 'first.flv' : 'received.flv');
   if (dual) secondReceiver = listen('received-vertical.flv', secondTarget);
@@ -155,7 +189,11 @@ try {
         for (let i = 0; i < 100; i++) ctx.fillRect((frame * 9 + i * 131) % 1920, (i * 71) % 1080, 60, 24);
         ctx.fillText('MasterRec ' + frame++, 660, 550);
       }, 1000 / 30);
-      stream.addTrack(canvas.captureStream(30).getVideoTracks()[0]);
+      const [track] = canvas.captureStream(30).getVideoTracks();
+      // CanvasCaptureMediaStreamTrack lacks the physical camera's delivery counters.
+      // Simulate that API with the synthetic source clock for the status check only.
+      if (!track.stats) Object.defineProperty(track, 'stats', { get: () => ({ deliveredFrames: frame }) });
+      stream.addTrack(track);
       return stream;
     };
   }, { target, secondTarget, burst, voices, verticalOnly });
@@ -198,10 +236,10 @@ try {
     await page.waitForSelector('.saved-destination:nth-child(2)');
   }
   await page.keyboard.press('Escape');
-  await page.selectOption('[data-format=horizontal] [data-field=mode]', clips ? 'stream' : 'both');
+  await page.selectOption('[data-format=horizontal] [data-field=mode]', mode);
   await page.check('[data-format=horizontal] .destination-toggle input');
   if (dual) {
-    await page.selectOption('[data-format=vertical] [data-field=mode]', clips ? 'stream' : 'both');
+    await page.selectOption('[data-format=vertical] [data-field=mode]', mode);
     await page.locator('[data-format=vertical] .destination-toggle input').last().check();
   }
   if (process.argv.includes('--720')) {
@@ -219,8 +257,32 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-format=vertical] .output-status').textContent.includes('Transmitiendo'));
   } else {
     await page.click('[data-format=vertical] .vertical-window');
+    if (streamsOnly) {
+      // Keep the startup response pending until the operator cancels. An empty
+      // encoder must release the format without publishing any media.
+      await page.evaluate(() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+          if (url !== '/api/output') return original(url, options);
+          window.fetch = original;
+          const response = await original(url, options);
+          await new Promise(resolve => { window.releaseStartup = resolve; });
+          return response;
+        };
+      });
+      const chunks = [];
+      const inspect = request => { if (request.url().includes('/chunk?')) chunks.push(request.url()); };
+      page.on('request', inspect);
+      await page.click('[data-output=horizontal]');
+      await page.waitForFunction(() => !!window.releaseStartup);
+      await page.click('[data-output=horizontal]');
+      await page.evaluate(() => window.releaseStartup());
+      await page.waitForFunction(() => document.querySelector('[data-format=horizontal] .output-status').textContent.includes('Inicio cancelado'));
+      page.off('request', inspect);
+      assert.equal(chunks.length, 0);
+    }
     await page.click('[data-output=both]');
-    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes(label)), clips ? 'Transmitiendo' : 'Grabando');
+    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(el => el.textContent.includes(label)), mode === 'stream' ? 'Transmitiendo' : 'Grabando');
     if (clips) {
       await page.check('#rec-delay');
       for (const format of ['vertical', 'horizontal']) {
@@ -235,7 +297,7 @@ try {
         await view.locator('.clip-stop').press('Enter');
         assert.ok(await view.locator('.rec-badge').isVisible());
       }
-    } else assert.equal(await page.locator('.clip-start:visible').count(), 0);
+    } else assert.equal(await page.locator('.clip-start:visible').count(), streamsOnly ? 2 : 0);
     if (tab) {
       await page.waitForSelector('.preview-priority:visible');
       const preview = page.locator('[data-format=horizontal] .program-canvas');
@@ -262,7 +324,19 @@ try {
   }
   if (verticalOnly) await page.click('#mic');
   if (burst) await page.waitForTimeout(12000);
+  const cdp = await browser.newBrowserCDPSession();
+  const sample = async () => (await cdp.send('SystemInfo.getProcessInfo')).processInfo;
+  const before = await sample();
+  const startMs = performance.now();
   await page.waitForTimeout(6000);
+  const after = await sample();
+  const seconds = (performance.now() - startMs) / 1000;
+  const cpuSeconds = after.reduce((sum, p) => {
+    const previous = before.find(item => item.id === p.id);
+    return sum + (previous ? p.cpuTime - previous.cpuTime : 0);
+  }, 0);
+  console.log('CPU Edge (% del equipo, 6 s)', (100 * cpuSeconds / seconds / cpus().length).toFixed(1));
+  await cdp.detach();
   if (reconnect || process.argv.includes('--drop')) receiver.kill();
   if (reconnect) {
     await closed;
@@ -276,15 +350,26 @@ try {
     for (let i=1; i<=minutes; i++) {
       await page.waitForTimeout(60000);
       console.log(i, await page.locator('.output-status').allTextContents(), await page.evaluate(() => performance.memory?.usedJSHeapSize));
-      assert.equal(await page.locator('.rec-badge:visible').count(), 2);
+      assert.equal(await page.locator('.rec-badge:visible').count(), streamsOnly ? 0 : 2);
       assert.equal(receiver.exitCode, null);
       if (dual) assert.equal(secondReceiver.exitCode, null);
     }
   } else await page.waitForTimeout(sustained ? 115000 : process.argv.includes('--minute') ? 54000 : 6500);
   console.log(await page.locator('.output-status, .window-size:not(:empty)').allTextContents());
+  if (burst && sustained && !process.argv.includes('--drop')) {
+    const liveLog = await readFile(join(folder, 'broadcast.log'), 'utf8');
+    assert.match(liveLog, /recuperó el ritmo/, 'The queue must drain while still live');
+    assert.doesNotMatch(await page.textContent('[data-format=horizontal] .output-status'), /Recuperando el ritmo/);
+  }
+  const activeFormat = verticalOnly ? 'vertical' : 'horizontal';
+  if (!process.argv.includes('--drop')) {
+    assert.match(await page.textContent(`[data-format=${activeFormat}] .output-status`),
+      /Entrada USB\/cámara 1920×1080 · [1-9]\d* fps/);
+  }
   const previews = await page.locator('.program-canvas').evaluateAll(items => items.map(c => [c.width, c.height]));
   console.log('Editor', previews);
-  assert.ok((verticalOnly ? previews.slice(1) : previews).every(([w, h]) => w * h < 1920 * 1080));
+  // Even the idle horizontal scene should use editor-sized pixels during a vertical stream.
+  assert.ok(previews.every(([w, h]) => w * h < 1920 * 1080));
   if (verticalOnly) {
     await page.click('[data-format=vertical] .stop');
     await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 4000))]);
@@ -301,13 +386,26 @@ try {
       await page.waitForTimeout(2500);
       assert.equal(receiver.exitCode, null);
       assert.equal(secondReceiver.exitCode, null);
+    } else if (streamsOnly && !process.argv.includes('--drop')) {
+      for (const status of await page.locator('.output-status').allTextContents()) {
+        assert.match(status, /Transmitiendo.*\d+ fps sin duplicar/);
+      }
     } else if (!process.argv.includes('--drop')) assert.match(await page.textContent('[data-format=horizontal] .output-status'), /Codificador del directo: \d+ fps/);
     await page.click('[data-output=both]');
-    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes(label)), clips ? 'finalizada' : 'Guardado');
+    await page.waitForFunction(label => [...document.querySelectorAll('.output-status')].every(e => e.textContent.includes(label)), mode === 'stream' ? 'finalizada' : 'Guardado');
     await Promise.race([Promise.all([closed,secondClosed]), new Promise(resolve => setTimeout(resolve, 2000))]);
   }
   const log = await readFile(join(folder, 'broadcast.log'), 'utf8');
   console.log(log.slice(-2000));
+  if (streamsOnly && !process.argv.includes('--drop') && !reconnect) {
+    const startup = log.split('\n').filter(line => line.includes('Acumulado del codificador'));
+    assert.equal(startup.length, 2);
+    for (const format of ['horizontal', 'vertical']) {
+      const line = startup.find(item => item.includes(format));
+      assert.match(line, /\d+ fotogramas, \d+ duplicados, \d+ descartados, \d+ ms/);
+      console.log(line);
+    }
+  }
   if (tab) assert.match(log, /fps.*Promedio de fotogramas de las ventanas/);
   if (reconnect) assert.match(log, /restableció la conexión/);
   if (burst && !process.argv.includes('--drop')) {
@@ -315,7 +413,7 @@ try {
     assert.match(log, /recuperó el ritmo/);
   }
   const files = (await readdir(folder)).filter(name => name.endsWith('.mkv') || name.endsWith('.flv'));
-  assert.equal(files.filter(name => name.endsWith('.mkv')).length, verticalOnly ? 0 : 2);
+  assert.equal(files.filter(name => name.endsWith('.mkv')).length, verticalOnly || streamsOnly ? 0 : 2);
   if (!process.argv.includes('--drop')) assert.ok(files.includes('received.flv'));
   if (dual) assert.ok(files.includes('received-vertical.flv'));
   for (const file of files) {
@@ -349,9 +447,33 @@ try {
     const min = minutes ? minutes * 60 : sustained ? 120 : process.argv.includes('--minute') ? 58 : 12;
     assert.ok(Number(format.duration) > (reconnect && file.endsWith('.flv') ? 4 : min));
     assert.ok(video.nb_read_packets / format.duration >= 27, 'Rendimiento inferior a 27 fps en ' + file);
-    console.log(file, format.duration, (video.nb_read_packets / format.duration).toFixed(1), 'fps');
+    const times = execFileSync(join(bin, 'ffprobe.exe'), ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', join(folder, file)],
+      { windowsHide: true, encoding: 'utf8', maxBuffer: 8e6 }).trim().split(/\r?\n/).map(Number).sort((a,b) => a-b);
+    assert.ok(times.length > 1 && times.every(Number.isFinite));
+    let maxGap = 0, pauses = 0;
+    for (let i = 1; i < times.length; i++) {
+      const gap = Math.round(1000 * (times[i] - times[i-1]));
+      maxGap = Math.max(maxGap, gap);
+      if (gap >= 50) pauses++;
+    }
+    console.log(file, format.duration, (video.nb_read_packets / format.duration).toFixed(1), 'fps', { maxGapMs: maxGap, pauses });
   }
   assert.deepEqual(errors, []);
+  if (timing) {
+    const trace = await readFile(join(folder, 'timing.txt'), 'utf8');
+    const paced = streamsOnly && !burst && !reconnect && !process.argv.includes('--drop') &&
+      quality === 1080 && !process.argv.includes('--720') && log.includes('NVIDIA NVDEC');
+    for (const [file, stats] of arrivals) {
+      console.log(file, stats);
+      if (paced) {
+        assert.ok(stats.packets > 90);
+        assert.equal(stats.gaps250, 0, 'RTMP receiver stalled after startup');
+      }
+    }
+    if (!verticalOnly) checkTiming(trace, 'horizontal', { paced });
+    if (dual || verticalOnly) checkTiming(trace, 'vertical', { paced });
+  }
 } finally {
   await browser?.close();
   receiver?.kill();

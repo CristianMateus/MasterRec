@@ -12,6 +12,11 @@ export function captureBitrate(quality, recording) {
 }
 
 export function previewStride(streaming, constrained, camera) {
-  const target = camera ? 10 : streaming || constrained ? 15 : programFps;
+  const target = camera || (streaming && constrained) ? 10 : streaming || constrained ? 15 : programFps;
   return Math.max(1, Math.ceil(programFps / target));
+}
+
+// A scene without an output needs a full composition instead of a cheap copy.
+export function previewDue(paint, stride, hasOutput) {
+  return hasOutput || paint % (stride === 1 ? 3 : 2) === 0;
 }

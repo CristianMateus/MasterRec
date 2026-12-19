@@ -470,6 +470,8 @@
             </button>
             <span class="camera-status" role="status"></span>
             <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
+            <button class="clean-window" type="button" hidden>TikTok sin bordes</button>
+            <button class="close-window" type="button" hidden>Cerrar ventana</button>
             <button class="camera-check" type="button">Comprobar OBS</button>
           </div>
           <small class="camera-diagnostic" role="status" hidden></small>
@@ -631,6 +633,16 @@
             <label>Estilo<select id="title-style"><option value="green">Verde</option><option value="dark">Fondo oscuro</option><option value="outline">Solo contorno y texto</option></select></label>
           </div>
         </div>
+        <div id="social-options" hidden>
+          <label>Red social<select id="social-platform">
+            <option value="kick">Kick</option><option value="twitch">Twitch</option>
+            <option value="youtube">YouTube</option><option value="tiktok">TikTok</option>
+            <option value="instagram">Instagram</option><option value="facebook">Facebook</option>
+          </select></label>
+          <label>Nombre de usuario<input id="social-user" maxlength="40" placeholder="@tuusuario" autocomplete="off" spellcheck="false"></label>
+          <canvas id="social-preview" width="480" height="200" aria-label="Vista previa del usuario y el logo"></canvas>
+          <button type="button" id="social-apply" class="primary">Mostrar en la escena</button>
+        </div>
         <div id="ticker-options" hidden>
           <label>Mensajes de la cinta<textarea id="ticker-text" maxlength="2000" rows="5" placeholder="Objetivo de hoy: 10 victorias&#10;Gracias por acompañarnos"></textarea></label>
           <small>Un mensaje por línea. El texto se comparte entre formatos.</small>
@@ -770,6 +782,7 @@
       <button type="button" data-add="media">Archivo de imagen, video o audio</button>
       <button type="button" data-add="multimedia">Multimedia · Lista de reacciones</button>
       <button type="button" data-add="text">Texto</button>
+      <button type="button" data-add="social">Redes sociales · Usuario y logo</button>
       <button type="button" data-add="ticker">Cinta de noticias</button>
       <button type="button" data-add="nowPlaying">Ahora suena · YouTube Music</button>
       <button type="button" data-add="songRequests">Peticiones musicales</button>

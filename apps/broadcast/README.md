@@ -248,11 +248,19 @@ En **Transmitir** y **Grabar y transmitir**, el directo usa la resolución de **
 
 Cada destino tiene su propia cola. Si una conexión se atrasa y llena su cola, esa salida descarta paquetes hasta el siguiente fotograma clave para que las otras puedan seguir. El estado muestra los fps sin duplicar y la subida estimada para todos los destinos de ese formato. En automático, dos destinos a 1080p30 con Kick usan unos 10,3 Mb/s antes de sumar la sobrecarga de red.
 
+## Logo y usuario de redes sociales
+
+En **Fuentes** elige el formato y añade **Redes sociales**. Selecciona Kick u otra red, escribe tu usuario sin enlace y pulsa **Mostrar en la escena**. El logo aparece encima de `@tuusuario`. El borrador se ve solo en el editor. El usuario y la red son comunes a los dos formatos. Puedes ajustar posición, tamaño y visibilidad en cada uno.
+
 ## Ventana vertical para TikTok LIVE Studio
 
-Elige **Calidad** antes de abrir **Ventana vertical**. Empieza con 720p a 30 fps. Debajo del botón se indican los píxeles del lienzo, el tamaño aproximado de la imagen visible y los fps que compone Broadcast cada dos segundos. Estos fps incluyen imágenes repetidas si la entrada se congela y no miden el rendimiento de LIVE Studio.
+1. En Windows, con Edge o Chrome, cierra la ventana vertical anterior. Elige **Calidad → 1080p** y pulsa **TikTok sin bordes**. Espera a que aparezca **Captura MasterRec - TikTok 9x16** debajo de la vista vertical.
+2. En LIVE Studio añade una captura de ventana y selecciona **MasterRec - TikTok 9x16**. Usa un lienzo vertical de 1080 × 1920. Si reutilizas una fuente recortada, restablece sus recortes y ajústala al lienzo una vez. Si se ofrece el selector de método, prueba Windows Graphics Capture. Comprueba los cuatro bordes y el movimiento antes del directo.
+3. Puedes poner otra ventana delante. Evita minimizar la salida. En pantallas horizontales la parte inferior puede quedar fuera del monitor. La ventana conserva sus píxeles completos para la captura. Haz doble clic en el video para cambiar de lado. Pulsa **Esc** con la ventana activa o **Cerrar ventana** en Broadcast para salir. Si cambias la calidad vuelve a abrirla.
 
-La ventana se ajusta al espacio disponible. Haz doble clic sobre la imagen para entrar o salir de pantalla completa. En un monitor horizontal de 1920 × 1080 caben unos 608 × 1080 píxeles de imagen vertical a pantalla completa. Si aparecen barras, recórtalas en la captura. Para aprovechar un lienzo de 1080 × 1920 busca ese tamaño visible en un monitor vertical. Si el espacio limita la nitidez, prueba la cámara virtual de 720 × 1280, que no depende del tamaño de la ventana.
+**Ventana vertical** conserva la opción redimensionable del navegador. En ese modo el doble clic alterna la pantalla completa. En una pantalla horizontal de 1920 × 1080 solo caben unos 608 × 1080 píxeles verticales y pueden aparecer barras.
+
+Cada dos segundos verás la composición, los repintados estimados del navegador y el intervalo máximo entre composiciones. Estos valores pueden incluir una entrada congelada. La captura de LIVE Studio y lo que recibe el público requieren una comprobación aparte.
 
 Broadcast compone primero la vertical cuando usas la ventana o la cámara. Si coinciden varias salidas verticales, dibuja la composición de mayor resolución una vez y la reutiliza para las demás. Si se retrasa un cuadro, el reloj puede continuar sin esperar otro periodo completo ni acumular cuadros pendientes.
 
@@ -296,6 +304,14 @@ Pega la URL del servidor y la clave de Kick en campos separados. Broadcast añad
 Abre **Ver registro** para ver errores de validación o conexión, el codificador y los conteos de fotogramas por salida. Broadcast escribe en `logs/broadcast.log` y rota a `logs/broadcast.previous.log`. El registro guarda categorías de diagnóstico y omite claves, direcciones y mensajes sin filtrar de FFmpeg. Puedes cambiar la carpeta con `MASTERREC_LOGS`.
 
 Con la capturadora **USB2 Video**, Broadcast intenta negociar primero una entrada nativa de 1920 × 1080 a 30 fps sin reescalado del navegador. La lista de **Fuentes** muestra qué resolución y frecuencia aceptó el dispositivo. Compara esos datos con la calidad de salida y los conteos de duplicados del registro cuando una grabación pierda fluidez.
+
+Durante una grabación o emisión, **Entrada USB/cámara** indica cuántos cuadros por segundo entrega la pista visible al navegador. Aparece tras dos lecturas si el navegador ofrece estadísticas. Puede contar imágenes repetidas. Si baja de forma sostenida con movimiento continuo, revisa la entrada HDMI, el puerto USB y la capturadora. Si se mantiene en 30 y baja **Codificador del directo**, revisa las pausas de composición y la carga del equipo. Si ambos siguen en 30, comprueba también el estado de la conexión y la recepción en la plataforma.
+
+Al **Transmitir** a 1080p sin grabación simultánea en esa salida, Broadcast reserva 650 ms para iniciar CUDA si la comprobación local de H.264 y NVDEC lo permite. Ambas salidas se preparan en paralelo. Puedes cancelar durante el inicio. En **Ver registro**, compara el conteo al superar tres segundos con los totales al detener cada salida. La diferencia indica cuántos duplicados y descartes se sumaron después de la primera muestra.
+
+El indicador de fps del directo descuenta las repeticiones que informa FFmpeg y mide el tiempo transcurrido con un reloj independiente del audio. Se actualiza en intervalos de unos tres segundos. Una ráfaga de recuperación no puede elevar la lectura por encima de la cadencia de video sin repetir. El promedio final del registro describe el video codificado. Para localizar una pausa breve revisa también el contador de duplicados, los avisos de congestión y el intervalo máximo del compositor.
+
+En la ruta acelerada de **Transmitir** a 1080p, FFmpeg espacia los cuadros según las marcas de tiempo del video antes de codificar. Esto puede aumentar la espera hasta ver el primer cuadro. **Grabar y transmitir** conserva una cola independiente que permite recuperar el retraso sin frenar la escritura del archivo.
 
 ## Dependencias
 

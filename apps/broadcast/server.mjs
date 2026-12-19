@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bitrates, uploadKbps, videoRateKbps } from './web/stream-rate.mjs';
 import { deliveryInput } from './delivery-input.mjs';
+import { streamClock } from './stream-clock.mjs';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
 import { createTabFocus } from './tab-focus.mjs';
@@ -34,12 +35,19 @@ const bundled = join(root, '../potaje-clipper/.tools/ffmpeg/bin/ffmpeg.exe');
 const ffmpeg = process.env.MASTERREC_FFMPEG || (existsSync(bundled) ? bundled : 'ffmpeg');
 const available = spawnSync(ffmpeg, ['-version'], { windowsHide: true, timeout: 5000 }).status === 0;
 const probeOptions = { windowsHide: true, timeout: 5000 };
+const timingTrace = process.env.MASTERREC_TEST_TIMING === '1';
 const h264Probe = available && spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=1920x1080:rate=30',
   '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'h264', 'pipe:1'], probeOptions);
 const nvenc = h264Probe?.status === 0;
 const cudaDecode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'];
-const nvdec = nvenc && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f', 'h264', '-i', 'pipe:0',
-  '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { ...probeOptions, input: h264Probe.stdout }).status === 0;
+const earlyCuda = ['-init_hw_device', 'cuda=streamGPU:0', ...cudaDecode, '-hwaccel_device', 'streamGPU'];
+// Keep the pacing filter on the GPU path without downloading surfaces. If
+// this FFmpeg lacks the filter, probe standard NVDEC independently.
+const videoPacing = ['-vf', 'realtime=limit=12', '-af', 'arealtime=limit=12'];
+const canDecode = (options, filters = []) => nvenc && spawnSync(ffmpeg, ['-v', 'error', ...options, '-f', 'h264', '-i', 'pipe:0',
+  ...filters, '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'], { ...probeOptions, input: h264Probe.stdout }).status === 0;
+const earlyDecode = canDecode(earlyCuda, videoPacing);
+const nvdec = earlyDecode || canDecode(cudaDecode);
 const cudaScale = nvdec && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f', 'h264', '-i', 'pipe:0',
   '-vf', 'scale_cuda=1280:720:interp_algo=bicubic', '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'],
   { ...probeOptions, input: h264Probe.stdout }).status === 0;
@@ -63,6 +71,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/stream-rate.mjs': ['stream-rate.mjs', 'text/javascript'],
   '/alert-placement.mjs': ['alert-placement.mjs', 'text/javascript'],
   '/ticker.mjs': ['ticker.mjs', 'text/javascript'],
+  '/social-handle.mjs': ['social-handle.mjs', 'text/javascript'],
   '/titles.mjs': ['titles.mjs', 'text/javascript'],
   '/sequences.mjs': ['sequences.mjs', 'text/javascript'],
   '/desk.mjs': ['desk.mjs', 'text/javascript'],
@@ -232,7 +241,14 @@ async function start(req) {
   });
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostats', '-progress', 'pipe:2', '-nostdin'];
   if (record) args.push('-n');
-  if (camera || input === 'mp4') args.push('-probesize', '32768', '-analyzeduration', '0');
+  const paceVideo = earlyDecode && gpuDecode && streamQuality === 1080;
+  const prepareGpu = paceVideo && !record;
+  const needsProbe = camera || input === 'mp4';
+  const probe = ['-probesize', '32768', '-analyzeduration', '0'];
+  // Let the paced reader see beyond the first one-second MP4 fragment.
+  // This is an analysis budget, not a fixed delay for the recording writer.
+  const videoProbe = ['-probesize', '8000000', '-analyzeduration', '1250000'];
+  if (needsProbe) args.push(...(prepareGpu ? videoProbe : probe));
   if (cameraH264) args.push('-r', '30');
   if (camera) args.push('-threads', '2', '-filter_threads', '1', '-flags', 'low_delay');
   const color = camera ? ':in_range=auto:out_range=tv:in_color_matrix=auto:out_color_matrix=bt709' : '';
@@ -241,8 +257,12 @@ async function start(req) {
   const streamArgs = separateRecording && destinations.length ? [...args] : args;
   // Pace MediaRecorder bursts only on the RTMP reader, never on the MKV writer.
   if (destinations.length && input === 'mp4') {
-    streamArgs.splice(inputArgument, 0, '-readrate', '1', '-readrate_initial_burst', '0.25',
-      '-readrate_catchup', separateRecording ? '1.25' : '1.1', ...(gpuDecode ? [...cudaDecode, '-threads', '2'] : []));
+    if (paceVideo && separateRecording) streamArgs.splice(inputArgument - probe.length, probe.length, ...videoProbe);
+    // A backlog may predate FFmpeg's first packet, before its catch-up clock
+    // starts. Give the independent delivery pipe headroom to drain it live.
+    if (!paceVideo) streamArgs.splice(inputArgument, 0, '-readrate', separateRecording ? '1.1' : '1',
+      '-readrate_initial_burst', '0.25', '-readrate_catchup', separateRecording ? '1.25' : '1.1');
+    if (gpuDecode) streamArgs.splice(inputArgument, 0, ...(prepareGpu ? earlyCuda : cudaDecode), '-threads', '2');
   }
   if (copyRecording) {
     args.push('-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
@@ -256,7 +276,8 @@ async function start(req) {
     const [outWidth, outHeight] = destinations.length ? sizes[format][streamQuality] : [width, height];
     streamArgs.push('-map', '0:v:0');
     if (gpuDecode) {
-      if (streamQuality !== quality) streamArgs.push('-vf', `scale_cuda=${outWidth}:${outHeight}:interp_algo=bicubic`);
+      if (prepareGpu) streamArgs.push(...videoPacing);
+      else if (streamQuality !== quality) streamArgs.push('-vf', `scale_cuda=${outWidth}:${outHeight}:interp_algo=bicubic`);
       streamArgs.push('-aspect', format === 'horizontal' ? '16:9' : '9:16');
     } else {
       const filter = streamQuality < quality ? 'bicubic' : 'fast_bilinear';
@@ -266,18 +287,19 @@ async function start(req) {
       args.push('-an', '-fps_mode', 'passthrough', '-c:v', 'rawvideo', '-threads:v', '1', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1');
     } else {
       streamArgs.push('-r', String(programFps), '-map', '0:a:0?', '-g', String(keyframeFrames));
+      if (destinations.length) streamArgs.push('-fps_mode:v', 'cfr');
       if (!gpuDecode) streamArgs.push('-pix_fmt', 'yuv420p');
+      if (timingTrace && destinations.length) streamArgs.push('-stats_mux_pre:v', 'pipe:1',
+        '-stats_mux_pre_fmt:v', '{n},{t},{ti},{ni}', '-stats_mux_pre:a', 'pipe:1',
+        '-stats_mux_pre_fmt:a', 'a,{n},{t}');
       configureH264(streamArgs, { bitrate, kick, destinations, path });
     }
   }
-  const child = spawn(ffmpeg, args, { stdio: ['pipe', camera ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
-  const delivery = streamArgs !== args
-    ? spawn(ffmpeg, streamArgs, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
-    : null;
+  const child = spawn(ffmpeg, args, { stdio: ['pipe', camera || (timingTrace && !record) ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
   const initiated = Date.now();
   const session = { id, format, camera, cameraH264, child, file, active: true, state: 'starting', last: initiated, initiated, sequence: 0,
     targets: destinations, failedTargets: new Set(), frames: 0, duplicate: 0, dropped: 0,
-    delivery,
+    delivery: null,
     streamQuality: destinations.length ? streamQuality : undefined,
     uploadKbps: uploadKbps(videoKbps, destinations.length) };
   const bridge = camera ? openVirtualCamera(width, height, {
@@ -310,8 +332,22 @@ async function start(req) {
     log.record('target_failed', { format, platform: providers[index], target: index + 1 });
   }
   function observeOutput(process, primary) {
+    const live = !camera && (!primary || !record);
+    const clock = live && streamClock();
+    const trace = timingTrace && live;
+    if (trace) {
+      let remainder = '';
+      process.stdout.on('data', chunk => {
+        const lines = (remainder + chunk).split(/\r?\n/);
+        remainder = lines.pop();
+        for (const line of lines) {
+          if (line.startsWith('a,')) console.log('audio', format, Date.now(), line.slice(2));
+          else console.log('video', format, Date.now(), line);
+        }
+      });
+    }
     const stats = primary ? session : (session.deliveryStats = { frames: 0, duplicate: 0, dropped: 0 });
-    let sample;
+    let sample, startupReported = false;
     let mediaUs = 0, previousUs = 0, previousFrames = 0;
     process.stdin.on('error', () => {});
     process.stderr.setEncoding('utf8');
@@ -328,12 +364,27 @@ async function start(req) {
           stats[{ frame: 'frames', dup_frames: 'duplicate', drop_frames: 'dropped' }[stat[1]]] = value;
         }
         if (!camera && line.startsWith('progress=') && stats.lastVideo) {
+          if (live) {
+            const time = performance.now();
+            const { rate, intervalRate } = clock(time, stats.frames, stats.duplicate);
+            if (rate !== undefined) stats.fps = Math.round(rate);
+            if (intervalRate !== undefined) log.record('stream_rate', { format, fps: intervalRate });
+            if (trace) console.log('sample', format, Date.now(), mediaUs, stats.frames, stats.duplicate, stats.dropped, time, rate ?? '-');
+            const videoMs = stats.frames * 1000 / programFps;
+            if (stats.frames) stats.average = programFps * (stats.frames - stats.duplicate) / stats.frames;
+            if (!startupReported && videoMs >= 3000) {
+              startupReported = true;
+              log.record('stream_startup', { format, frames: stats.frames, duplicate: stats.duplicate,
+                dropped: stats.dropped, gap: Math.round(videoMs) });
+            }
+            continue;
+          }
           // MP4 fragments arrive in batches. Measure the timeline rather than IPC bursts.
           const now = mediaUs / 1000;
           const unique = stats.frames - stats.duplicate;
           if (mediaUs > 0) stats.average = unique * 1e6 / mediaUs;
           if (mediaUs - previousUs >= 10000000) {
-            log.record(primary && record ? 'recording_rate' : 'stream_rate',
+            log.record('recording_rate',
               { format, fps: (unique - previousFrames) * 1e6 / (mediaUs - previousUs) });
             previousUs = mediaUs;
             previousFrames = unique;
@@ -371,7 +422,14 @@ async function start(req) {
     });
   }
   observeOutput(child, true);
-  if (delivery) {
+  function startDelivery(paced) {
+    // Only the independent delivery reader can start with a queue of media.
+    // Anchoring realtime to an already delayed input would preserve that lag.
+    if (paced) streamArgs.splice(streamArgs.indexOf('-c:a'), 0, ...videoPacing);
+    else if (paceVideo) streamArgs.splice(inputArgument, 0, '-readrate', '1.1',
+      '-readrate_initial_burst', '0.25', '-readrate_catchup', '1.25');
+    const delivery = spawn(ffmpeg, streamArgs, { stdio: ['pipe', timingTrace ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
+    session.delivery = delivery;
     observeOutput(delivery, false);
     session.deliveryInput = deliveryInput(delivery.stdin, event => {
       session.buffering = event === 'delivery_buffering';
@@ -392,10 +450,30 @@ async function start(req) {
       done();
     }));
   }
+  if (streamArgs !== args) {
+    if (!paceVideo) startDelivery(false);
+    else {
+      // The first write may contain only the MP4 header. Hold at most that
+      // one block for the delivery reader. The MKV writer never waits for it.
+      let first;
+      session.prepareDelivery = chunk => {
+        if (!first && chunk) {
+          first = chunk;
+          return;
+        }
+        session.prepareDelivery = null;
+        if (!first) return;
+        startDelivery(Date.now() - initiated < 3000);
+        session.deliveryInput.push(first);
+        if (chunk) session.deliveryInput.push(chunk);
+      };
+    }
+  }
   child.once('exit', () => { decoderClosed = true; });
   session.closed = new Promise(done => {
     child.once('close', async code => {
       decoderClosed = true;
+      session.prepareDelivery = null;
       const cameraExit = bridge ? await bridge.finish() : 0;
       if (session.delivery) {
         if (!session.closing) session.delivery.kill();
@@ -406,6 +484,13 @@ async function start(req) {
       session.active = false;
       session.targets = [];
       session.last = Date.now();
+      // FFmpeg reports EOF on an intentionally empty input. The cancellation
+      // was already logged and no stream or recording was produced.
+      if (session.cancelledBeforeInput) {
+        session.state = 'finished';
+        done();
+        return;
+      }
       session.state = code === 0 && cameraExit === 0 && session.closing && !session.message ? 'finished' : 'failed';
       if (session.state === 'failed' && !session.message) {
         session.message = camera ? 'Se interrumpió OBS Virtual Camera.' :
@@ -424,6 +509,9 @@ async function start(req) {
   });
   try {
     await Promise.all([spawned, bridge?.ready]);
+    // Let the driver create its context before Chromium starts the media clock.
+    // Limit the lead time to native 1080p streaming. Never delay a recording.
+    if (prepareGpu) await Promise.race([session.closed, new Promise(resolve => setTimeout(resolve, 650))]);
   } catch (error) {
     child.kill();
     await session.closed;
@@ -463,6 +551,7 @@ async function stop(session) {
   if (session.active && !session.closing) {
     session.closing = true;
     session.state = 'stopping';
+    session.prepareDelivery?.();
     session.child.stdin.end();
     session.deliveryInput?.end();
     const deadline = setTimeout(() => session.child.kill(), 12000);
@@ -470,6 +559,28 @@ async function stop(session) {
   }
   await session.closed;
   return summary(session);
+}
+
+let projectorHost;
+function openProjectorHost({ id, width, inset, border }) {
+  if (process.platform !== 'win32' || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
+      ![720, 1080].includes(width) || !Number.isInteger(inset) || inset < 0 || inset > 512 ||
+      !Number.isInteger(border) || border < 0 || border > 64) throw new RequestError(400, 'Ventana incompatible.');
+  if (projectorHost) throw new RequestError(409, 'Cierra la ventana sin bordes anterior.');
+  return new Promise((resolve, reject) => {
+    const child = projectorHost = spawn(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'vertical-window.ps1'),
+        id, String(width), String(inset), String(border)], { windowsHide: true, stdio: ['ignore','pipe','ignore'] });
+    const fail = () => reject(new RequestError(503, 'Windows no pudo preparar la ventana sin bordes.'));
+    const timeout = setTimeout(() => { fail(); child.kill(); }, 12000);
+    let message = '';
+    child.stdout.on('data', chunk => {
+      message += chunk;
+      if (message.includes('READY')) { clearTimeout(timeout); resolve(child.pid); }
+    });
+    child.once('error', fail);
+    child.once('close', () => { projectorHost = null; clearTimeout(timeout); fail(); });
+  });
 }
 
 const server = createServer(async (req, res) => {
@@ -495,6 +606,10 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
+    if (route === '/api/vertical-window' && req.method === 'POST') {
+      const pid = await openProjectorHost(JSON.parse((await body(req, 1024)).toString()));
+      return json(res, 200, { pid });
+    }
     if (route === '/api/recording-folder' && req.method === 'POST') {
       try { return json(res, 200, { folder: await pickRecordingFolder() }); }
       catch { throw new RequestError(400, 'Escribe la ruta de la carpeta manualmente.'); }
@@ -637,6 +752,8 @@ const server = createServer(async (req, res) => {
       const sample = data.length ? JSON.parse(data.toString()) : null;
       const reasons = ['both', 'single', 'preview', 'clip', 'camera', 'cancel', 'startup', 'capture', 'transfer', 'encoder'];
       const reason = reasons.includes(sample?.reason) ? sample.reason : 'unknown';
+      if (reason === 'cancel' && session.active && !session.closing && !session.writing &&
+          !session.sequence && !session.file && !session.camera) session.cancelledBeforeInput = true;
       log.record('stop_' + reason, { format: session.format });
       if (data.length) {
         if (Number.isSafeInteger(sample?.maxFrameGap) && sample.maxFrameGap > 0) {
@@ -659,7 +776,9 @@ const server = createServer(async (req, res) => {
       session.writing = true;
       try {
         const chunk = await body(req, 8 * 1024 * 1024);
-        session.deliveryInput?.push(chunk);
+        if (!session.active || session.closing) throw new RequestError(409, 'La salida dejó de recibir video.');
+        if (session.prepareDelivery) session.prepareDelivery(chunk);
+        else session.deliveryInput?.push(chunk);
         await new Promise((ok, fail) => session.child.stdin.write(chunk, error => error ? fail(error) : ok()));
         session.sequence += 1;
         session.last = Date.now();

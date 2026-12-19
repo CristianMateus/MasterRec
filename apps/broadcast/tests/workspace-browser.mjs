@@ -119,6 +119,64 @@ try {
   await requests.first().locator('[title=Quitar]').click();
   await requests.first().locator('[title=Quitar]').click();
   assert.equal(await requests.count(), 0);
+  await p.click('#open-sources');
+  await p.selectOption('#source-scope', 'both');
+  await p.click('[data-add=social]');
+  assert.equal(await p.inputValue('#social-platform'), 'kick');
+  assert.ok(await p.isDisabled('#social-apply'));
+  const hasKick = () => p.locator('.program-canvas').evaluateAll(items => items.map(canvas => {
+    const vertical = canvas.height > canvas.width;
+    const data = canvas.getContext('2d').getImageData(
+      canvas.width * (vertical ? .26 : .14) - 3, canvas.height * (vertical ? .12 : .108) - 3, 6, 6).data;
+    return data.some((v,i) => i % 4 === 1 && v > 240 && data[i-1] < 110 && data[i+1] < 45);
+  }));
+  await p.fill('#social-user', 'https://example.org');
+  assert.ok(await p.isDisabled('#social-apply'));
+  await p.fill('#social-user', 'canal_prueba');
+  assert.deepEqual(await hasKick(), [false, false]);
+  await p.click('#social-apply');
+  await p.waitForTimeout(200);
+  assert.deepEqual(await hasKick(), [true, true]);
+  assert.equal(await p.inputValue('#social-user'), '@canal_prueba');
+  if (process.env.SOCIAL_PREVIEW) {
+    const uri = await p.locator('#social-preview').evaluate(canvas => canvas.toDataURL());
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(folder, 'social.png'), Buffer.from(uri.split(',')[1], 'base64'));
+  }
+  await p.selectOption('#social-platform', 'youtube');
+  assert.deepEqual(await hasKick(), [true, true]);
+  await p.click('#social-apply');
+  await p.waitForTimeout(200);
+  assert.deepEqual(await hasKick(), [false, false]);
+  await p.click('#undo-layout');
+  await p.selectOption('#layer-scope', 'vertical');
+  await p.waitForTimeout(200);
+  assert.deepEqual(await hasKick(), [false, true]);
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.scenes
+    .some(scene => scene.layers.some(l => l.kind === 'social' && l.text === '@canal_prueba' &&
+      l.boxes.vertical.socialPlatform === 'kick' && !l.boxes.horizontal.included)));
+  await p.reload();
+  await p.waitForSelector('#scenes option', { state: 'attached' });
+  await p.selectOption('#edit-format', 'vertical');
+  await p.locator('#sources .source').filter({hasText:'Redes sociales'}).click();
+  assert.equal(await p.inputValue('#social-user'), '@canal_prueba');
+  assert.equal(await p.inputValue('#social-platform'), 'kick');
+  assert.deepEqual(await hasKick(), [false, true]);
+  const opened = p.waitForEvent('popup');
+  await p.click('.vertical-window:visible');
+  const popup = await opened;
+  await p.click('#copy-scene');
+  await p.fill('#scene-name', 'Solo horizontal');
+  await p.setChecked('#scene-horizontal', true);
+  await p.setChecked('#scene-vertical', false);
+  await p.click('#scene-form [type=submit]');
+  await p.waitForFunction(() => document.querySelector('[data-format=vertical] .program-status').textContent.includes('En programa'));
+  await p.waitForTimeout(750);
+  assert.ok(await popup.locator('canvas').evaluate(canvas => {
+    const data = canvas.getContext('2d').getImageData(canvas.width*.26-3,canvas.height*.12-3,6,6).data;
+    return data.some((v,i) => i%4 === 1 && v>240 && data[i-1]<110 && data[i+1]<45);
+  }));
+  await popup.close();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

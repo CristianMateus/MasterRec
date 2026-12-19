@@ -10,6 +10,7 @@ const messages = {
   output_requested: 'Se solicitó iniciar una salida.',
   output_invalid: 'No se pudo preparar la salida con los ajustes indicados.',
   output_active: 'El codificador empezó a enviar fotogramas.',
+  stream_startup: 'Acumulado del codificador del directo al alcanzar tres segundos de video.',
   recording_rate: 'Ritmo reciente del archivo según los tiempos de FFmpeg.',
   stream_rate: 'Ritmo reciente del codificador del directo antes de RTMP, sin duplicados.',
   preview_rate: 'Promedio de la vista previa mientras Broadcast estuvo visible.',

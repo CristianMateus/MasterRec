@@ -188,3 +188,143 @@ Con Node 24, Edge, NVENC y NVDEC se ejecutaron las siguientes variantes de `node
 | `--tab --burst --sustained` | Una retención de 6,5 segundos activó la cola de recuperación. En unos 144 segundos se obtuvieron 29,9 fps por grabación y 30 fps en el receptor. |
 
 El promedio no describe todos los tirones. En la prueba de 30 minutos los archivos tuvieron intervalos iniciales de hasta 472 ms entre imágenes, y más adelante hasta 112 ms. El receptor mantuvo intervalos de 33–34 ms incluyendo repeticiones. La prueba doble tuvo lecturas breves de 25–26 fps en el codificador. No se validaron sesiones de dos horas, destinos públicos ni las condiciones de subida del operador.
+
+### Rendimiento a 1080p30 · 18 de diciembre de 2026
+
+El reloj de producción y las salidas limpias siguen a 30 fps. Mientras haya una salida activa, la orientación que queda solo en el editor se dibuja al tamaño visible ajustado a la densidad de pantalla. Con emisión normal se actualiza unas 7,5 veces por segundo, frente a 15 antes. Si el compositor detecta una pausa de al menos 100 ms o dos de al menos 50 ms en un segundo, durante dos segundos la vista del directo apunta a 10 fps y la de la orientación en espera a 5. Se cuentan pinturas efectivas del editor para evitar que una actualización tardía deje una vista sin refrescar. Sin salidas se conserva la edición a resolución completa.
+
+Se mantuvo la composición compartida por orientación, la captura de Chromium y la separación de grabación y entrega mediante FFmpeg. La política de cadencia se prueba en video-profile.mjs. studio.mjs todavía concentra la interacción, las escenas, el dibujo y la vida de las sesiones. Conviene separar el planificador de las sesiones antes de cambiar el reloj o introducir otro codificador.
+
+Ensayo en Ryzen 5 3400G, 8 hilos, GTX 1660 SUPER, NVDEC y NVENC, Edge y Node 24.22.3. Desde la raíz se ejecutó `node apps/broadcast/tests/load-browser.mjs --tab --minute` con pestaña y capturadora sintéticas, ventana vertical, dos MKV y un receptor local horizontal a 5500 kb/s de video. El punto de partida fue `e16af44` con la misma instrumentación.
+
+| Medida | Inicial | Con ajuste |
+| --- | ---: | ---: |
+| CPU de Edge en una muestra de 6 s | 16,5 % | 16,7 % |
+| FPS del receptor, incluidas repeticiones | 30,0 | 30,0 |
+| Duplicados / descartados del codificador | 7 / 0 | 7 / 0 |
+| Pausa máxima del compositor | 63 ms | 67 ms |
+| Intervalo máximo MKV horizontal / vertical | 199 / 232 ms | 238 / 271 ms |
+| Intervalo máximo RTMP local | 34 ms | 34 ms |
+
+Una muestra por versión no demuestra ahorro de CPU con ambas orientaciones activas. La CPU se calcula con el tiempo de los procesos de Edge presentes al principio y al final, dividido entre el tiempo transcurrido y los procesadores lógicos. Incluye las fuentes sintéticas del navegador y excluye Node, FFmpeg y GPU. Los intervalos se calculan ordenando las marcas de presentación de video. No detectan imágenes idénticas con marcas distintas.
+
+Con `node apps/broadcast/tests/load-browser.mjs --vertical-voice` el editor horizontal en espera usó 576 × 324 en lugar de 1920 × 1080, un 91 % menos de píxeles por dibujo. Edge registró 9,3 % de CPU en esa muestra. El receptor vertical entregó 30 fps y la pausa máxima del compositor fue de 46 ms. Es una carga distinta. Queda por medir con juego, capturadora física, conexión externa y otros equipos.
+
+Como prueba aislada de CPU, `ffmpeg -benchmark -f lavfi -i testsrc2=size=1920x1080:rate=30 -frames:v 300 -an -c:v libx264 -preset ultrafast -tune zerolatency -g 60 -keyint_min 60 -sc_threshold 0 -b:v 5500k -maxrate 5500k -bufsize 5500k -f null -` tardó 1,22 s y comunicó 167176 KiB de memoria máxima. Esta prueba excluye la captura, el navegador, el audio y la red.
+
+Se comprobó además la entrada física por separado, con permiso, sin audio, sin guardar imágenes y sin emitir. `ffmpeg -hide_banner -list_options true -f dshow -i "video=USB2 Video"` anunció a 1080p un máximo de 50 fps MJPEG y 10 fps YUY2 en la conexión probada. DirectShow entregó 751 cuadros MJPEG en unos 25 s a 1080p30. En otra muestra de 25 s, Edge con las restricciones de Broadcast recibió 750 cuadros, sin descartes y con un intervalo máximo de 33,5 ms en los tiempos de presentación. La cadencia de la pista no garantiza movimiento nuevo en cada cuadro ni mide el recorrido completo hasta una plataforma.
+
+Las pruebas de carga simulan el contador de entrada USB con el reloj de la fuente sintética cuando la pista de canvas carece de estadísticas. Sirve para comprobar el indicador. Los tiempos de los archivos y del receptor se miden en las salidas reales de FFmpeg. Para repetir desde la raíz usa `node --test apps/broadcast/tests/*.test.mjs` y ejecuta por separado `node apps/broadcast/tests/load-browser.mjs` con `--vertical-voice`, `--tab --dual --voices` y `--recover --720`. Este último caso recuperó el receptor sin cortar las dos grabaciones a 1080p.
+
+### Inicio de dos emisiones sin grabación
+
+En 1080p30 H.264 nativo se crea un contexto CUDA con nombre antes de recibir el primer fragmento. Se da al controlador una ventaja de 650 ms sobre el inicio del reloj de MediaRecorder. Es un margen empírico, sin señal de disponibilidad del controlador. Si falla la prueba del contexto con nombre se vuelve a probar NVDEC convencional. Las grabaciones, la cámara virtual y el escalado conservan sus tiempos de arranque.
+
+En muestras cortas de 15 s con la capturadora y dos receptores locales, el arranque original produjo 6 duplicados por formato. Preparar CUDA sin margen produjo 12. Con 650 ms se observaron 3 por formato y con 1100 ms también 3. Se eligió el menor de los dos márgenes. Son observaciones individuales y la duración de video fue algo menor al añadir la espera. No se extrapolan a otros controladores.
+
+Para verificar el inicio de las dos salidas sin equipo físico ejecuta `node apps/broadcast/tests/load-browser.mjs --streams-only --voices`. La prueba retiene la respuesta de inicio, cancela antes del primer fragmento, comprueba que el navegador no envió datos y vuelve a abrir ambas orientaciones. El indicador de arranque toma el primer informe de FFmpeg con al menos tres segundos de contenido. Incluye la duración exacta de esa muestra en milisegundos. El tiempo de espera de CUDA queda fuera de esa duración.
+
+### Ensayo con consola y dos receptores locales · 18 de diciembre de 2026
+
+Durante 600 segundos desde el clic se alternaron cada 30 s tres escenas de una copia temporal del proyecto, con 19 cambios. Se conservaron encuadres, imágenes, cinta, ruleta y capa de chat sin conexión externa. Se excluyeron avatar, micrófono, sonido de la consola y servicios externos. Se usó una sola pista USB2 Video y dos salidas H.264 NVDEC/NVENC de 5500 kb/s de video cada una. Los receptores en 127.0.0.1 descartaron el contenido sin guardarlo. La prueba no midió internet, los servidores de las plataformas ni el recorrido audiovisual completo.
+
+| Medida | Horizontal | Vertical |
+| --- | ---: | ---: |
+| Tamaño recibido | 1920 × 1080 | 1080 × 1920 |
+| Duración recibida | 599,321 s | 599,287 s |
+| Cuadros recibidos | 17.979 | 17.978 |
+| FPS con repeticiones | 29,999 | 29,999 |
+| FPS sin duplicados según FFmpeg | 29,99 | 29,99 |
+| Duplicados / descartados de FFmpeg | 5 / 0 | 4 / 0 |
+| Pausas del compositor ≥ 50 ms | 1 de 51 ms | 1 de 52 ms |
+| Muestras del indicador por debajo de 29 fps | 15 de 119 | 0 de 119 |
+| Mínimo del indicador | 25 fps | 30 fps |
+
+La pista física acumuló 5 descartes en Edge. En dos muestras de 12 s el servidor usó 0,47 % y 0,15 % de CPU, con 78 y 82 MiB privados. Edge usó 12,17 % y 12,87 %, y los cuatro procesos FFmpeg juntos 4,37 % y 4,27 %. Playwright, independiente del servidor, pasó de 1156 a 1957 MiB privados durante el ensayo. No se verificó la estabilidad de memoria durante varias horas.
+
+El indicador de ese ensayo usaba diferencias de cuadros únicos y de `out_time_us` de FFmpeg. Ese reloj puede avanzar con el audio antes de que se contabilice un lote de video. No se guardaron tiempos individuales de paquetes para aquella prueba con la consola. La métrica de inicio se incorporó durante el ensayo y se verificó después con fuentes sintéticas. En esa prueba, al superar tres segundos se contaron 4 duplicados horizontales y 3 verticales, frente a 4 y 4 al finalizar. Ambos archivos de recepción sintética tuvieron intervalos máximos de 34 ms entre marcas de presentación, incluidas repeticiones.
+
+### Verificación del reloj del directo
+
+Se reprodujo una lectura falsa con 77 paquetes únicos. El reloj conjunto avanzó 3029 ms mientras transcurrían 2562 ms. El cálculo anterior indicó 25,42 fps. La separación de las marcas de video correspondía a 30 fps y la entrega observada antes del multiplexado fue de 30,05 fps. No se pueden reconstruir las quince lecturas iniciales sin sus tiempos individuales.
+
+El directo solicita explícitamente 30 fps constantes. Cada informe usa la diferencia de cuadros menos la diferencia de duplicados. El divisor es el mayor entre el tiempo monotónico transcurrido y la duración de esos cuadros a 30 fps. Así, 75 cuadros en tres segundos y 90 cuadros con 15 repeticiones en tres segundos producen 25 fps en ambos casos. La interfaz usa ventanas de al menos tres segundos, el registro de al menos diez. La media final mide los cuadros sin duplicar por segundo de video. El archivo conserva su propia medición. Los contadores de FFmpeg no identifican imágenes visualmente iguales producidas por la fuente.
+
+Se repitió el ensayo con el Play, sin grabar ni capturar audio, con las tres escenas en perfil temporal y dos receptores en el mismo PC. Se midieron dos cosas distintas. Las marcas de presentación determinan el ritmo de reproducción y la hora de llegada indica si los paquetes se acumulan y salen juntos.
+
+| Ensayo con consola | Horizontal | Vertical |
+| --- | ---: | ---: |
+| 180 s antes de regular el envío, paquetes por salida | 5378 | 5378 |
+| Bajadas falsas del cálculo anterior en esa muestra | 6 | 0 |
+| Mayor intervalo antes del multiplexado tras los primeros 3 s | 194 ms | 969 ms |
+| 75 s con regulación, paquetes por salida | 2229 | 2229 |
+| Mayor intervalo antes del multiplexado tras los primeros 3 s | 61 ms | 61 ms |
+| Mayor intervalo observado en el receptor local | 80 ms | 79 ms |
+| Mayor separación entre marcas de presentación del receptor | 34 ms | 34 ms |
+| Duplicados / descartados del codificador | 4 / 0 | 4 / 0 |
+
+En la segunda muestra el cálculo anterior habría producido tres falsas bajadas por formato. Las 14 lecturas de interfaz por formato marcaron 30 fps. Tres de los cuatro duplicados de cada salida ocurrieron al inicio. No hubo pausas del compositor de 50 ms o más. La primera notificación de progreso del receptor tardó unos 6,1 s desde el clic, frente a 5,3–5,5 s en la primera muestra. El tiempo hasta esa notificación incluye el análisis inicial del receptor. Las muestras tienen distinta duración y no miden la latencia de una plataforma pública.
+
+La prueba de 75 s usó el [filtro realtime de FFmpeg](https://ffmpeg.org/ffmpeg-filters.html) en la ruta de transmisión H.264 a 1080p con CUDA comprobada. Otra ejecución sintética mostró pausas de hasta 356 ms al limitar a la vez el lector de entrada y el video. La versión posterior regula solo el video en esa ruta. El límite de 12 s del filtro permite conservar la referencia temporal ante retrasos cortos.
+
+Al grabar y transmitir, el escritor MKV sigue recibiendo todos los bloques de inmediato. La entrega independiente espera el segundo bloque porque el primero puede contener solo la cabecera MP4. Si el segundo llega antes de tres segundos desde el inicio, se regula el video. Si ya hay retraso al arrancar se permite al lector MP4 consumir a 1,1 veces el ritmo normal y recuperar a 1,25 veces. En esa recuperación pueden salir paquetes agrupados. Se conserva el orden de los bloques. La parada también entrega un primer bloque pendiente.
+
+Para repetir desde la raíz, usa Node 24, Edge, Playwright y el FFmpeg incluido. Ejecuta por separado
+
+```powershell
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/load-browser.mjs --streams-only --voices --timing --minute
+node apps/broadcast/tests/load-browser.mjs --burst --sustained --timing
+node apps/broadcast/tests/load-browser.mjs --dual --voices --timing
+node apps/broadcast/tests/load-browser.mjs --tab --recover --720
+```
+
+La opción de prueba `--timing` activa [estadísticas de paquetes de FFmpeg](https://ffmpeg.org/ffmpeg.html) y guarda tiempos y contadores en `timing.txt` junto a la recepción sintética. Se compara cada ventana con los paquetes correspondientes mediante el índice del cuadro de entrada. En la prueba de doble transmisión acelerada sin cortes se detectan intervalos de 250 ms o más después de los tres primeros segundos, tanto antes del multiplexado como en el receptor. El ensayo de ráfaga exige que la cola se recupere antes de pulsar detener.
+
+### Comparación directa con el respaldo e16af44
+
+Se extrajo el commit a un directorio temporal. Las dos versiones se ejecutaron en serie con el mismo equipo, prueba sintética de un minuto, dos emisiones 1080p30, ventana vertical, sin grabación en Broadcast y dos receptores locales. Se midió la llegada de paquetes con la salida framecrc de FFmpeg y un reloj monotónico tras los primeros 90 paquetes. Una versión intermedia produjo esperas verticales de hasta 544 ms. Se amplió el presupuesto de análisis de la entrada del directo acelerado hasta 1,25 s de contenido y 8 MB para que pueda leer más allá del primer fragmento. Se mantuvo el análisis original del archivo local.
+
+| Medida de la última comparación | e16af44 | Revisión |
+| --- | ---: | ---: |
+| FPS recibidos por orientación | 30,0 | 30,0 |
+| Duplicados horizontal / vertical | 7 / 7 | 5 / 5 |
+| Descartes de FFmpeg | 0 | 0 |
+| Mayor espera horizontal | 105 ms | 71 ms |
+| Mayor espera vertical | 104 ms | 77 ms |
+| Separación máxima entre marcas de presentación | 34 ms | 34 ms |
+| CPU de Edge, muestra de 6 s | 13,2 % | 13,7 % |
+| Duración recibida | 65,287 s | 64,421 s |
+
+La duración incluye el tiempo que tarda la prueba en comprobar que ambas salidas están activas. Las cifras de CPU corresponden a una muestra por versión y varían entre ensayos. No se demostró una reducción del uso de CPU. Las esperas son locales y no miden la red del operador ni el reproductor de una plataforma.
+
+En una revisión intermedia, el receptor llegó a esperar 558 ms aunque los cuadros de video llegaban al multiplexador con separaciones de hasta 64 ms. Se añadió regulación del audio con arealtime junto con realtime para el video. La columna de revisión recoge la última ejecución sin instrumentación interna adicional. Los ensayos anteriores con el Play preceden a estos últimos ajustes.
+
+Las tres verificaciones sintéticas posteriores con estadísticas por paquete cubrieron doble directo durante un minuto, doble directo con voz y doble grabación con voz y emisión. Los seis archivos de recepción tuvieron separaciones máximas de 34 ms entre marcas de video y 22 ms entre marcas AAC. El audio antes del multiplexado aún se procesó en lotes, con intervalos de hasta 868 ms. Los receptores tuvieron esperas máximas de 63 a 146 ms para el video tras el arranque. La prueba aparte de retención de 6,5 s recuperó la cola en unos 47 s mientras continuaba la emisión, con agrupaciones de paquetes de hasta 854 ms en el receptor. Persisten repeticiones al arrancar y pausas iniciales en los archivos locales.
+
+## Ventana 9:16 y usuario de redes
+
+La salida **TikTok sin bordes** reutiliza el canvas limpio como ventana hija de un contenedor WinForms. El servidor valida origen, token y dimensiones. El ayudante solo admite el título aleatorio del popup de Edge o Chrome creado por esa acción. Windows recorta la barra y los bordes fuera del contenedor. No se envían cuadros por HTTP y no se introduce otro codificador. El doble clic cambia de lado y el cierre del navegador libera el contenedor. La opción original permanece disponible para otras plataformas y para escalas de pantalla o navegadores incompatibles.
+
+Si la ventana es la única salida, Broadcast alinea las composiciones al refresco con un temporizador de respaldo. La cámara, las grabaciones y el directo conservan su reloj independiente del refresco. Si hay retrasos se reduce la frecuencia de las copias del editor. El indicador de repintados cuenta como máximo un callback de animación por cuadro compuesto. La medición no detecta contenido congelado ni confirma la recepción externa.
+
+El widget **Redes sociales** reutiliza los iconos del chat. Los borradores se mantienen fuera del proyecto hasta aplicar el texto. Para comprobar edición, deshacer, recarga, formatos y programa retenido ejecuta desde la raíz con Node 24, Playwright y Edge:
+
+```powershell
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/workspace-browser.mjs
+node apps/broadcast/tests/direction-browser.mjs
+```
+
+Para comprobar la recepción nativa abre una consola de desarrollo de Visual Studio x64 con Windows SDK 10.0.18362 o compatible. Desde la raíz en PowerShell:
+
+```powershell
+$env:WGC_PROBE = Join-Path $env:TEMP 'vertical-wgc.exe'
+cl /std:c++17 /EHsc /O2 apps/broadcast/tests/vertical-wgc.cpp windowsapp.lib user32.lib d3d11.lib "/Fo$env:TEMP\vertical-wgc.obj" "/Fe$env:WGC_PROBE"
+$env:TEST_SECONDS = '90'
+node apps/broadcast/tests/vertical-window.mjs
+```
+
+La prueba usa el puerto local 24887, Edge visible con perfil temporal y una fuente sintética. La sonda solo acepta el PID creado para esta prueba y el título del contenedor. Lee las cuatro esquinas y un marcador que cambia en cada composición. Los intervalos usan las marcas de tiempo de Windows Graphics Capture después de 1,5 s de calentamiento. El criterio de cadencia es al menos 29 composiciones distintas por segundo en promedio. También comprueba el cierre y la reapertura a 720 × 1280. No mide cuadros únicos de la capturadora física, el audio, la vista previa de TikTok ni la reproducción en red.
+
+En el Ryzen 5 3400G con GTX 1660 SUPER y pantalla horizontal de 1920 × 1080, la prueba de 90 s recibió 2698 composiciones distintas a 1080 × 1920 (29,98 fps). El percentil 95 de los intervalos fue de 50,23 ms, con dos intervalos superiores a 51 ms y un máximo de 83,47 ms. Las cuatro esquinas mostraron el color esperado. La primera medición basada en la llegada al lector incluía la espera del proceso de prueba. En ensayos exploratorios separados con getDisplayMedia en Edge se observaron solo 7 a 8 fps, aun con 30 fps de composición. Ese resultado depende del receptor. No se probó la captura en LIVE Studio ni otros niveles de escala de Windows.

@@ -255,6 +255,8 @@ label input, label select { min-width: 0; width: 100%; }
 #text-label select { max-width: 150px; }
 #sources, #layer { display: grid; gap: 8px; }
 #layer { padding-top: 12px; border-top: 1px solid var(--line); }
+#social-options { display: grid; gap: 8px; min-width: 0; }
+#social-preview { width: min(100%, 240px); height: auto; justify-self: center; }
 .source { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source[aria-pressed="true"] { border-color: var(--accent); }
 .source[draggable] { cursor: grab; user-select: none; }

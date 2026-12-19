@@ -1,6 +1,7 @@
 import { bounded, reopenCapture } from './capture-restart.mjs';
 import { plannedUpload } from './stream-rate.mjs';
 import { createTicker } from './ticker.mjs';
+import { drawHandle, handleText } from './social-handle.mjs';
 import { createSongBars } from './song-bars.mjs';
 import { createSongRequests } from './song-requests.mjs';
 import { drawTitle } from './titles.mjs';
@@ -13,7 +14,7 @@ import { liveMonitor } from './live-monitor.mjs';
 import { createVoice } from './voice.mjs';
 import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
 import { createMultimedia } from './multimedia.mjs';
-import { displayVideo, captureBitrate, programFps, framePeriod, previewStride } from './video-profile.mjs';
+import { displayVideo, captureBitrate, programFps, framePeriod, previewStride, previewDue } from './video-profile.mjs';
 import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar, createAvatarControls } from './avatar-link.mjs';
@@ -172,7 +173,8 @@ const hasProgramOutput = layout => Boolean(layout.session || layout.clipSession 
 const voice = createVoice({ save:queueSave, busy:() => [...layouts.values()].some(l => anyCapture(l) || verticalWindowOpen(l)) });
 const outputsStarting = () => [...layouts.values()].some(layout => layout.starting || layout.cameraStarting || layout.clipStarting);
 const visibleVideo = layout => ordered(layout.format).some(source =>
-  source.boxes[layout.format].visible && (isCanvasWidget(source.kind) || (isVisual(source) && source.media)));
+  source.boxes[layout.format].visible && (source.kind !== 'social' || source.text) &&
+  (isCanvasWidget(source.kind) || (isVisual(source) && source.media)));
 
 function canStartOutput(layout) {
   return canStartVideo(layout) && layout.mode.value !== 'off' && !(clipRunning(layout) && records(layout.mode.value));
@@ -697,7 +699,7 @@ function drawNowPlaying(ctx, x, y, w, h) {
 }
 
 function isCanvasWidget(kind) {
-  return ['text', 'ticker', 'chat', 'followers', 'nowPlaying', 'songRequests'].includes(kind) || isStreamTool(kind);
+  return ['text', 'social', 'ticker', 'chat', 'followers', 'nowPlaying', 'songRequests'].includes(kind) || isStreamTool(kind);
 }
 
 function paintOverlay(layout) {
@@ -945,6 +947,10 @@ for (const [format, title, ratio] of [['horizontal', 'Horizontal', '16:9'], ['ve
     layout.cameraButton.addEventListener('click', () => toggleCamera(layout));
     layout.windowButton = element.querySelector('.vertical-window');
     layout.windowButton.addEventListener('click', () => openVerticalWindow(layout));
+    layout.cleanButton = element.querySelector('.clean-window');
+    layout.cleanButton.onclick = () => openVerticalWindow(layout, true);
+    layout.closeButton = element.querySelector('.close-window');
+    layout.closeButton.onclick = () => layout.projector?.window.close();
     const check = element.querySelector('.camera-check');
     const result = element.querySelector('.camera-diagnostic');
     check.onclick = async () => {
@@ -1094,6 +1100,7 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
       source.kind === 'nowPlaying' ? (key === 'horizontal' ? { x: 4, y: 78, w: 32, h: 13 } : { x: 6, y: 68, w: 78, h: 10 }) :
       source.kind === 'songRequests' ? (key === 'horizontal' ? { x: 4, y: 29, w: 31, h: 46 } : { x: 6, y: 33, w: 76, h: 33 }) :
       source.kind === 'ticker' ? { x: 0, y: key === 'horizontal' ? 90 : 80, w: 100, h: key === 'horizontal' ? 8 : 4 } :
+      source.kind === 'social' ? (key === 'horizontal' ? { x: 4, y: 6, w: 20, h: 15 } : { x: 6, y: 9, w: 40, h: 9.5 }) :
       source.kind === 'text' ? { x: 7, y: 79, w: 86, h: 14 } :
       !ordered(key).some(isVisual) ? { x: 0, y: 0, w: 100, h: 100 } : { x: 59, y: 58, w: 36, h: 36 };
     return [key, { ...box, visible: true, fit: 'contain', crop: emptyCrop(), order: (ordered(key).at(-1)?.boxes[key].order ?? -1) + 1 }];
@@ -1258,6 +1265,11 @@ for (const button of document.querySelectorAll('[data-add]')) {
     $('#source-dialog').close();
     if (kind === 'multimedia') return multimedia.add(currentScene(), formats);
     if (kind === 'text') return addSource({ kind, name: 'Texto', text: 'Título en pantalla' }, formats);
+    if (kind === 'social') {
+      addSource({ kind, name: 'Redes sociales', text: '' }, formats);
+      $('#social-user').focus();
+      return;
+    }
     if (kind === 'ticker') return addSource({ kind, name: 'Cinta de noticias', text: '' }, formats);
     if (kind === 'nowPlaying' || kind === 'songRequests') {
       const requests = kind === 'songRequests';
@@ -2160,6 +2172,13 @@ function renderLayer() {
   $('#layer-scope').value = [...layouts.keys()].every(format => included(selected, format)) ? 'both' :
     [...layouts.keys()].find(format => included(selected, format));
   $('#text-label').hidden = selected.kind !== 'text';
+  $('#social-options').hidden = selected.kind !== 'social';
+  if (selected.kind === 'social') {
+    const draft = socialDrafts.get(currentScene())?.get(selected.id);
+    $('#social-platform').value = draft?.platform ?? box.socialPlatform ?? 'kick';
+    $('#social-user').value = draft?.user ?? selected.text ?? '';
+    previewSocial();
+  }
   $('#ticker-options').hidden = selected.kind !== 'ticker';
   if (selected.kind === 'ticker') {
     $('#ticker-text').value = tickerDrafts.get(currentScene())?.get(selected.id) ?? selected.text;
@@ -2241,6 +2260,32 @@ $('#fit').addEventListener('change', event => {
   });
   renderLayer();
 });
+const socialDrafts = new WeakMap();
+function previewSocial() {
+  const canvas = $('#social-preview');
+  const ctx = canvas.getContext('2d');
+  const text = handleText($('#social-user').value);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawHandle(ctx, $('#social-platform').value, text || '@tuusuario', 0, 0, canvas.width, canvas.height);
+  $('#social-apply').disabled = !text || /\s|[@/:]/.test(text.slice(1));
+}
+$('#social-user').oninput = $('#social-platform').onchange = () => {
+  if (selected?.kind !== 'social') return;
+  const scene = currentScene();
+  if (!socialDrafts.has(scene)) socialDrafts.set(scene, new Map());
+  socialDrafts.get(scene).set(selected.id, { user: $('#social-user').value, platform: $('#social-platform').value });
+  previewSocial();
+};
+$('#social-apply').onclick = () => {
+  if (selected?.kind !== 'social') return;
+  editLayout(() => {
+    selected.text = handleText($('#social-user').value);
+    for (const box of Object.values(selected.boxes)) box.socialPlatform = $('#social-platform').value;
+  });
+  socialDrafts.get(currentScene())?.delete(selected.id);
+  renderLayer();
+};
+
 const tickerDrafts = new WeakMap();
 $('#ticker-text').oninput = event => {
   const scene = currentScene();
@@ -2306,6 +2351,10 @@ function drawLayer(context, canvas, source, box, text, chat) {
   const y = box.y * canvas.height / 100;
   const w = box.w * canvas.width / 100;
   const h = box.h * canvas.height / 100;
+  if (source.kind === 'social') {
+    drawHandle(context, box.socialPlatform, text ?? source.text, x, y, w, h);
+    return;
+  }
   if (source.kind === 'songRequests') {
     songRequests.draw(context, x, y, w, h);
     return;
@@ -2593,10 +2642,11 @@ $('#scene-form').addEventListener('submit', async event => {
 const isStreaming = layout => layout.session?.mode === 'stream' || layout.session?.mode === 'both';
 let nextFrame = performance.now() + framePeriod;
 let previewTick = 0;
+let previewPaint = 0;
 let reducePreviewUntil = 0;
 let previewRequest;
 
-function openVerticalWindow(layout) {
+async function openVerticalWindow(layout, clean = false) {
   if (verticalWindowOpen(layout)) {
     layout.projector.window.focus();
     return;
@@ -2610,7 +2660,8 @@ function openVerticalWindow(layout) {
     return;
   }
   const doc = popup.document;
-  doc.title = 'MasterRec · Ventana vertical';
+  const id = crypto.randomUUID().replaceAll('-', '');
+  doc.title = clean ? 'MasterRec-Vertical-' + id : 'MasterRec · Ventana vertical';
   doc.documentElement.lang = 'es';
   doc.body.style.cssText = 'margin:0;background:#000;display:grid;place-items:center;min-height:100vh;overflow:hidden';
   const canvas = doc.createElement('canvas');
@@ -2624,13 +2675,24 @@ function openVerticalWindow(layout) {
     const h = Math.round(rect.height * popup.devicePixelRatio);
     status.textContent = `Lienzo ${layout.resolution.width} × ${layout.resolution.height} · Imagen visible ≈ ${w} × ${h}` +
       (projector.rate ?? '') +
-      (w < layout.resolution.width ? ' · Amplía la ventana o haz doble clic para pantalla completa.' : '');
+      (doc.hidden ? ' · Ventana oculta' : '') +
+      (clean ? !projector.ready ? ' · Preparando ventana sin bordes…' :
+        w !== layout.resolution.width || h !== layout.resolution.height ? ' · Tamaño distinto al lienzo. Cierra y vuelve a abrir la ventana.' :
+        ' · Captura MasterRec - TikTok 9x16. Doble clic para cambiar de lado.' :
+        w < layout.resolution.width ? ' · Amplía la ventana o haz doble clic para pantalla completa.' : '');
   }
   const projector = { window: popup, context: canvas.getContext('2d', { alpha: false }), report,
-    since: performance.now(), frames: 0 };
+    since: performance.now(), frames: 0, paints: 0 };
   layout.projector = projector;
   popup.addEventListener('resize', report);
   canvas.ondblclick = async () => {
+    if (clean) {
+      if (projector.ready) {
+        projector.right = !projector.right;
+        doc.title = (projector.right ? 'MasterRec-Right-' : 'MasterRec-Vertical-') + id;
+      }
+      return;
+    }
     try {
       if (doc.fullscreenElement) await doc.exitFullscreen();
       else await doc.documentElement.requestFullscreen();
@@ -2638,6 +2700,8 @@ function openVerticalWindow(layout) {
   };
   report();
   layout.windowButton.setAttribute('aria-pressed', 'true');
+  layout.cleanButton.disabled = true;
+  layout.closeButton.hidden = false;
   updateOutputButtons();
   popup.addEventListener('pagehide', () => {
     if (layout.projector !== projector) return;
@@ -2645,9 +2709,37 @@ function openVerticalWindow(layout) {
     status.textContent = '';
     if (!hasProgramOutput(layout)) layout.program = null;
     layout.windowButton.setAttribute('aria-pressed', 'false');
+    layout.cleanButton.disabled = false;
+    layout.closeButton.hidden = true;
     updateOutputButtons();
   }, { once: true });
   popup.focus();
+  if (clean) {
+    popup.addEventListener('keydown', event => { if (event.key === 'Escape') popup.close(); });
+    // Edge initially reports the opener's outer dimensions while creating the HWND.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (layout.projector !== projector || popup.closed) return;
+      const border = popup.outerWidth - popup.innerWidth;
+      if (border > 0 && border < 80 && popup.outerHeight - popup.innerHeight >= border) break;
+    }
+    if (layout.projector !== projector || popup.closed) return;
+    // Chromium keeps its inner resize frame minus one physical pixel after removing the caption.
+    const dx = popup.outerWidth - popup.innerWidth;
+    const dy = popup.outerHeight - popup.innerHeight;
+    const scale = popup.devicePixelRatio;
+    request('vertical-window', 'POST', { id, width: layout.resolution.width,
+      border: Math.max(0, Math.round(dx * scale / 2) - 1), inset: Math.round((dy - dx) * scale) })
+      .then(() => {
+        if (layout.projector !== projector || popup.closed) return;
+        projector.ready = true;
+        report();
+      }).catch(error => {
+        if (layout.projector !== projector || popup.closed) return;
+        popup.close();
+        feedback(error.message + ' Puedes usar Ventana vertical.', true);
+      });
+  }
 }
 
 function paintVerticalWindow(layout, program) {
@@ -2662,20 +2754,29 @@ function paintVerticalWindow(layout, program) {
   if (program) context.drawImage(program, 0, 0, canvas.width, canvas.height);
   else draw(layout, context, false);
   projector.frames++;
+  markFrame(projector);
+  if (!projector.pending) {
+    projector.pending = true;
+    projector.window.requestAnimationFrame(() => {
+      projector.pending = false;
+      projector.paints++;
+    });
+  }
   const now = performance.now();
   if (now - projector.since >= 2000) {
-    projector.rate = ` · Composición ${Math.round(projector.frames * 1000 / (now - projector.since))} fps`;
-    projector.frames = 0;
+    const fps = count => Math.round(count * 1000 / (now - projector.since));
+    projector.rate = ` · Composición ${fps(projector.frames)} fps · Repintados estimados ${fps(projector.paints)} fps · Mayor intervalo ${projector.recentFrameGap ?? 0} ms`;
+    projector.frames = projector.paints = projector.recentFrameGap = 0;
     projector.since = now;
     projector.report();
   }
 }
 
 // Only shrink the editor's copy. Program, projector and recording keep their native pixels.
-function sizePreview(layout, copying) {
+function sizePreview(layout, reduced) {
   const { canvas, resolution, previewWidth } = layout;
   const step = layout.format === 'horizontal' ? 16 : 9;
-  const width = copying && previewWidth
+  const width = reduced && previewWidth
     ? Math.min(resolution.width, Math.ceil(previewWidth * window.devicePixelRatio / step) * step)
     : resolution.width;
   if (canvas.width === width) return;
@@ -2700,13 +2801,15 @@ function paintAlertHandle(layout) {
   for (const key of ['left', 'top', 'width', 'height']) handle.style[key] = rect[key] * 100 + '%';
 }
 
-function paintPreviews(copiesOnly = false) {
+function paintPreviews(stride, programActive) {
   previewRequest = undefined;
+  previewPaint = (previewPaint + 1) % 6;
   const now = performance.now();
   for (const layout of layouts.values()) {
-    if (!isPresent(layout.format) && !hasProgramOutput(layout)) continue;
+    const active = hasProgramOutput(layout);
+    if (!isPresent(layout.format) && !active) continue;
+    if (programActive && !previewDue(previewPaint, stride, active)) continue;
     const session = layout.session ?? layout.clipSession;
-    if (copiesOnly && !session) continue;
     if (session && !session.stopping) {
       if (session.previewLast && now - session.previewLast < 1000) {
         session.previewMs = (session.previewMs ?? 0) + now - session.previewLast;
@@ -2716,7 +2819,7 @@ function paintPreviews(copiesOnly = false) {
     }
     const canvas = verticalWindowOpen(layout) ? layout.projector.context.canvas :
       session?.context.canvas ?? layout.cameraSession?.context.canvas;
-    sizePreview(layout, !!canvas);
+    sizePreview(layout, programActive);
     draw(layout, layout.context, true, canvas);
     paintAlertHandle(layout);
   }
@@ -2799,18 +2902,45 @@ function drawFrame() {
     }
   }
   previewTick = (previewTick + 1) % 6;
-  // Only refresh copies at full cadence. Avoid recomposing idle scenes for extra preview frames.
   const streaming = isStreaming(horizontal) || isStreaming(vertical);
-  const stride = previewStride(streaming, performance.now() < reducePreviewUntil,
+  const constrained = performance.now() < reducePreviewUntil;
+  const stride = verticalWindowOpen(vertical) && constrained ? 6 : previewStride(streaming, constrained,
     cameraActive || !(horizontal.session || vertical.session || horizontal.clipSession || vertical.clipSession));
   if (!document.hidden && (!programActive || previewTick % stride === 0) && previewRequest === undefined) {
-    const copiesOnly = programActive && stride === 1 && previewTick % 3 !== 0;
-    previewRequest = requestAnimationFrame(() => paintPreviews(copiesOnly));
+    previewRequest = requestAnimationFrame(() => paintPreviews(stride, programActive));
   }
   const now = performance.now();
   // A slightly late frame can resume immediately. Never accumulate catch-up work.
   nextFrame = Math.max(nextFrame + framePeriod, now);
+  if (verticalWindowOpen(vertical) && !vertical.projector.window.document.hidden &&
+      !(vertical.projector.useTimerUntil > now) &&
+      !cameraActive && !horizontal.session && !vertical.session && !horizontal.clipSession && !vertical.clipSession) {
+    scheduleProjector(vertical.projector, nextFrame - now);
+    return;
+  }
   setTimeout(drawFrame, Math.max(1, nextFrame - now));
+}
+
+// When only the projector is active, line up its clock with the window's refresh.
+// A covered or closed popup can stop receiving animation callbacks at any time.
+function scheduleProjector(projector, delay) {
+  const popup = projector.window;
+  let callback;
+  const backup = setTimeout(() => {
+    if (!popup.closed) popup.cancelAnimationFrame(callback);
+    projector.useTimerUntil = performance.now() + 1000;
+    drawFrame();
+  }, delay + 12);
+  const offset = popup.performance.timeOrigin - performance.timeOrigin;
+  function refresh(timestamp) {
+    if (timestamp + offset < nextFrame - 2) {
+      callback = popup.requestAnimationFrame(refresh);
+      return;
+    }
+    clearTimeout(backup);
+    drawFrame();
+  }
+  callback = popup.requestAnimationFrame(refresh);
 }
 setTimeout(drawFrame, framePeriod);
 
@@ -2955,6 +3085,10 @@ async function beginOutput(layout, starting, camera = false) {
       input,
       targets: destinations.map(destination => destination.url),
       platforms: destinations.map(destination => destination.platform) });
+    // A stop can arrive while FFmpeg is preparing the GPU. Never start a
+    // recorder or send a first fragment after the operator cancelled.
+    if (starting.cancelled) throw new Error('Inicio cancelado.');
+    if (output.state === 'failed') throw new Error(output.message || 'No se pudo iniciar el codificador.');
     const session = { ...output, mode, clip, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
       twitchChat: starting.twitchChat,
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
@@ -2973,7 +3107,7 @@ async function beginOutput(layout, starting, camera = false) {
     fastCamera?.close();
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());
-    if (output) await request(`output/${output.id}/stop`, 'POST', { reason: 'startup' }).catch(() => {});
+    if (output) await request(`output/${output.id}/stop`, 'POST', { reason: starting.cancelled ? 'cancel' : 'startup' }).catch(() => {});
     layout[slot] = null;
     throw error;
   }
@@ -3187,7 +3321,7 @@ for (const button of outputButtons) {
   });
 }
 
-// Count frames presented by shared tabs/windows independently of the composition clock.
+// Keep physical input delivery separate from desktop capture and encoder cadence.
 function displayRates(layout, session) {
   const layers = layout.program?.layers ?? ordered(layout.format);
   const now = performance.now();
@@ -3197,18 +3331,22 @@ function displayRates(layout, session) {
     const source = layer.source ?? layer;
     if (!(layer.box ?? source.boxes[layout.format]).visible) continue;
     const media = source.media;
-    if (!media?.srcObject || !['screen','multimedia'].includes(source.kind)) continue;
+    const device = source.kind === 'device';
+    if (!media?.srcObject || (!device && !['screen','multimedia'].includes(source.kind))) continue;
     const track = media.srcObject.getVideoTracks()[0];
-    const frames = track?.stats?.deliveredFrames ?? track?.stats?.totalFrames;
+    if (!track) continue;
+    const frames = track.stats?.deliveredFrames ?? track.stats?.totalFrames;
     if (!Number.isFinite(frames)) continue;
-    const previous = session.samples.get(media);
-    session.samples.set(media, { frames, now });
+    const previous = session.samples.get(track);
+    session.samples.set(track, { frames, now });
     if (!previous || now <= previous.now || now - previous.now > 5000 || frames < previous.frames) continue;
     const elapsed = now - previous.now;
-    session.displayFrames = (session.displayFrames ?? 0) + frames - previous.frames;
-    session.displayMs = (session.displayMs ?? 0) + elapsed;
+    if (!device) {
+      session.displayFrames = (session.displayFrames ?? 0) + frames - previous.frames;
+      session.displayMs = (session.displayMs ?? 0) + elapsed;
+    }
     const fps = Math.round(1000 * (frames - previous.frames) / elapsed);
-    details.push(`Captura ${media.videoWidth}×${media.videoHeight} · ${fps} fps`);
+    details.push(`${device ? 'Entrada USB/cámara' : 'Captura'} ${media.videoWidth}×${media.videoHeight} · ${fps} fps`);
   }
   return details;
 }
@@ -3323,6 +3461,7 @@ if (microphoneEnabled) void startMic();
 
 try {
   const info = await request('info');
+  layouts.get('vertical').cleanButton.hidden = !info.canLaunchApps;
   for (const button of appButtons) button.disabled = !info.canLaunchApps;
   const appStatus = $('#app-status');
   appStatus.textContent = info.canLaunchApps ? '' : info.canLaunchApps === false ?
