@@ -1,3 +1,4 @@
+import { chatGate } from './chat-policy.mjs';
 const $ = selector => document.querySelector(selector);
 
 // Platform silhouettes from Simple Icons (CC0) at https://simpleicons.org.
@@ -147,6 +148,8 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   let connectionDeadline;
   let delay = 1000;
   let messages = [];
+  const gate = chatGate();
+  let revision = 0;
   let demo = false;
   const cache = new Map();
   let version = 0;
@@ -191,6 +194,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   function setSession(value) {
     disconnect();
     session = value;
+    gate.reset();
     messages = [];
     sessionChanged();
     messagesChanged(messages);
@@ -240,12 +244,12 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     if (!item) return;
     if (item.follower) followerReceived(item);
     else {
-      if (item.id && messages.some(message => message.id === item.id)) return;
+      if (!gate.accept(item)) return;
       messages.push(item);
-      messageReceived(item);
       if (messages.length > 30) messages.shift();
       messagesChanged(messages);
-      cache.clear();
+      revision++;
+      messageReceived(item);
     }
     return item;
   }
@@ -267,23 +271,29 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
         if (previous === version) report('No se pudo recuperar la sesión guardada. Pega el enlace de nuevo.');
       }
     },
-    draw(context, x, y, w, h, { preview, twitchOnly }) {
+    draw(context, x, y, w, h, { preview, twitchOnly }, compact = false) {
       if (!(w >= 48 && h >= 20)) return;
       const now = Date.now();
       const source = preview && demo ? examples : messages;
-      const recent = source.filter(item => (!item.time || now - item.time < 45000) && (!twitchOnly || item.type === 'twitch')).slice(-5);
+      const recent = source.filter(item => (!item.time || now - item.time < 45000) && (!twitchOnly || item.type === 'twitch')).slice(compact ? -3 : -5);
       if (!recent.length) return;
       const width = Math.min(1920, Math.round(w));
       const height = Math.min(1920, Math.round(h));
-      const key = `${width}:${height}:${preview && demo}:${twitchOnly}:${recent.length}`;
-      let image = cache.get(key);
-      if (!image) {
-        image = new OffscreenCanvas(width, height);
-        paintRows(image.getContext('2d'), width, height, recent);
-        if (cache.size >= 8) cache.clear();
-        cache.set(key, image);
+      const key = `${width}:${height}:${preview && demo}:${twitchOnly}:${compact}`;
+      let entry = cache.get(key);
+      if (!entry) {
+        entry = { image: new OffscreenCanvas(width, height) };
+        if (cache.size >= 8) cache.delete(cache.keys().next().value);
+        cache.set(key, entry);
       }
-      context.drawImage(image, x, y, w, h);
+      if (entry.revision !== revision || entry.count !== recent.length) {
+        const ctx = entry.image.getContext('2d');
+        ctx.clearRect(0, 0, width, height);
+        paintRows(ctx, width, height, recent);
+        entry.revision = revision;
+        entry.count = recent.length;
+      }
+      context.drawImage(entry.image, x, y, w, h);
     }
   };
 }

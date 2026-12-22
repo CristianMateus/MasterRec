@@ -90,7 +90,7 @@ Abre **Acciones rápidas → Modo sorpresa**. Escribe un reto por línea y pulsa
 
 ### TikTok LIVE experimental
 
-Sigue emitiendo desde LIVE Studio. En Chrome o Edge recarga la extensión local de Multimedia 1.2.0 en `apps/broadcast/tab-extension`, acepta el acceso al sitio y recarga la pestaña silenciada de tu directo en `https://www.tiktok.com/@usuario/live`. En Acciones rápidas abre TikTok LIVE, copia el código y pégalo en la extensión en esa pestaña antes de 90 segundos. Si cambias de directo o recargas la pestaña, vuelve a vincularla.
+Sigue emitiendo desde LIVE Studio. En Chrome o Edge recarga la extensión local de Multimedia 1.3.1 en `apps/broadcast/tab-extension`, acepta el acceso al sitio y recarga la pestaña silenciada de tu directo en `https://www.tiktok.com/@usuario/live`. En Acciones rápidas abre TikTok LIVE, copia el código y pégalo en la extensión en esa pestaña antes de 90 segundos. Si cambias de directo o recargas la pestaña, vuelve a vincularla.
 
 El lector compara filas visibles en la página vinculada. Los comentarios alimentan el chat y las encuestas y los avisos compatibles de seguimiento activan las alertas. Añade esas fuentes si quieres mostrarlas. Desactiva TikTok en Social Stream Ninja para evitar duplicados. **Probar panel** solo muestra un ejemplo privado. No se solicitan credenciales, cookies ni control de LIVE Studio. Los eventos recientes se mantienen en memoria. La extensión no confirma la identidad del votante, usa el nombre visible. Una pestaña conectada no garantiza que la página muestre eventos compatibles. Pueden perderse filas rápidas, aparecer duplicados al reconstruir la página o cambiar los selectores. No hay conteo fiable de regalos, likes o audiencia.
 
@@ -111,6 +111,8 @@ El panel controla el avatar compartido y afecta a todas las salidas que lo muest
 ### Editar fuera del cuadro
 
 El contorno claro delimita lo que sale al directo. La zona rayada permite ver, seleccionar y dimensionar las partes de una fuente que sobresalen. Arrastra el cuerpo para moverla y los tiradores para cambiar el tamaño. Mantén **Alt** al arrastrar un tirador para recortar ese borde. Si arrastras desde el cuerpo con **Alt**, se recorta el borde más cercano al punto inicial. Usa **Ctrl + rueda** para ampliar o alejar la vista, el botón central para desplazarla y **Centrar vista** para recuperar el encuadre de edición.
+
+En **Fuentes**, selecciona la capa que quieres mover y arrástrala dentro de su contorno en la vista previa del mismo formato. Puedes moverla aunque otra la tape. Para seleccionar la capa superior, haz clic sin arrastrar. En **Acciones rápidas** encontrarás **Objetivo manual** justo debajo de los controles de la ruleta.
 
 Al mover una fuente, verás las distancias desde el contenido visible a los bordes y su desplazamiento del centro. Las medidas usan píxeles de la salida activa de ese lienzo. La guía se ilumina al ajustar un borde o el centro. Sigue arrastrando para soltar el ajuste.
 
@@ -138,9 +140,9 @@ En **Fuentes → Añadir fuente → Ahora suena · YouTube Music**, elige el for
 
 **YouTube Music en tu navegador habitual.** Broadcast usa su propio perfil. Puedes vincular la pestaña en otro perfil de Chrome o Edge con la misma [extensión de Multimedia](tab-extension/).
 
-1. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.2.1 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Después del directo, recarga la pestaña de YouTube Music y Broadcast para activar los cambios.
+1. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.3.1 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Después del directo, recarga la pestaña de YouTube Music y Broadcast para activar los cambios.
 2. En **Acciones → Ahora suena**, marca **Leer la pestaña de YouTube Music** y pulsa **Copiar código de Ahora suena**. Si se bloquea el portapapeles, copia el texto seleccionado. El código empieza por **MR-MUSIC-** y vence en 90 segundos.
-3. En la pestaña de YouTube Music abre **MasterRec · Multimedia y música**, pega el código y pulsa **Vincular esta pestaña**. El enlace solo consulta el título y artista cada dos segundos. No cambia el foco, no comparte audio y no necesita una captura de pantalla. La tarjeta se oculta en pausa. Desmarca la lectura para desconectar. Si cierras la pestaña o Broadcast, genera un código nuevo.
+3. En la pestaña de YouTube Music abre **MasterRec · Multimedia y música**, pega el código y pulsa **Vincular esta pestaña**. Cada dos segundos se consultan títulos y artistas de la canción actual y hasta diez siguientes. No cambia el foco, no comparte audio y no necesita una captura de pantalla. La tarjeta se oculta en pausa. Desmarca la lectura para desconectar. Si cierras la pestaña o Broadcast, genera un código nuevo.
 
 Puedes vincular en pausa. El lector se inicia al abrir la página y la extensión espera hasta diez segundos antes de indicar que no responde. Si ocurre, comprueba el acceso de la extensión a `music.youtube.com` y recarga esa pestaña. Si falla la conexión local, comprueba el acceso a `127.0.0.1`. Un código vencido o utilizado requiere copiar uno nuevo.
 
@@ -167,7 +169,11 @@ Prueba desde la raíz con `node --test apps/broadcast/tests/song-bars.test.mjs`.
 
 ## Peticiones musicales
 
-En **Fuentes → Añadir fuente → Peticiones musicales** selecciona el formato o ambos. En **Acciones → Peticiones musicales** escribe la canción y, si quieres, el artista y el nombre público del seguidor. Pulsa Enter o **Añadir a la cola**. La tarjeta muestra las primeras cinco filas y el número de pedidos restantes. Se oculta al vaciarse.
+Para evitar teclear la cola, recarga **MasterRec · Enfocar pestaña 1.3.1** y la pestaña de YouTube Music. Vincula **Ahora suena**, abre la cola del reproductor y comprueba el rótulo **Sigue**. Si utilizas la extensión del mismo perfil, recarga **Ahora suena 1.1.0**. Se leen títulos y artistas de hasta diez filas posteriores a la canción seleccionada. La selección debe coincidir con el título actual. En pausa o sin una selección identificable se ocultan las próximas canciones.
+
+Añade **Peticiones musicales** y activa **Mostrar la cola de YouTube Music en pantalla**. La primera canción queda fija y las otras dos filas avanzan cada seis segundos. Al desmarcar se recuperan tus peticiones manuales. La cola vinculada no se guarda ni controla la reproducción.
+
+En **Fuentes → Añadir fuente → Peticiones musicales** selecciona el formato o ambos. En **Acciones → Peticiones musicales** escribe la canción y, si quieres, el artista y el nombre público del seguidor. Pulsa Enter o **Añadir a la cola**. El editor muestra hasta tres filas con desplazamiento. En pantalla queda fija la primera canción y las demás suben cada seis segundos si hay más de tres. Se oculta al vaciarse.
 
 Usa las flechas para ordenar. **Suena** fija un pedido arriba y **Terminada** lo retira. **Quitar** elimina un pendiente. Puedes deshacer el último cambio. Las marcas son manuales e independientes de YouTube Music y de **Ahora suena**. No se lee el chat ni se inicia audio.
 
@@ -197,7 +203,15 @@ La cinta separa los mensajes con puntos y los repite de forma continua. Cambia e
 
 ## Texto a voz
 
-Abre **Sonidos y música → Texto a voz**. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
+El widget **Chat combinado** solo hace falta si quieres mostrar mensajes en pantalla. Puedes usar la voz sin añadirlo. En **Sonidos y música → Texto a voz → Voz**, elige **Clásica** o **Clara** (voces robóticas de eSpeak NG en español latino) o **Ald** (español de México). Prueba **Escuchar en privado** con «Sí», «Hi» y «Host prueba». La selección queda en el perfil. La voz Clásica se selecciona inicialmente si está disponible. Las palabras cortas aisladas se articulan más despacio. Un diccionario adapta términos del chat como «hi», «host», «stream» y «raid» al habla en español sin cambiar el texto en pantalla. Otros anglicismos pueden requerir escribir su pronunciación.
+
+Para TikTok usa **Acciones → TikTok LIVE** y vincula la pestaña del directo con el código de la extensión. No hace falta Social Stream Ninja para esa ruta. **Sonidos y música → Texto a voz → TikTok LIVE · extensión MasterRec** lleva al mismo panel. **Probar panel** es una demostración visual y no genera voz.
+
+El panel de voz conserva los últimos 30 mensajes del chat aunque esté cerrado. Indica cuáles requieren revisión manual y cuáles están filtrados. Puedes tener YouTube Music y TikTok vinculados a la vez. Recarga ambas pestañas tras actualizar la extensión y vuelve a vincularlas.
+
+**Leer al aire solo frases aprobadas** comienza desactivado y solo procesa mensajes nuevos. La lista exacta se muestra bajo la casilla. Si llega una coincidencia se pronuncia la frase predefinida sin nombre. Se admite una cada ocho segundos como máximo y se omiten las que llegan con la voz ocupada. El filtro de lectura manual bloquea algunos insultos, enlaces y datos de contacto, pero puede equivocarse. Revisa siempre el texto antes de pulsar **Leer al aire**. El filtro de voz no oculta texto en el widget. **Detener y vaciar** también desactiva la lectura automática. Si usas la ventana sin bordes, LIVE Studio necesita su propia entrada de audio. Evita capturar una misma señal dos veces.
+
+Abre **Sonidos y música → Texto a voz**. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. Cada mensaje conserva la voz y velocidad elegidas al añadirlo a la cola. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
 
 La voz Ald (español de México) se sintetiza en tu PC con [Piper](https://github.com/OHF-Voice/piper1-gpl) y se mezcla en las salidas horizontal y vertical. Para instalarla en otra copia de MasterRec, usa PowerShell con Python 3.10 de 64 bits y ejecuta `powershell -ExecutionPolicy Bypass -File "apps/broadcast/Install TTS.ps1"` desde la raíz del repositorio. La descarga inicial queda en `apps/broadcast/.tts`. Se puede consultar la atribución y la procedencia de la voz en la [ficha del modelo Ald](https://huggingface.co/rhasspy/piper-voices/blob/4a409e3/es/es_MX/ald/medium/MODEL_CARD).
 
@@ -290,6 +304,8 @@ Al grabar sin transmitir, Broadcast guarda el H.264 y AAC del navegador directam
 En **Música de fondo**, cada escena guarda su lista, volumen, repetición y orden aleatorio. Puedes añadir varias pistas y marcar cuáles quieres incluir. El modo aleatorio recorre las pistas activas antes de repetir y **Repetir lista** permite continuar cuando termina el recorrido. Si la música está sonando al cambiar de escena, Broadcast inicia la lista de la nueva escena si tiene pistas activas. Una escena sin pistas activas queda sin música. Cuando un formato mantiene una escena anterior al aire, conserva el audio de esa escena. La escucha local sigue la escena seleccionada. TikTok LIVE Studio necesita su propia entrada de audio si ahí también quieres oírla.
 
 ## Chat combinado
+
+**Chat compacto** limita cada formato a tres mensajes. Los paneles de chat, voz y cola musical tienen desplazamiento interno. Se descartan repeticiones por identificador y, cuando falta el identificador, por plataforma, nombre y texto durante doce segundos. Dos comentarios idénticos de la misma persona en ese intervalo pueden aparecer como uno. Usa una sola conexión de TikTok si también tienes Social Stream Ninja.
 
 1. Abre tus chats en Social Stream Ninja. En **Global settings and tools → Mechanics - Connections & Integrations**, activa **Enable Dock to use and publish via API server** y **Send chat messages to API server**. Usa el servidor alojado y copia el enlace del Dock.
 2. En Broadcast, elige **+ Añadir fuente → Chat combinado**, selecciona uno o ambos formatos y pega el enlace del Dock o su ID de sesión. **Guardar y conectar** guarda el ID cifrado en Windows. Puedes reutilizar el chat en otras escenas.

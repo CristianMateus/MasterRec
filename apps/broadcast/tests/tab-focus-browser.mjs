@@ -29,8 +29,19 @@ try {
   await target.goto('data:text/html,<title>Video</title><p>video</p>');
   const other = await ctx.newPage();
   await other.goto('data:text/html,<title>Other</title>');
-  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  browser = await chromium.launch({ channel: 'msedge', headless: true, args:['--mute-audio'] });
   const p = await browser.newPage({ permissions: [] });
+  const spoken = [];
+  await p.route('**/api/tts', route => {
+    if (route.request().method() === 'GET') return route.fulfill({json:{available:true,voice:'Test'}});
+    spoken.push(route.request().postDataJSON().text);
+    const wav = Buffer.alloc(1644);
+    wav.write('RIFF'); wav.writeUInt32LE(1636,4); wav.write('WAVEfmt ',8);
+    wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
+    wav.writeUInt32LE(8000,24); wav.writeUInt32LE(16000,28);
+    wav.writeUInt16LE(2,32); wav.writeUInt16LE(16,34); wav.write('data',36); wav.writeUInt32LE(1600,40);
+    return route.fulfill({contentType:'audio/wav',body:wav});
+  });
   p.setDefaultTimeout(10000);
   p.on('pageerror', err => console.error(err.message));
   await p.addInitScript(() => {
@@ -123,6 +134,30 @@ try {
     return Promise.race([video.play(), timeout]).finally(() => clearInterval(draw));
   });
   await p.waitForFunction(() => document.querySelector('#song-info').textContent === 'Prueba · Artista');
+  await music.evaluate(() => {
+    const queue = document.createElement('ytmusic-player-queue');
+    for (let i=0; i<14; i++) {
+      const row = document.createElement('ytmusic-player-queue-item');
+      if (i===1) row.setAttribute('selected','');
+      row.innerHTML = '<span class="song-title">' + (i===1?'Prueba':'Tema '+i) + '</span><span class="byline">Grupo</span>';
+      queue.append(row);
+    }
+    document.body.append(queue);
+  });
+  await p.waitForFunction(() => document.querySelector('#song-next').textContent.includes('Tema 2'));
+  await p.click('#open-sources');
+  await p.click('[data-add=songRequests]');
+  await p.fill('#request-title','Petición manual');
+  await p.click('#request-form button');
+  await p.check('#request-auto');
+  assert.equal(await p.locator('#request-list li').count(),10);
+  assert.equal(await p.locator('#request-list').evaluate(list => Math.round(list.clientHeight / list.firstElementChild.offsetHeight)),3);
+  assert.ok(await p.locator('#request-list').evaluate(list => list.scrollHeight > list.clientHeight));
+  await music.evaluate(() => document.querySelector('ytmusic-player-queue-item[selected]').nextElementSibling.remove());
+  await p.waitForFunction(() => document.querySelector('#request-list li')?.textContent.includes('Tema 3'));
+  await p.uncheck('#request-auto');
+  assert.match(await p.innerText('#request-list'), /Petición manual/);
+  assert.ok(!await p.evaluate(() => localStorage.getItem('masterrec-broadcast-project').includes('Tema 3')));
   // Search temporarily replaces the player bar and adds an unrelated video.
   await music.evaluate(() => {
     history.pushState(null, '', '/search?q=fixture');
@@ -154,10 +189,11 @@ try {
   });
   await p.waitForFunction(() => document.querySelector('#song-info').textContent === 'Segunda prueba · Artista', null, { timeout: 18000 });
   assert.equal(await other.evaluate(() => document.visibilityState), 'visible');
-  await music.evaluate(() => document.querySelector('ytmusic-player video').pause());
-  await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
-  await p.uncheck('#song-auto');
-  assert.equal(await p.textContent('#song-info'), 'Sin canción');
+  // Keep both capabilities active. Hold one music reply longer than the chat deadline.
+  await p.click('#goal-new');
+  await p.fill('#goal-form [name=title]', 'Reto inicial');
+  await p.fill('#goal-form [name=hold]', '0');
+  await p.click('#goal-form [type=submit]');
   await p.click('#live-monitor summary');
   await p.click('#live-pair');
   await p.waitForSelector('#live-code:visible');
@@ -170,13 +206,100 @@ try {
   await live.bringToFront();
   await submitMusic(liveCode);
   await p.waitForFunction(() => document.querySelector('#live-info').textContent.includes('Pestaña conectada'));
+  await live.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<div data-e2e="live-viewer-count">3</div><div data-e2e="live-like-count">1.2K</div><div hidden data-e2e="viewer-count">50</div>'));
+  await p.waitForFunction(() => document.querySelector('#goal-list strong').textContent.includes('3 / 3'));
+  assert.match(await p.textContent('#live-stats'), /Likes · sin dato/);
+  await p.click('#goal-list .primary');
+  assert.match(await p.textContent('#goal-list strong'), /3 \/ 5/);
+  await live.evaluate(() => {
+    document.querySelector('[data-e2e=live-viewer-count]').remove();
+    document.querySelector('[data-e2e=live-like-count]').textContent = '125';
+  });
+  await p.waitForFunction(() => document.querySelector('#live-stats').textContent.includes('Likes · 125'));
+  assert.match(await p.textContent('#goal-list strong'), /3 \/ 5/);
+  await live.evaluate(() => document.body.insertAdjacentHTML('beforeend','<div id="audience">4</div>'));
+  await live.bringToFront();
+  assert.ok(await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active:true, currentWindow:true });
+    return chrome.tabs.sendMessage(tab.id,{pick:'viewers'},{frameId:0});
+  }));
+  await live.click('#audience');
+  await p.waitForFunction(() => document.querySelector('#goal-list strong').textContent.includes('4 / 5'));
+  await live.evaluate(() => document.querySelector('#audience').textContent='2');
+  await p.waitForFunction(() => document.querySelector('#goal-list strong').textContent.includes('2 / 5'));
+  await worker.evaluate(() => {
+    const original = chrome.tabs.sendMessage.bind(chrome.tabs);
+    chrome.tabs.sendMessage = async (...args) => {
+      if (args[1] === 'song') {
+        chrome.tabs.sendMessage = original;
+        self.musicPending = true;
+        await new Promise(resolve => { self.finishMusic = resolve; });
+        self.musicPending = false;
+      }
+      return original(...args);
+    };
+  });
+  for (let i=0;i<60 && !await worker.evaluate(()=>self.musicPending);i++) await p.waitForTimeout(100);
+  assert.ok(await worker.evaluate(()=>self.musicPending));
   await live.evaluate(() => {
     document.querySelector('span').textContent = 'Voto 1';
     document.body.insertAdjacentHTML('beforeend','<div data-e2e="follow-message"><b data-e2e="message-owner-name">Luis</b></div>');
   });
   await p.waitForFunction(() => document.querySelector('#live-info').textContent.includes('2 eventos'));
   assert.match(await p.innerText('#live-recent'), /Voto 1/);
+  assert.match(await p.textContent('#tts-messages'), /Voto 1/);
+  assert.ok(await worker.evaluate(()=>self.musicPending));
+  await worker.evaluate(()=>self.finishMusic());
+  await music.evaluate(() => document.querySelector('.title').textContent = 'Con chat activo');
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('Con chat activo'));
   assert.doesNotMatch(await p.innerText('#live-recent'), /Anterior/);
+  await live.evaluate(() => { document.body.innerHTML = document.body.innerHTML; });
+  await p.waitForTimeout(1400);
+  assert.match(await p.innerText('#live-info'), /2 eventos/);
+  await p.evaluate(() => {
+    document.querySelector('#audio-setup').open = true;
+    document.querySelector('#tts').open = true;
+    document.querySelector('#tts-auto').click();
+  });
+  const say = text => live.evaluate(value => { document.querySelector('span').textContent = value; },text);
+  await say('p.u.t.4');
+  await p.waitForFunction(() => document.querySelector('#tts-messages li button')?.textContent==='Filtrado');
+  assert.deepEqual(spoken,[]);
+  await say('¡Hola!');
+  await p.waitForFunction(() => document.querySelector('#tts-status').textContent.includes('Listo para leer'));
+  await p.waitForTimeout(1800);
+  assert.deepEqual(spoken,['Hola']);
+  await say('Gracias');
+  await p.waitForTimeout(1200);
+  assert.deepEqual(spoken,['Hola']);
+  await live.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend','<div data-e2e="chat-message"><b data-e2e="chat-message-user-name">Sara</b><span data-e2e="chat-message-content">Mensaje nuevo del chat</span></div>');
+  });
+  await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Mensaje nuevo del chat'));
+  assert.match(await p.textContent('#tts-messages li:first-child'),/Lectura manual/);
+  await p.click('#tts-messages li:first-child button');
+  await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
+  assert.deepEqual(spoken,['Hola','Mensaje nuevo del chat']);
+  await p.selectOption('#quick-voice','all');
+  assert.ok(await p.isChecked('#tts-all'));
+  await live.evaluate(() => {
+    for (const text of ['Qué buena partida hoy','h1ju3put4','Vamos por otra ronda','Visita www.ejemplo.com']) {
+      const row = document.querySelector('[data-e2e=chat-message]').cloneNode(true);
+      row.querySelector('span').textContent = text;
+      document.body.append(row);
+    }
+  });
+  await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Vamos por otra ronda'));
+  await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
+  assert.deepEqual(spoken.slice(2),['Qué buena partida hoy','Vamos por otra ronda']);
+  await p.click('#quick-silence');
+  assert.equal(await p.inputValue('#quick-voice'),'off');
+  assert.ok(!await p.isChecked('#tts-all'));
+  await music.evaluate(() => document.querySelector('ytmusic-player video').pause());
+  await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
+  await p.uncheck('#song-auto');
+  assert.equal(await p.textContent('#song-info'), 'Sin canción');
   await p.click('#live-unlink');
   console.log('OK · Music metadata across profiles, pause, focus and disconnect.');
 } finally {

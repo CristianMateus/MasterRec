@@ -1,4 +1,5 @@
 import { audioWave } from './audio-wave.mjs';
+import { chatSpeech, phrases, filteredSpeech } from './chat-policy.mjs';
 
 const maxQueue = 12;
 
@@ -11,9 +12,23 @@ export function createTextToSpeech({ request, getAudio, save }) {
   const stop = panel.querySelector('#tts-stop');
   const monitor = panel.querySelector('#tts-monitor');
   const voice = panel.querySelector('#tts-voice');
+  const auto = panel.querySelector('#tts-auto');
+  const all = panel.querySelector('#tts-all');
+  const quick = document.querySelector('#quick-voice');
+  auto.checked = all.checked = false;
+  quick.value = 'off';
+  panel.querySelector('#tts-policy').textContent = 'Solo frases exactas, sin nombres, cada 8 s como máximo. Revisa las demás antes de leerlas. Frases aprobadas · ' + phrases.join(', ') + '.';
+  let lastAutomatic = -Infinity;
+  let activeJob;
+  // At most one decoded buffer per fixed phrase, never viewer-provided text.
+  const phraseAudio = new Map();
   const queue = [];
   const rows = new Map();
-  const settings = { rate: 1, pause: 2, volume: 65, monitor: true };
+  const settings = { style: 'classic', rate: 1, pause: 2, volume: 65, monitor: true };
+  voice.onchange = () => {
+    settings.style = voice.value;
+    save();
+  };
   const ranges = { rate: [0.65, 1.5], pause: [0, 20], volume: [0, 100] };
   let available = false;
   let run;
@@ -56,29 +71,34 @@ export function createTextToSpeech({ request, getAudio, save }) {
       const { audio, mix } = await getAudio();
       let prepared;
       function prepare(job) {
-        const rate = settings.rate;
-        const ready = request('tts', 'POST', { text: job.text, rate }, signal)
+        const { rate, style } = job;
+        const cached = job.automatic === 'fixed' && phraseAudio.get(job.text);
+        if (cached?.rate === rate && cached.style === style) return { job, rate, style, ready: Promise.resolve(cached) };
+        const ready = request('tts', 'POST', { text: job.text, rate, style }, signal)
           .then(bytes => audio.decodeAudioData(bytes))
-          .then(buffer => ({ buffer }), error => ({ error }));
-        return { job, rate, ready };
+          .then(buffer => {
+            if (job.automatic === 'fixed' && !job.cancelled && !signal.aborted) phraseAudio.set(job.text, { buffer, rate, style });
+            return { buffer };
+          }, error => ({ error }));
+        return { job, rate, style, ready };
       }
       function prepareNext() {
         if (!signal.aborted && queue.length && !prepared) prepared = prepare(queue[0]);
       }
       while (queue.length && !signal.aborted) {
-        const job = queue.shift();
+        const job = activeJob = queue.shift();
+        if (job.cancelled) { prepared = undefined; continue; }
         readStatus('Preparando voz…');
-        const previous = prepared?.job === job ? prepared : prepare(job);
-        let result = await previous.ready;
-        if (!signal.aborted && previous.rate !== settings.rate) result = await prepare(job).ready;
+        const result = await (prepared?.job === job ? prepared : prepare(job)).ready;
         prepared = undefined;
         if (signal.aborted) break;
+        if (job.cancelled) continue;
         if (result.error) throw result.error;
         const source = audio.createBufferSource();
         source.buffer = result.buffer;
         const volume = audio.createGain();
         const listen = audio.createGain();
-        current = { source, volume, monitor: listen, private: job.private, prepareNext };
+        current = { source, volume, monitor: listen, private: job.private, prepareNext, job };
         source.connect(volume);
         volume.connect(listen);
         listen.connect(audio.destination);
@@ -104,7 +124,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
       if (!signal.aborted) queue.length = 0;
       readStatus(signal.aborted ? 'Cola detenida.' : error.message);
     } finally {
-      run = undefined;
+      activeJob = run = undefined;
       if (queue.length && signal.aborted) void playQueue();
       else {
         queue.length = 0;
@@ -113,12 +133,14 @@ export function createTextToSpeech({ request, getAudio, save }) {
     }
   }
 
-  function enqueue(value, privatePlayback = false) {
+  function enqueue(value, privatePlayback = false, automatic = false) {
     if (!available) { readStatus('La voz local no está disponible.'); return; }
     const message = value.trim();
     if (!message) return;
     if (queue.length >= maxQueue) { readStatus('La cola está llena.'); return; }
-    queue.push({ text: message, private: privatePlayback });
+    // A second preview can be requested while the first voice is still loading.
+    const job = { text: message, private: privatePlayback, automatic, style: settings.style, rate: settings.rate };
+    queue.push(job);
     if (run) {
       current?.prepareNext();
       readStatus(status.textContent.split(' · ')[0]);
@@ -130,7 +152,30 @@ export function createTextToSpeech({ request, getAudio, save }) {
     event.preventDefault();
     enqueue(text.value, event.submitter?.value === 'private');
   });
+  function stopAutomatic() {
+    auto.checked = all.checked = false;
+    quick.value = 'off';
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].automatic) queue.splice(i, 1)[0].cancelled = true;
+    }
+    if (activeJob?.automatic) {
+      activeJob.cancelled = true;
+      current?.source.stop();
+    }
+  }
+  function mode(value) {
+    stopAutomatic();
+    if (!available) return;
+    auto.checked = value === 'fixed';
+    all.checked = value === 'all';
+    quick.value = value;
+  }
+  auto.onchange = () => mode(auto.checked ? 'fixed' : 'off');
+  all.onchange = () => mode(all.checked ? 'all' : 'off');
+  quick.onchange = () => mode(quick.value);
+  document.querySelector('#quick-silence').onclick = () => { stopAutomatic(); stop.click(); };
   stop.addEventListener('click', () => {
+    stopAutomatic();
     queue.length = 0;
     run?.abort();
     current?.source.stop();
@@ -139,7 +184,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
   });
 
   function renderMessages() {
-    const newest = recent.slice(-10).reverse();
+    const newest = recent.slice().reverse();
     for (const [message, row] of rows) {
       if (!newest.includes(message)) {
         row.remove();
@@ -151,12 +196,18 @@ export function createTextToSpeech({ request, getAudio, save }) {
       if (rows.has(message)) continue;
       const row = document.createElement('li');
       const copy = document.createElement('span');
-      copy.textContent = `${message.name} · ${message.type}: ${message.message}`;
+      copy.textContent = `${message.name} · ${message.type} — ${message.message}`;
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = 'Leer al aire';
-      button.disabled = !available;
-      button.addEventListener('click', () => enqueue(message.message));
+      const { blocked, phrase } = chatSpeech(message.message);
+      const note = document.createElement('small');
+      note.textContent = blocked ? 'Filtrado para voz' : phrase ? 'Frase aprobada' :
+        all.checked && filteredSpeech(message.message) ? 'Apto para voz' : 'Lectura manual';
+      copy.append(note);
+      button.textContent = blocked ? 'Filtrado' : 'Leer al aire';
+      button.disabled = blocked || !available;
+      if (blocked) button.title = 'Posible lenguaje ofensivo, datos privados o texto demasiado largo.';
+      else button.addEventListener('click', () => enqueue(message.message));
       row.append(copy, button);
       messages.prepend(row);
       rows.set(message, row);
@@ -164,21 +215,51 @@ export function createTextToSpeech({ request, getAudio, save }) {
     panel.querySelector('#tts-empty').hidden = newest.length > 0;
   }
 
-  panel.addEventListener('toggle', () => { if (panel.open) renderMessages(); });
   void request('tts').then(info => {
-    available = info.available;
-    voice.textContent = info.voice;
-    for (const button of panel.querySelectorAll('button[type="submit"], #tts-messages button')) button.disabled = !available;
+    available = !!(info.available || info.classic || info.clara);
+    voice.querySelector('[value=classic]').disabled = !info.classic;
+    voice.querySelector('[value=clara]').disabled = !info.clara;
+    voice.querySelector('[value=ald]').disabled = !info.available;
+    const enabled = [...voice.options].filter(option => !option.disabled);
+    if (available && !enabled.some(option => option.value === settings.style)) settings.style = enabled[0].value;
+    voice.value = settings.style;
+    voice.disabled = !available;
+    auto.disabled = all.disabled = quick.disabled = !available;
+    for (const button of panel.querySelectorAll('button[type="submit"]')) button.disabled = !available;
+    for (const [message, row] of rows) row.querySelector('button').disabled = !available || chatSpeech(message.message).blocked;
     readStatus(available ? 'Listo para leer.' : 'Falta la voz local de Broadcast. Ejecuta Install TTS.ps1.');
   }).catch(() => readStatus('No se pudo comprobar la voz local.'));
 
   return {
+    stopAutomatic,
+    announce(text) {
+      if (!available || queue.length >= maxQueue) return false;
+      enqueue(text);
+      return true;
+    },
+    receive(item) {
+      if (available && all.checked) {
+        const text = filteredSpeech(item.message);
+        if (text) enqueue(text, false, 'all');
+        return;
+      }
+      if (!available || !auto.checked || run || queue.length) return;
+      const now = performance.now();
+      if (now - lastAutomatic < 8000) return;
+      const { phrase } = chatSpeech(item.message);
+      if (!phrase) return;
+      lastAutomatic = now;
+      enqueue(phrase, false, 'fixed');
+    },
     setMessages(items) {
-      recent = items.slice(-10);
-      if (panel.open) renderMessages();
+      recent = items.slice(-30);
+      renderMessages();
     },
     serialize: () => ({ ...settings }),
     restore(saved) {
+      const option = ['ald','clara'].includes(saved?.style) ? saved.style : 'classic';
+      if (!voice.querySelector('[value=' + option + ']').disabled) settings.style = option;
+      voice.value = settings.style;
       for (const input of panel.querySelectorAll('[data-tts-setting]')) {
         const key = input.dataset.ttsSetting;
         const value = saved?.[key];

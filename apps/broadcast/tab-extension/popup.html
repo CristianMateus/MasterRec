@@ -10,12 +10,18 @@
   p { line-height: 1.5 }
 </style>
 <h1>MasterRec · Multimedia, música y LIVE</h1>
-<p>El código de <b>TikTok LIVE</b> comparte nombres, comentarios y avisos de seguidores visibles con Broadcast local.</p>
-<p>Para YouTube Music usa el código de <b>Ahora suena</b>. Solo comparte título y artista. El código de <b>Multimedia</b> sirve para enfocar esta pestaña.</p>
+<p>El código de <b>TikTok LIVE</b> comparte nombres, comentarios, avisos de seguidores y cifras visibles de audiencia y likes con Broadcast local.</p>
+<p>Para YouTube Music usa el código de <b>Ahora suena</b>. Comparte título y artista de la canción actual y hasta diez siguientes. El código de <b>Multimedia</b> sirve para enfocar esta pestaña.</p>
 <form>
   <label>Código de Broadcast<input autofocus required autocomplete="off" placeholder="Pega el código de Broadcast"></label>
   <button>Vincular esta pestaña</button>
 </form>
 <p role="status"></p>
+<details><summary>Elegir contadores de TikTok LIVE</summary>
+  <p>Tras vincular, si falta un dato, elige el contador y haz clic en su cifra exacta en la página. Evita botones de regalo.</p>
+  <button data-pick="viewers">Elegir espectadores</button>
+  <button data-pick="likes">Elegir likes</button>
+  <button data-pick="reset">Volver a detección automática</button>
+</details>
 <script src="popup.js"></script>
 </html>

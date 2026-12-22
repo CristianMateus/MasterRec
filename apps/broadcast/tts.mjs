@@ -9,17 +9,22 @@ const model = join(root, 'es_MX-ald-medium.onnx');
 const dependencies = join(root, 'python');
 const program = fileURLToPath(new URL('./tts.py', import.meta.url));
 let worker;
+let workerStyle;
 let finish;
 
 export function ttsInfo() {
+  const variant = name => existsSync(join(dependencies, 'piper_tts', 'espeakbridge.pyd')) &&
+    existsSync(join(dependencies, 'piper_tts', 'espeak-ng-data', 'voices', '!v', name));
   return {
     available: existsSync(model) && existsSync(`${model}.json`) && existsSync(join(dependencies, 'piper_tts', '__init__.py')),
-    voice: 'Ald · Español (México)'
+    voice: 'Ald · Español (México)',
+    classic: variant('m3'),
+    clara: variant('f3')
   };
 }
 
-function openWorker() {
-  const child = spawn('py.exe', ['-3.10', '-I', '-B', program, dependencies, model],
+function openWorker(style) {
+  const child = spawn('py.exe', ['-3.10', '-I', '-B', program, dependencies, model, style],
     { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   const failed = () => { if (worker === child) closeTts(); };
   child.on('error', failed);
@@ -40,10 +45,13 @@ export function closeTts() {
   finish?.(null);
 }
 
-export function synthesize(text, rate, signal) {
+export function synthesize(text, rate, signal, style = 'ald') {
   return new Promise((resolve, reject) => {
-    worker ??= openWorker();
-    const deadline = setTimeout(closeTts, 15000);
+    if (worker && workerStyle !== style) closeTts();
+    workerStyle = style;
+    const cold = !worker;
+    worker ??= openWorker(style);
+    const deadline = setTimeout(closeTts, cold ? 30000 : 15000);
     finish = wav => {
       finish = undefined;
       clearTimeout(deadline);

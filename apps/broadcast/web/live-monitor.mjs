@@ -1,12 +1,18 @@
-export function liveMonitor(request, receive) {
+export function liveMonitor(request, receive, report) {
   const el = id => document.querySelector('#live-' + id);
   const status = el('info'), code = el('code'), recent = el('recent');
   const send = (action, id) => request('tab-focus','POST',{action,id,tiktok:true});
   let link, timer;
+  function counters(data = {}) {
+    report(data);
+    const text = 'Espectadores · ' + (data.viewers ?? 'sin dato') + '   |   Likes · ' + (data.likes ?? 'sin dato');
+    if (el('stats').textContent !== text) el('stats').textContent = text;
+  }
   function disconnect(reason = 'Desconectado') {
     clearTimeout(timer);
     if (link) void send('release',link.id).catch(() => {});
     link = null;
+    counters();
     code.hidden = true;
     code.value = '';
     el('unlink').disabled = true;
@@ -17,12 +23,16 @@ export function liveMonitor(request, receive) {
     const line = document.createElement('li');
     line.textContent = text;
     recent.prepend(line);
-    if (recent.children.length > 5) recent.lastChild.remove();
+    if (recent.children.length > 20) recent.lastChild.remove();
   }
   async function poll(current) {
     const result = await send('chat',current.id).catch(() => null);
     if (link !== current) return;
-    if (!result?.ready) {
+    counters(result?.ok ? result.stats : undefined);
+    if (!result) {
+      if (++current.failures >= 5 || (!current.connected && Date.now() > current.expires)) return disconnect('Enlace perdido. Vuelve a vincular.');
+      status.textContent = 'Recuperando conexión con Broadcast…';
+    } else if (!result.ready) {
       if (current.connected || Date.now() > current.expires) return disconnect('Enlace perdido o vencido. Vuelve a vincular.');
     } else {
       current.connected = true;
@@ -35,7 +45,8 @@ export function liveMonitor(request, receive) {
           current.count++;
           show(item.name + ' · ' + (item.follower ? 'Nuevo seguidor' : item.message));
         }
-        status.textContent = 'Pestaña conectada · ' + current.count + ' eventos' + (!current.count ? ' · Esperando mensajes compatibles' : '');
+        const label = 'Pestaña conectada · ' + current.count + ' eventos' + (!current.count ? ' · Esperando mensajes compatibles' : '');
+        if (status.textContent !== label) status.textContent = label;
       } else {
         status.textContent = 'Sin respuesta de la pestaña…';
         if (++current.failures >= 3) return disconnect('Pestaña no disponible. Vuelve a vincular.');

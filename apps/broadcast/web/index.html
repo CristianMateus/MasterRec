@@ -383,7 +383,11 @@
     </section>
     <details class="panel audio-panel" id="tts">
       <summary>Texto a voz</summary>
-      <p id="tts-voice"></p>
+      <label>Voz<select id="tts-voice" disabled>
+        <option value="classic">Clásica · Español latino (robótica)</option>
+        <option value="clara">Clara · Español latino (robótica femenina)</option>
+        <option value="ald">Ald · Español de México</option>
+      </select></label>
       <div class="config">
         <label>Velocidad (×)<input type="number" data-tts-setting="rate" min="0.65" max="1.5" step="0.05" value="1"></label>
         <label>Pausa entre mensajes (s)<input type="number" data-tts-setting="pause" min="0" max="20" step="0.5" value="2"></label>
@@ -399,7 +403,16 @@
         </div>
       </form>
       <p id="tts-status" role="status">Comprobando voz local…</p>
-      <div class="row"><h3>Chat combinado</h3><button type="button" id="tts-chat-configure">Configurar chat</button></div>
+      <h3>Chat combinado</h3>
+      <div class="actions">
+        <button type="button" id="tts-tiktok">TikTok LIVE · extensión MasterRec</button>
+        <button type="button" id="tts-chat-configure">Social Stream Ninja · opcional</button>
+      </div>
+      <small>Si ya vinculaste TikTok con la extensión, sus mensajes llegan aquí. Usa una sola conexión por plataforma.</small>
+      <label class="check"><input type="checkbox" id="tts-auto" disabled autocomplete="off">Leer al aire solo frases aprobadas</label>
+      <label class="check"><input type="checkbox" id="tts-all" disabled autocomplete="off">Leer al aire todos los mensajes aptos</label>
+      <small>El filtro local puede equivocarse. Omite enlaces, nombres de usuario, lenguaje ofensivo conocido y texto dudoso. Solo mensajes nuevos. Hasta 12 en espera.</small>
+      <small id="tts-policy">El resto requiere revisión. Nunca se leen nombres automáticamente.</small>
       <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
       <ol id="tts-messages"></ol>
     </details>
@@ -503,6 +516,45 @@
     </section>
     <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
       <h2>Acciones rápidas</h2>
+      <div class="live-buttons" id="quick-wheel">
+        <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
+        <label id="quick-wheel-time">Ruleta tras el giro<select id="quick-wheel-delay"></select></label>
+        <button data-action="wheel-show">Presentar</button>
+        <button data-action="wheel-spin" class="primary">Girar</button>
+        <button data-action="wheel-hide">Ocultar</button>
+      </div>
+      <div class="live-buttons" id="quick-goal">
+        <button type="button" data-manual-goal>Objetivo manual</button>
+        <button type="button" id="goal-new">+ Meta LIVE</button>
+      </div>
+      <div class="live-buttons" id="quick-result" hidden>
+        <strong id="quick-name"></strong>
+        <span id="quick-time"></span>
+        <small id="quick-scope"></small>
+        <span id="quick-prize" hidden></span>
+        <span id="quick-description" hidden></span>
+        <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
+        <button data-action="challenge-expand" hidden>Expandir alerta</button>
+        <button data-action="challenge-next-page" hidden>Siguiente página</button>
+        <button data-action="challenge-pause">Pausar</button>
+        <button data-action="challenge-reset">Reiniciar</button>
+        <button data-action="challenge-clear">Quitar</button>
+      </div>
+      <section id="goal-panel" hidden>
+        <div class="row"><strong>Metas LIVE</strong><button id="goal-reset">Nuevo directo</button></div>
+        <label class="check"><input type="checkbox" id="goal-arm" autocomplete="off">Permitir acciones automáticas</label>
+        <div id="goal-list"></div>
+        <small id="goal-info" role="status"></small>
+      </section>
+      <div class="live-buttons"><label>Voz del chat<select id="quick-voice" disabled autocomplete="off"><option value="off">Manual</option><option value="fixed">Frases aprobadas</option><option value="all">Todos los aptos</option></select></label>
+        <button type="button" id="quick-silence">Cortar voz y vaciar</button></div>
+      <div class="live-buttons" id="quick-cues">
+        <select id="quick-sequence" aria-label="Secuencia en directo"></select>
+        <button id="quick-run">Ejecutar</button>
+        <button data-action="resume-cue" class="primary">Continuar</button>
+        <button data-action="stop-cue">Cancelar</button>
+      </div>
+      <p id="quick-status" hidden></p>
       <details id="surprise"><summary>⚡ Modo sorpresa</summary>
         <label class="check"><input id="surprise-enabled" type="checkbox"> Activar en esta escena</label>
         <label>Al lanzar<select id="surprise-mode"><option value="extra">Reto extra · conservar misión</option><option value="replace">Reemplazar objetivo actual</option></select></label>
@@ -517,7 +569,8 @@
         <p id="surprise-info"></p>
       </details>
       <details id="live-monitor"><summary>TikTok LIVE · experimental</summary>
-        <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia esa pestaña y pega el código en MasterRec 1.2. Envía nombres, comentarios y seguidores visibles al chat, las votaciones y las alertas. Evita duplicar TikTok en Social Stream Ninja.</p>
+        <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia la pestaña y pega el código en MasterRec 1.4. Lee comentarios, avisos de seguidores y contadores compatibles. Evita duplicar TikTok en Social Stream Ninja. Si falta un dato, ajusta la meta a mano.</p>
+        <small id="live-stats"></small>
         <button type="button" id="live-pair">Copiar nuevo código</button>
         <button type="button" id="live-unlink" disabled>Desconectar</button>
         <button type="button" id="live-test">Probar panel</button>
@@ -535,27 +588,17 @@
         </div>
         <small>La mezcla del público se usa en grabaciones y directos de Broadcast. Revisa las entradas de TikTok LIVE Studio por separado.</small>
       </details>
-      <div class="live-buttons">
-        <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
-        <button type="button" data-manual-goal>Objetivo manual</button>
-        <label id="quick-wheel-time">Ruleta tras el giro<select id="quick-wheel-delay"></select></label>
-        <button data-action="wheel-show">Presentar</button>
-        <button data-action="wheel-spin" class="primary">Girar</button>
-        <button data-action="wheel-hide">Ocultar</button>
-        <select id="quick-sequence" aria-label="Secuencia en directo"></select>
-        <button id="quick-run">Ejecutar</button>
-        <button data-action="resume-cue" class="primary">Continuar</button>
-        <button data-action="stop-cue">Cancelar</button>
-      </div>
       <details id="song-requests" hidden>
         <summary>Peticiones musicales (<span id="request-count">0</span>)</summary>
+        <label class="check"><input id="request-auto" type="checkbox" autocomplete="off">Mostrar la cola de YouTube Music en pantalla</label>
+        <small id="request-help" hidden></small>
         <form id="request-form" autocomplete="off">
           <input id="request-title" aria-label="Canción solicitada" placeholder="Canción" required maxlength="120" pattern=".*\S.*">
           <input name="artist" aria-label="Artista solicitado" placeholder="Artista (opcional)" maxlength="80">
           <input name="fan" aria-label="Quién la pidió" placeholder="@seguidor (opcional)" maxlength="50">
           <button type="submit" class="primary">Añadir a la cola</button>
         </form>
-        <small>Se muestran las primeras 5. «Suena» solo marca la canción en pantalla.</small>
+        <small id="request-manual">Hasta 3 filas en pantalla. La primera queda fija y el resto se desplaza. «Suena» marca la canción actual.</small>
         <ol id="request-list"></ol>
         <button type="button" id="request-undo" hidden>Deshacer último cambio</button>
       </details>
@@ -563,7 +606,7 @@
         <summary>Ahora suena · YouTube Music</summary>
         <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
         <div id="song-link" hidden>
-          <small>Si YouTube Music está en otro navegador o perfil, usa la extensión MasterRec · Enfocar pestaña 1.2 en esa pestaña. Solo muestra título y artista.</small>
+          <small>Vincula la pestaña con la extensión MasterRec 1.3. Abre la cola en YouTube Music para leer los títulos y artistas siguientes.</small>
           <button type="button" id="song-pair">Copiar código de Ahora suena</button>
           <input id="song-code" readonly hidden aria-label="Código de Ahora suena" autocomplete="off">
           <small id="song-help" role="status"></small>
@@ -574,6 +617,7 @@
           <button>Mostrar</button>
         </form>
         <p id="song-info" role="status">Sin canción</p>
+        <p id="song-next" hidden></p>
         <label>Movimiento de las barras
           <select id="song-meter" autocomplete="off">
             <option value="">Animación según el título</option>
@@ -587,20 +631,6 @@
         <small id="quick-votes"></small>
         <button data-action="poll-toggle"></button>
         <button data-action="poll-clear">Quitar encuesta</button>
-      </div>
-      <p id="quick-status" hidden></p>
-      <div class="live-buttons" id="quick-result" hidden>
-        <strong id="quick-name"></strong>
-        <span id="quick-time"></span>
-        <small id="quick-scope"></small>
-        <span id="quick-prize" hidden></span>
-        <span id="quick-description" hidden></span>
-        <a class="guide-link" data-guide target="_blank" rel="noopener noreferrer" hidden></a>
-        <button data-action="challenge-expand" hidden>Expandir alerta</button>
-        <button data-action="challenge-next-page" hidden>Siguiente página</button>
-        <button data-action="challenge-pause">Pausar</button>
-        <button data-action="challenge-reset">Reiniciar</button>
-        <button data-action="challenge-clear">Quitar</button>
       </div>
     </section>
     <details class="panel" id="avatar-controls" open>
@@ -653,6 +683,7 @@
           <button type="button" id="ticker-pause">Pausar cinta</button>
         </div>
         <div id="chat-source-options" hidden>
+          <label class="check"><input type="checkbox" id="chat-compact">Chat compacto · últimos 3 mensajes</label>
           <button id="chat-configure" type="button">Configurar chat combinado</button>
           <p id="chat-source-status" role="status"></p>
         </div>
@@ -755,7 +786,8 @@
     <button type="button" id="broadcast-log-refresh">Actualizar</button>
   </dialog>
   <dialog id="chat-dialog" aria-labelledby="chat-title">
-    <form method="dialog" class="row"><h2 id="chat-title">Chat combinado</h2><button value="close">Cerrar</button></form>
+    <form method="dialog" class="row"><h2 id="chat-title">Chat combinado · Social Stream Ninja</h2><button value="close">Cerrar</button></form>
+    <p>Para TikTok puedes usar solo la extensión MasterRec. Cierra esta ventana y abre Acciones → TikTok LIVE. El estado de abajo corresponde a Social Stream Ninja.</p>
     <form id="chat-form">
       <label>Enlace del Dock o ID de sesión de Social Stream Ninja
         <input id="chat-session" type="password" maxlength="2048" spellcheck="false" autocomplete="off" required>
@@ -769,6 +801,35 @@
       </div>
     </form>
     <p id="chat-status" role="status"></p>
+  </dialog>
+  <dialog id="goal-dialog">
+    <form id="goal-form">
+      <div class="row"><h2>Meta LIVE · TikTok</h2><button type="button" id="goal-close">Cerrar</button></div>
+      <label>Nombre en pantalla<input name="title" required maxlength="48" placeholder="Reto del chat"></label>
+      <div class="goal-pair">
+        <label>Qué contar<select name="metric">
+          <option value="viewers">Espectadores actuales</option><option value="likes">Likes del LIVE</option>
+          <option value="people">Participantes únicos</option><option value="comments">Comentarios</option>
+          <option value="followers">Nuevos seguidores</option><option value="gifts">Regalos · manual</option><option value="other">Otro · manual</option>
+        </select></label>
+        <label>Progreso<select name="tracking"><option value="auto">Detectar si hay datos</option><option value="manual">Solo manual</option></select></label>
+      </div>
+      <small id="goal-hint"></small>
+      <div class="goal-pair">
+        <label>Meta o escalera<input name="steps" maxlength="100" required value="3, 5, 10" placeholder="3, 5, 10"></label>
+        <label>Alcance<select name="scope"><option value="scene">Esta escena</option><option value="global">Todas las escenas</option></select></label>
+      </div>
+      <small>Usa números crecientes separados por comas. Cada nivel se activa una vez. La acción se repite en cada nivel.</small>
+      <label id="goal-hold">Segundos seguidos con esa audiencia<input name="hold" type="number" min="0" max="300" value="10" required></label>
+      <div class="goal-pair">
+        <label>Al cumplir<select name="action"></select></label>
+        <label>Ejecución<select name="execution"><option value="confirm">Pedir confirmación</option><option value="auto">Automática</option></select></label>
+      </div>
+      <label id="goal-duration">Duración del reto en segundos<input type="number" name="seconds" min="5" max="3600" value="60" required></label>
+      <small>Los contadores son experimentales. Si falta un dato, usa los controles manuales. Para mostrar las metas, añade la fuente Metas LIVE en cada escena deseada.</small>
+      <p id="goal-error" role="alert"></p>
+      <div class="row"><button type="button" id="goal-delete">Eliminar meta</button><button class="primary" type="submit">Guardar meta</button></div>
+    </form>
   </dialog>
   <dialog id="source-dialog">
     <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>
@@ -786,6 +847,7 @@
       <button type="button" data-add="ticker">Cinta de noticias</button>
       <button type="button" data-add="nowPlaying">Ahora suena · YouTube Music</button>
       <button type="button" data-add="songRequests">Peticiones musicales</button>
+      <button type="button" data-add="goals">Metas LIVE · TikTok</button>
       <button type="button" data-add="chat">Chat combinado</button>
       <button type="button" data-add="followers">Alertas de seguidores</button>
       <button type="button" data-add="poll">Encuesta por chat</button>

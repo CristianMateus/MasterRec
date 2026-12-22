@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawRequests, readRequests } from '../web/song-requests.mjs';
 
+test('the linked queue pins the next title and moves two smaller rows without changing order', () => {
+  const items = Array.from({length:5}, (_,i) => ({title:'Tema ' + i}));
+  const titles = time => {
+    const labels = [];
+    const ctx = new Proxy({ fillText: label => labels.push(label) }, {get:(obj,key)=>obj[key]??(()=>{})});
+    drawRequests(ctx,0,0,420,340,items,false,time);
+    return labels.filter(t => t.startsWith('Tema'));
+  };
+  assert.deepEqual(titles(0),['Tema 0','Tema 1','Tema 2']);
+  assert.deepEqual(titles(6000),['Tema 0','Tema 2','Tema 3']);
+  assert.deepEqual(titles(12000),['Tema 0','Tema 3','Tema 4']);
+  assert.deepEqual(titles(18000),['Tema 0','Tema 4','Tema 1']);
+  assert.deepEqual(titles(24000),titles(0));
+});
+
 test('Older projects and invalid requests do not populate the queue', () => {
   assert.deepEqual(readRequests(undefined), []);
   assert.deepEqual(readRequests([null, {}, { title: '  ' }, { title: ' Uno ', fan: 2 }]),
@@ -16,8 +31,8 @@ test('Drawing is repeatable across outputs, hides empty lists and shows overflow
   assert.deepEqual(labels, []);
   for (const [w, h] of [[600, 490], [820, 630]]) {
     labels.length = 0;
-    drawRequests(ctx, 0, 0, w, h, items, true);
-    assert.ok(labels.includes('+2 más') && labels.includes('▶') && labels.includes('Pidió @fan'));
-    assert.deepEqual(labels.filter(text => text.startsWith('Tema')), items.slice(0, 5).map(item => item.title));
+    drawRequests(ctx, 0, 0, w, h, items, true, 0, false);
+    assert.ok(labels.includes('+4 más') && labels.includes('▶') && labels.includes('Pidió @fan'));
+    assert.deepEqual(labels.filter(text => text.startsWith('Tema')), items.slice(0, 3).map(item => item.title));
   }
 });

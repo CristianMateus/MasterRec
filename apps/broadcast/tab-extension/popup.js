@@ -1,4 +1,10 @@
 const form = document.querySelector('form');
+for (const button of document.querySelectorAll('[data-pick]')) button.onclick = async () => {
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const ok = tab && await chrome.tabs.sendMessage(tab.id,{pick:button.dataset.pick},{frameId:0}).catch(()=>false);
+  if (ok) window.close();
+  else document.querySelector('[role=status]').textContent = 'Vincula primero la pestaña de TikTok LIVE y espera la conexión.';
+};
 form.onsubmit = async event => {
   event.preventDefault();
   const status = document.querySelector('[role=status]');

@@ -29,12 +29,12 @@ export function createTabFocus() {
       return new Promise(resolve => {
         const serial = entry.serial = randomUUID();
         const timeout = setTimeout(() => finish(false), 2000);
-        function finish(ok, payload) {
+        function finish(ok, payload, stats) {
           if (entry.serial !== serial) return;
           clearTimeout(timeout);
           delete entry.serial;
           delete entry.finish;
-          if (entry.tiktok) resolve({ ready: true, ok, events: payload ?? [] });
+          if (entry.tiktok) resolve({ ready: true, ok, events: payload ?? [], ...(stats && { stats }) });
           else resolve(entry.music ? { ready: true, ok, song: payload ?? null } : { ready: true, ok });
         }
         entry.finish = finish;
@@ -43,7 +43,7 @@ export function createTabFocus() {
     }
     return { ready: true };
   }
-  function extension({ action, code, keys, key, serial, ok, music, song, tiktok, events }, origin, res) {
+  function extension({ action, code, keys, key, serial, ok, music, song, tiktok, events, stats }, origin, res) {
     expire();
     if (action === 'claim' && typeof code === 'string') {
       const entry = [...entries.values()].find(item => item.code === code);
@@ -58,14 +58,22 @@ export function createTabFocus() {
     if (action === 'ack') {
       const entry = owned.find(item => item.key === key && item.serial === serial);
       if (entry?.tiktok) {
+        const counters = {};
+        for (const field of ['viewers','likes']) {
+          const n = stats?.[field];
+          if (Number.isSafeInteger(n) && n >= 0 && n < 1e9) counters[field] = n;
+        }
         const clean = (str, n) => typeof str === 'string' ? str.slice(0,n) : '';
         entry.finish?.(ok === true, ok === true && Array.isArray(events) ? events.slice(0,4).map(e => ({
           name: clean(e?.name,48), message: clean(e?.message,250), follow: e?.follow === true
-        })) : []);
+        })) : [], ok === true && stats ? counters : undefined);
       } else if (entry?.music) {
         const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0,120) : '';
         const title = clean(song?.title);
-        entry.finish?.(ok === true, ok === true && title ? { title, artist: clean(song.artist) } : null);
+        const upcoming = Array.isArray(song?.upcoming) ? song.upcoming.slice(0,10)
+          .map(row => ({ title: clean(row?.title), artist: clean(row?.artist) })).filter(row => row.title) : [];
+        entry.finish?.(ok === true, ok === true && title ? { title, artist: clean(song.artist),
+          ...(upcoming.length ? { upcoming } : {}) } : null);
       } else entry?.finish?.(ok === true);
       return {};
     }

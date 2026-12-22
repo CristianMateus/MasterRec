@@ -14,7 +14,8 @@ async function listener(file, context) {
 test('only the local Broadcast page can ask the music extension for current metadata', async () => {
   const media = { paused: false, ended: false };
   const player = { querySelector: key => ({ textContent: key === '.title' ? 'Título' : 'Artista' }) };
-  const document = { querySelector: key => ({ 'ytmusic-player-bar': player, 'video, audio': media })[key] };
+  let rows = [];
+  const document = { querySelectorAll: () => rows, querySelector: key => ({ 'ytmusic-player-bar': player, 'video, audio': media })[key] };
   const metadata = await listener('metadata.js', { document });
   const sender = { id: 'local-test', url: 'http://127.0.0.1:4790/?desktop=1' };
   const tabs = {
@@ -32,6 +33,12 @@ test('only the local Broadcast page can ask the music extension for current meta
   assert.equal(receive('now-playing', { ...sender, url: 'http://127.0.0.1:3000/' }, assert.fail), undefined);
   const data = await request();
   assert.deepEqual({ ...data }, { title: 'Título', artist: 'Artista' });
+  rows = ['Anterior', 'Título', 'Siguiente'].map((title, index) => ({
+    matches: () => index === 1, querySelector: key => ({ textContent: key.startsWith('.song') ? title : 'Artista' })
+  }));
+  assert.equal((await request()).upcoming[0].title, 'Siguiente');
+  rows[0].matches = () => true;
+  assert.equal((await request()).upcoming, undefined);
   media.paused = true;
   assert.equal(await request(), null);
 });

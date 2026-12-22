@@ -416,6 +416,10 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
     save();
   });
   return {
+    async playOnce(id) {
+      const slot = slots.find(item => item.id === id && !item.loop);
+      return !!slot && await play(slot) === 'playing';
+    },
     controls(items, run, refresh) {
       cues = items;
       runCue = run;

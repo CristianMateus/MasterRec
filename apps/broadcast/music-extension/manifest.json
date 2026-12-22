@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "MasterRec · Ahora suena",
-  "version": "1.0.0",
-  "description": "Muestra en Broadcast el título y el artista de YouTube Music.",
+  "version": "1.1.0",
+  "description": "Muestra en Broadcast los títulos y artistas de la canción actual y las siguientes de YouTube Music.",
   "host_permissions": ["https://music.youtube.com/*"],
   "background": { "service_worker": "worker.js" },
   "content_scripts": [

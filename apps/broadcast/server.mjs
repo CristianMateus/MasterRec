@@ -68,6 +68,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/motion.mjs': ['motion.mjs', 'text/javascript'],
   '/song-bars.mjs': ['song-bars.mjs', 'text/javascript'],
   '/song-requests.mjs': ['song-requests.mjs', 'text/javascript'],
+  '/live-goals.mjs': ['live-goals.mjs', 'text/javascript'],
   '/stream-rate.mjs': ['stream-rate.mjs', 'text/javascript'],
   '/alert-placement.mjs': ['alert-placement.mjs', 'text/javascript'],
   '/ticker.mjs': ['ticker.mjs', 'text/javascript'],
@@ -88,6 +89,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/media-effects.mjs': ['media-effects.mjs', 'text/javascript'],
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
   '/chat-widget.mjs': ['chat-widget.mjs', 'text/javascript'],
+  '/chat-policy.mjs': ['chat-policy.mjs', 'text/javascript'],
   '/follower-alerts.mjs': ['follower-alerts.mjs', 'text/javascript'],
   '/wheel-midi.mjs': ['wheel-midi.mjs', 'text/javascript'],
   '/wheel-sound.mjs': ['wheel-sound.mjs', 'text/javascript'],
@@ -649,14 +651,17 @@ const server = createServer(async (req, res) => {
       if (!text || text.length > 250 || !Number.isFinite(rate) || rate < 0.65 || rate > 1.5) {
         throw new RequestError(400, 'Usa hasta 250 caracteres y una velocidad entre 0,65× y 1,5×.');
       }
-      if (!ttsInfo().available) throw new RequestError(503, 'Instala la voz local de Broadcast.');
+      const style = payload.style ?? 'ald';
+      if (!['ald','classic','clara'].includes(style)) throw new RequestError(400, 'Elige una voz disponible.');
+      const voices = ttsInfo();
+      if (!(style === 'ald' ? voices.available : voices[style])) throw new RequestError(503, 'Instala la voz local de Broadcast.');
       if (synthesizing) throw new RequestError(409, 'La voz está preparando otro mensaje.');
       const controller = new AbortController();
       const abort = () => controller.abort();
       res.once('close', abort);
       synthesizing = true;
       try {
-        const wav = await synthesize(text, rate, controller.signal);
+        const wav = await synthesize(text, rate, controller.signal, style);
         if (!res.destroyed) {
           res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
           res.end(wav);

@@ -132,6 +132,27 @@ html:has(#direction:not([open])) { overflow-anchor: none; }
 .live-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .live-buttons button, .live-buttons select { font-size: .85rem; padding: 5px 9px; min-height: 34px; }
 #quick-settings { color: var(--accent); }
+#quick-wheel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#quick-wheel-time { grid-column: 2 / -1; }
+#quick-wheel:has(#quick-wheel-time:not([hidden])):has([data-action=wheel-hide][hidden]) [data-action=wheel-spin] { grid-column: span 2; }
+#quick-goal { margin-top: 7px; }
+#quick-goal button { flex: 1; }
+#goal-panel { margin: 8px 0; }
+#goal-list { max-height: 36vh; overflow: auto; }
+#goal-list article { padding: 9px; margin: 6px 0; background: #101b19; border: 1px solid #304942; border-radius: 9px; }
+#goal-list strong, #goal-panel small, #goal-form small { display: block; overflow-wrap: anywhere; }
+#goal-panel small, #goal-form small { color: var(--muted); font-size: .84rem; }
+#goal-list progress { width: 100%; height: 9px; accent-color: var(--accent); }
+#goal-list input { width: 85px; margin: 0; }
+#goal-list .live-buttons { margin-top: 6px; }
+#goal-dialog { width: min(540px, 94vw); max-height: 90vh; overflow: auto; }
+#goal-form label { display: block; margin: 9px 0; }
+#goal-form input, #goal-form select { width: 100%; }
+.goal-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+#goal-error { color: #ffad95; }
+#goal-delete { margin-left: 0; }
+#quick-voice { display: block; }
+#quick-cues { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 #quick-sequence { margin-left: auto; flex: 0 1 190px; min-width: 100px; max-width: 100%; }
 #quick-widgets { max-height: 155px; overflow: auto; }
 #quick-widgets > div { justify-content: space-between; margin-top: 5px; }
@@ -352,6 +373,7 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; }
 #tts-messages { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 #tts-messages li { display: flex; align-items: center; gap: 10px; }
 #tts-messages span { flex: 1; font-size: .85rem; overflow-wrap: anywhere; }
+#tts-messages li small { display: block; color: var(--muted); margin-top: 2px; }
 #follower-options { display: grid; gap: 8px; }
 #follower-options .config { align-items: end; }
 #follower-status { color: var(--muted); font-size: .84rem; }
@@ -535,8 +557,20 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 #song-requests summary, #request-list .playing { color: var(--accent); }
 #song-requests summary { cursor: pointer; }
 #request-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 8px 0; }
-#request-list { padding-left: 24px; max-height: 32vh; overflow: auto; }
-#request-list li { padding: 6px 0; border-bottom: 1px solid #ffffff24; }
+#request-list { padding-left: 24px; }
+#request-list, #live-recent, #tts-messages, #music-list {
+  max-height: min(26vh, 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+#song-next, #tts-policy { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+#request-list { --song-row: 73px; max-height: min(30vh, calc(3 * var(--song-row))); scroll-snap-type: y proximity; }
+#request-list.linked { --song-row: 38px; }
+#request-list.linked li { list-style-position: inside; }
+#request-list li { padding: 6px 0; border-bottom: 1px solid #ffffff24; min-height: var(--song-row); scroll-snap-align: start; }
+#request-list.linked li, #request-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
+#request-list li span { display: block; }
 #request-list div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 #request-list button { padding: 4px 7px; font-size: .8rem; min-height: 28px; }
 #song-form:not([hidden]) { display: grid; gap: 6px; margin-top: 6px; }

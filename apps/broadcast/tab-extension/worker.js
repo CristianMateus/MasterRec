@@ -1,6 +1,7 @@
 // Store only the link, tab ID and mode. Song metadata is never persisted.
 const links = new Map();
-let pending;
+const listeners = new Map();
+const channel = item => item.tiktok ? 'chat' : item.music ? 'music' : 'focus';
 async function send(port, data, signal) {
   const response = await fetch('http://127.0.0.1:' + port + '/tab-link', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -19,29 +20,45 @@ async function focus(id) {
   return result.focused && (await chrome.tabs.get(id)).active;
 }
 function restart() {
-  pending?.abort();
-  pending = new AbortController();
-  const ports = new Set([...links.values()].map(item => item.port));
-  for (const port of ports) void listen(port, pending.signal);
+  // A slow player tab must not consume TikTok's two-second response window.
+  const groups = new Map();
+  for (const [key, item] of links) {
+    const id = item.port + ':' + channel(item);
+    if (!groups.has(id)) groups.set(id, {port:item.port, keys:[]});
+    groups.get(id).keys.push(key);
+  }
+  for (const [id, listener] of listeners) {
+    if (listener.signature === groups.get(id)?.keys.join()) continue;
+    listener.controller.abort();
+    listeners.delete(id);
+  }
+  for (const [id, {port, keys}] of groups) {
+    if (listeners.has(id)) continue;
+    const controller = new AbortController();
+    listeners.set(id, {controller,signature:keys.join()});
+    void listen(port, keys, controller.signal).finally(() => {
+      if (listeners.get(id)?.controller === controller) listeners.delete(id);
+    });
+  }
 }
-async function listen(port, signal) {
+async function listen(port, group, signal) {
   let retryUntil = 0;
   while (!signal.aborted) {
-    const keys = [...links].filter(([, item]) => item.port === port).map(([key]) => key);
+    const keys = group.filter(key => links.has(key));
     if (!keys.length) return;
     try {
       const { active, requests } = await send(port, { action: 'wait', keys }, signal);
       if (signal.aborted) return;
       retryUntil = 0;
       for (const key of keys) if (!active.includes(key)) links.delete(key);
-      // Extension API activity also keeps the worker alive between long polls.
-      await chrome.storage.session.set({ links: [...links] });
+      if (active.length !== keys.length) await chrome.storage.session.set({ links: [...links] });
+      else if (!requests?.length) await chrome.storage.session.get('links');
       for (const { key, serial } of requests ?? []) {
         const item = links.get(key);
         if (!item || signal.aborted) continue;
         if (item.tiktok) {
           const data = await chrome.tabs.sendMessage(item.tabId, { readLive: key }, { frameId: 0 }).catch(() => null);
-          await send(port, { action: 'ack', key, serial, ok: !!data, events: data?.events }, signal);
+          await send(port, { action: 'ack', key, serial, ok: !!data, events: data?.events, stats: data?.stats }, signal);
         } else if (item.music) {
           const data = await chrome.tabs.sendMessage(item.tabId, 'song', { frameId: 0 }).catch(() => null);
           await send(port, { action: 'ack', key, serial, ok: !!data && !data.loading, song: data?.song }, signal);
@@ -54,8 +71,8 @@ async function listen(port, signal) {
       if (signal.aborted) return;
       // Keep the original tab and key through a transient local transport failure.
       retryUntil ||= Date.now() + 40000;
-      if (Date.now() < retryUntil && keys.some(key => links.get(key)?.music)) {
-        await new Promise(resolve => setTimeout(resolve, 2200));
+      if (Date.now() < retryUntil && keys.some(key => links.get(key)?.music || links.get(key)?.tiktok)) {
+        await new Promise(resolve => setTimeout(resolve, 400));
         continue;
       }
       for (const key of keys) links.delete(key);
