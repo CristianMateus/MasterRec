@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatGate, chatSpeech, phrases } from '../web/chat-policy.mjs';
+import { chatGate, chatSpeech, phrases, filteredSpeech } from '../web/chat-policy.mjs';
+
+test('spoken text strips reactions without weakening moderation', () => {
+  assert.equal(filteredSpeech('¡Hola! 👋🏽🔥'), '¡Hola!');
+  for (const text of ['🔥', 'Hola 🤬', 'p🔥uta', 'hola @ana 👋']) assert.equal(filteredSpeech(text), undefined);
+});
 
 test('TikTok duplicate across DOM and relay is suppressed in either order, bounded by platform and time', () => {
   const gate = chatGate();

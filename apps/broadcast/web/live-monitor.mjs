@@ -19,11 +19,11 @@ export function liveMonitor(request, receive, report) {
     status.textContent = reason;
     recent.replaceChildren();
   }
-  function show(text) {
+  function show(text, target = recent) {
     const line = document.createElement('li');
     line.textContent = text;
-    recent.prepend(line);
-    if (recent.children.length > 20) recent.lastChild.remove();
+    target.prepend(line);
+    if (target === recent && recent.children.length > 20) recent.lastChild.remove();
   }
   async function poll(current) {
     const result = await send('chat',current.id).catch(() => null);
@@ -39,11 +39,16 @@ export function liveMonitor(request, receive, report) {
       code.hidden = true;
       if (result.ok) {
         current.failures = 0;
+        const batch = document.createDocumentFragment();
         for (const event of result.events) {
           const item = receive(event);
           if (!item) continue;
           current.count++;
-          show(item.name + ' · ' + (item.follower ? 'Nuevo seguidor' : item.message));
+          show(item.name + ' · ' + (item.follower ? 'Nuevo seguidor' : item.message), batch);
+        }
+        if (batch.childElementCount) {
+          recent.prepend(batch);
+          while (recent.children.length > 20) recent.lastChild.remove();
         }
         const label = 'Pestaña conectada · ' + current.count + ' eventos' + (!current.count ? ' · Esperando mensajes compatibles' : '');
         if (status.textContent !== label) status.textContent = label;
@@ -52,7 +57,8 @@ export function liveMonitor(request, receive, report) {
         if (++current.failures >= 3) return disconnect('Pestaña no disponible. Vuelve a vincular.');
       }
     }
-    timer = setTimeout(() => poll(current), 550);
+    // One outstanding request. Drain full batches before returning to the normal cadence.
+    timer = setTimeout(() => poll(current), result?.ok ? (result.events.length >= 12 ? 25 : 160) : 550);
   }
   el('pair').onclick = async () => {
     disconnect('Creando código…');

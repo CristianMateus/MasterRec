@@ -25,10 +25,10 @@ try {
     if (r.url().endsWith('/api/tts') && r.request().method()==='POST')
       voice.push([r.request().postDataJSON().text,r.status(),r.request().postDataJSON().style]);
   });
-  let n=0;
+  let n=0, start=Infinity;
   await p.route('**/api/tab-focus', route => {
     const {action} = route.request().postDataJSON();
-    const event = {name:'Test '+n,message:n%3===0?(n<20?'Hola':'Gracias'):'Mensaje '+n};
+    const event = {name:'Test '+n,message:n%3===0?(Date.now()-start<12000?'Hola':'Gracias'):'Mensaje '+n};
     n++;
     return route.fulfill({json:action==='pair'?{id:'test',code:'test'}:{ready:true,ok:true,events:[event,event]}});
   });
@@ -52,6 +52,7 @@ try {
   if (process.argv.includes('--voice')) {
     await p.waitForFunction(()=>!document.querySelector('#tts-auto').disabled);
     assert.equal(await p.inputValue('#tts-voice'),'classic');
+    start=Date.now();
     await p.evaluate(()=>document.querySelector('#tts-auto').click());
   }
   await p.waitForTimeout(40000);
@@ -77,6 +78,30 @@ try {
       assert.deepEqual(voice.at(-1),[text,200,style]);
     }
     await p.waitForFunction(()=>JSON.parse(localStorage.getItem('masterrec-broadcast-project')).tts.style==='clara');
+    assert.deepEqual(errors,[]);
+    // No external connection. Verify that the alternate relay reaches the same voice.
+    await p.evaluate(()=>document.querySelector('#live-unlink').click());
+    await p.route('**/api/chat/protect',route=>route.fulfill({json:{value:'test'}}));
+    await p.evaluate(()=>{
+      window.WebSocket=class extends EventTarget {
+        constructor() {
+          super();
+          window.testSocket=this;
+          queueMicrotask(()=>this.dispatchEvent(new Event('open')));
+        }
+        close() {}
+      };
+      document.querySelector('#chat-session').value='localtest';
+      document.querySelector('#chat-form').requestSubmit();
+    });
+    await p.waitForFunction(()=>window.testSocket);
+    await p.selectOption('#quick-voice','all');
+    const response=p.waitForResponse(r=>r.url().endsWith('/api/tts') && r.request().method()==='POST' &&
+      r.request().postDataJSON().text==='Hola desde el chat',{timeout:35000});
+    await p.evaluate(()=>window.testSocket.dispatchEvent(new MessageEvent('message',{
+      data:JSON.stringify({type:'tiktok',chatname:'Prueba',chatmessage:'Hola desde el chat 👋',textonly:true})
+    })));
+    assert.equal((await response).status(),200);
     assert.deepEqual(errors,[]);
   } else assert.equal(voice.length,0);
 } finally {

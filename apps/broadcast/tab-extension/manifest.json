@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MasterRec · Enfocar pestaña",
   "description": "Multimedia, Ahora suena y comentarios visibles de TikTok LIVE para Broadcast.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "minimum_chrome_version": "110",
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1/*"],

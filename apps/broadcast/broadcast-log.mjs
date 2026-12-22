@@ -51,7 +51,7 @@ const messages = {
   projector_rate: 'Composición de la ventana vertical y mayor intervalo entre fotogramas.',
   projector_paint: 'Repintados estimados de la ventana vertical.',
   projector_input: 'Fotogramas recibidos de la capturadora o cámara visible en vertical.',
-  projector_drops: 'Fotogramas de cámara descartados al reproducir la entrada en el navegador.',
+  projector_drops: 'Fotogramas descartados según las estadísticas de la pista de entrada.',
   dns: 'No se pudo resolver el nombre del servidor.',
   tls: 'Falló la negociación o verificación TLS.',
   authorization: 'El servidor rechazó la autorización. Revisa la clave.',

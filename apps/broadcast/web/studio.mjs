@@ -3242,7 +3242,7 @@ function drawFrame() {
     // Compose once at the largest active size, even for a 720p stream with a 1080p window.
     const cameraCanvas = camera && !camera.stopping ? camera.context.canvas : null;
     const windowFirst = verticalWindowOpen(layout) &&
-      layout.resolution.width > (largest?.canvas.width ?? cameraCanvas?.width ?? 0);
+      layout.resolution.width >= Math.max(largest?.canvas.width ?? 0, cameraCanvas?.width ?? 0);
     if (windowFirst) paintVerticalWindow(layout);
     const master = windowFirst ? layout.projector.context : largest;
     if (largest && !windowFirst) draw(layout, largest, false);
@@ -3279,7 +3279,8 @@ function drawFrame() {
   previewTick = (previewTick + 1) % 6;
   const streaming = isStreaming(horizontal) || isStreaming(vertical);
   const constrained = performance.now() < reducePreviewUntil;
-  const stride = verticalWindowOpen(vertical) ? (constrained ? 6 : 3) : previewStride(streaming, constrained,
+  const concurrent = cameraActive || horizontal.session || vertical.session || horizontal.clipSession || vertical.clipSession;
+  const stride = verticalWindowOpen(vertical) ? (constrained || concurrent ? 6 : 3) : previewStride(streaming, constrained,
     cameraActive || !(horizontal.session || vertical.session || horizontal.clipSession || vertical.clipSession));
   if (!document.hidden && (!programActive || previewTick % stride === 0) && previewRequest === undefined) {
     previewRequest = requestAnimationFrame(() => paintPreviews(stride, programActive));
@@ -3288,15 +3289,14 @@ function drawFrame() {
   // A slightly late frame can resume immediately. Never accumulate catch-up work.
   nextFrame = Math.max(nextFrame + framePeriod, now);
   if (verticalWindowOpen(vertical) && !vertical.projector.window.document.hidden &&
-      !(vertical.projector.useTimerUntil > now) &&
-      !cameraActive && !horizontal.session && !vertical.session && !horizontal.clipSession && !vertical.clipSession) {
+      !(vertical.projector.useTimerUntil > now)) {
     scheduleProjector(vertical.projector, nextFrame - now);
     return;
   }
   setTimeout(drawFrame, Math.max(1, nextFrame - now));
 }
 
-// When only the projector is active, line up its clock with the window's refresh.
+// Keep the same presentation clock when a recording starts or stops.
 // A covered or closed popup can stop receiving animation callbacks at any time.
 function scheduleProjector(projector, delay) {
   const popup = projector.window;
@@ -3307,7 +3307,7 @@ function scheduleProjector(projector, delay) {
     if (!popup.closed) popup.cancelAnimationFrame(callback);
     projector.useTimerUntil = performance.now() + 1000;
     drawFrame();
-  }, delay + 12);
+  }, delay + 4);
   const offset = popup.performance.timeOrigin - performance.timeOrigin;
   function refresh(timestamp) {
     if (fired) return;
@@ -3590,7 +3590,7 @@ function warmVideo(layout) {
     stream?.getTracks().forEach(track => track.stop());
   };
   try {
-    if (!records(layout.mode.value) || [...layouts.values()].some(l => l.session || cameraRunning(l)) ||
+    if (!records(layout.mode.value) || [...layouts.values()].some(l => l.session || cameraRunning(l) || verticalWindowOpen(l)) ||
         !MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')) return stop;
     const canvas = document.createElement('canvas');
     const short = Number(layout.quality.value), long = short === 1080 ? 1920 : 1280;
@@ -3729,7 +3729,8 @@ function displayRates(layout, session, deviceRates) {
     const frames = stats?.deliveredFrames ?? stats?.totalFrames ?? quality?.totalVideoFrames;
     if (!Number.isFinite(frames)) continue;
     const previous = session.samples.get(track);
-    const dropped=quality?.droppedVideoFrames;
+    // A detached video may skip display even when drawImage consumes its frames.
+    const dropped=stats?.discardedFrames;
     session.samples.set(track, { frames, now, dropped });
     if (!previous || now <= previous.now || now - previous.now > 5000 || frames < previous.frames) continue;
     const elapsed = now - previous.now;
@@ -3742,7 +3743,7 @@ function displayRates(layout, session, deviceRates) {
     const lost=dropped-previous.dropped;
     if (deviceRates && device && lost>0) session.videoDrops=(session.videoDrops??0)+lost;
     details.push(`${device ? 'Entrada USB/cámara' : 'Captura'} ${media.videoWidth}×${media.videoHeight} · ${fps} fps`+
-      (lost>0?' · '+lost+' descartados al reproducir':''));
+      (lost>0?' · '+lost+' descartados en la entrada':''));
   }
   return details;
 }

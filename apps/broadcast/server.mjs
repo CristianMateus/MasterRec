@@ -18,7 +18,7 @@ import { transformDestination, transformDestinations } from './destinations.mjs'
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
 import { detectVirtualCamera, hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
-import { closeTts, synthesize, ttsInfo } from './tts.mjs';
+import { closeTts, prepareTts, synthesize, ttsInfo } from './tts.mjs';
 import { fetchFollowerPhoto } from './follower-photo.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -610,7 +610,7 @@ const server = createServer(async (req, res) => {
     }
     // Separate capability for the paired browser. No access to /api or project data.
     if (route === '/tab-link' && req.method === 'POST' && /^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.origin ?? '')) {
-      const message = JSON.parse((await body(req, 8192)).toString());
+      const message = JSON.parse((await body(req, 32768)).toString());
       const result = await tabFocus.extension(message, req.headers.origin, res);
       if (!res.destroyed) json(res, 200, result);
       return;
@@ -669,6 +669,14 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && route === '/api/tts') return json(res, 200, ttsInfo());
+    if (req.method === 'POST' && route === '/api/tts/prepare') {
+      const { style } = JSON.parse((await body(req, 256)).toString());
+      const voices = ttsInfo();
+      if (!['ald','classic','clara'].includes(style) || !(style === 'ald' ? voices.available : voices[style]))
+        throw new RequestError(400, 'Elige una voz disponible.');
+      if (!synthesizing) prepareTts(style);
+      return res.writeHead(204).end();
+    }
     if (req.method === 'POST' && route === '/api/tts') {
       let payload;
       try { payload = JSON.parse((await body(req, 4096)).toString()); }

@@ -38,12 +38,14 @@ export function chatSpeech(value) {
     /\b(hp|hpta|mk|hdp|culo|tetas|pito|pene|polla|coño|concha|paja|pedo|mierda|ass|dick|porn|cum|puta|gay de mierda)\b/i.test(text) ||
     /hpta|hpt[a-z]|mrda|mierd|marik|malpar|mamag[uv]|mamon|chinga|chingad|pinche|gonore|cojones|pajero|culer|zora|prostitut|fuk|fack|niger|fagot|suckmy|kys|matate|temato|tevoyamatar|suicid|violacion|violador|desnuda|desnudo|nudes|onlyfans|whatsap|telegram|discord\.g/.test(folded) ||
     /(?:^|\W)(?:p[\W_]*u[\W_]*t[\W_]*[ao]|c[\W_]*u[\W_]*l[\W_]*o|c[o0]ñ[o0]|idiota|imbecil|estupido|perra|zorra|maldito|bastardo|negro de mierda|retardado|maricon|hijoputa|pinga|chingar)(?:$|\W)/.test(key) ||
-    /[🤬🖕🍆🍑💦🔞]|(?:\d\D*){8}|\b(?:punto|dot)\s+(?:com|net|org)\b/.test(text);
+    /[🤬🖕🍆🍑💦🔞]|(?:\d\D*){8}|\b(?:punto|dot)\s+(?:com|net|org)\b/u.test(text);
   return { blocked, phrase: blocked ? undefined : approved.get(key) };
 }
 
 export function filteredSpeech(value) {
-  const text = value.normalize('NFKC').replace(/\p{Cf}/gu, '').trim().replace(/\s+/g, ' ');
+  if (chatSpeech(value).blocked) return;
+  const text = value.normalize('NFKC').replace(/\p{Cf}/gu, '')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]/gu, ' ').trim().replace(/\s+/g, ' ');
   if (chatSpeech(text).blocked || !/[a-záéíóúüñ]/i.test(text) ||
       /[^a-záéíóúüñ0-9 ¡!¿?,.:'"…-]/i.test(text) || /(.)\1{5}/i.test(text)) return;
   return text;

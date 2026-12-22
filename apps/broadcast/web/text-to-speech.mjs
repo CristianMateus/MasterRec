@@ -24,9 +24,22 @@ export function createTextToSpeech({ request, getAudio, save }) {
   const phraseAudio = new Map();
   const queue = [];
   const rows = new Map();
-  const settings = { style: 'classic', rate: 1, pause: 2, volume: 65, monitor: true };
+  const settings = { style: 'classic', rate: 1, pause: .5, volume: 65, monitor: true };
+  const timing = panel.querySelector('#tts-timing');
+  let skipped = 0, failed = 0, latency;
+  function reportVoice() {
+    const label = [latency && 'Recepción a voz · ' + latency + ' s', skipped && 'Omitidos por atraso · ' + skipped,
+      failed && 'Errores de voz · ' + failed].filter(Boolean).join(' · ');
+    if (timing.textContent !== label) timing.textContent = label;
+  }
+  function warm() {
+    if (available) void request('tts/prepare','POST',{style:settings.style}).catch(()=>{});
+  }
+  document.querySelector('#live-pair').addEventListener('click',warm);
+  panel.addEventListener('toggle',()=>{ if (panel.open) warm(); });
   voice.onchange = () => {
     settings.style = voice.value;
+    warm();
     save();
   };
   const ranges = { rate: [0.65, 1.5], pause: [0, 20], volume: [0, 100] };
@@ -69,12 +82,18 @@ export function createTextToSpeech({ request, getAudio, save }) {
     const { signal } = controller;
     try {
       const { audio, mix } = await getAudio();
-      let prepared;
+      let prepared, lastError;
       function prepare(job) {
         const { rate, style } = job;
         const cached = job.automatic === 'fixed' && phraseAudio.get(job.text);
         if (cached?.rate === rate && cached.style === style) return { job, rate, style, ready: Promise.resolve(cached) };
-        const ready = request('tts', 'POST', { text: job.text, rate, style }, signal)
+        const generate = () => request('tts', 'POST', { text: job.text, rate, style }, signal);
+        const ready = generate().catch(async error => {
+          if (error.status !== 409 || signal.aborted) throw error;
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (job.cancelled || signal.aborted) throw error;
+          return generate();
+        })
           .then(bytes => audio.decodeAudioData(bytes))
           .then(buffer => {
             if (job.automatic === 'fixed' && !job.cancelled && !signal.aborted) phraseAudio.set(job.text, { buffer, rate, style });
@@ -83,17 +102,36 @@ export function createTextToSpeech({ request, getAudio, save }) {
         return { job, rate, style, ready };
       }
       function prepareNext() {
-        if (!signal.aborted && queue.length && !prepared) prepared = prepare(queue[0]);
+        // Free chat can be superseded during playback. Avoid synthesizing discarded rows.
+        if (!signal.aborted && queue.length && !prepared && queue[0].automatic !== 'all') prepared = prepare(queue[0]);
       }
       while (queue.length && !signal.aborted) {
         const job = activeJob = queue.shift();
-        if (job.cancelled) { prepared = undefined; continue; }
+        // Finish an already requested preview before reordering. The server owns one voice.
+        if (prepared && prepared.job !== job) {
+          await prepared.ready;
+          prepared = undefined;
+        }
+        if (signal.aborted || job.cancelled) continue;
         readStatus('Preparando voz…');
         const result = await (prepared?.job === job ? prepared : prepare(job)).ready;
         prepared = undefined;
         if (signal.aborted) break;
         if (job.cancelled) continue;
-        if (result.error) throw result.error;
+        if (result.error) {
+          failed++;
+          reportVoice();
+          lastError = result.error.message;
+          readStatus(lastError);
+          continue;
+        }
+        lastError = undefined;
+        const wait = Math.max(0, lastEnded + settings.pause * 1000 - performance.now());
+        if (job.automatic === 'all' && performance.now() + wait - job.received > 10000 && queue.length && settings.pause < 10) {
+          skipped++;
+          reportVoice();
+          continue;
+        }
         const source = audio.createBufferSource();
         source.buffer = result.buffer;
         const volume = audio.createGain();
@@ -104,11 +142,14 @@ export function createTextToSpeech({ request, getAudio, save }) {
         listen.connect(audio.destination);
         if (!job.private) volume.connect(mix);
         updatePlayback();
-        const wait = Math.max(0, lastEnded + settings.pause * 1000 - performance.now());
         const ended = new Promise(done => source.addEventListener('ended', done, { once: true }));
         const playing = job.private ? 'Escuchando en privado…' : 'Leyendo al aire…';
         readStatus(wait > 0 ? 'En pausa entre mensajes…' : playing);
         source.start(audio.currentTime + wait / 1000);
+        if (job.automatic) {
+          latency = ((performance.now() + wait - job.received) / 1000).toFixed(2);
+          reportVoice();
+        }
         const started = wait > 0 ? setTimeout(() => readStatus(playing), wait) : undefined;
         prepareNext();
         await ended;
@@ -119,7 +160,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
         current = undefined;
         if (!signal.aborted) lastEnded = performance.now();
       }
-      readStatus(signal.aborted ? 'Cola detenida.' : 'Listo para leer.');
+      readStatus(signal.aborted ? 'Cola detenida.' : lastError || 'Listo para leer.');
     } catch (error) {
       if (!signal.aborted) queue.length = 0;
       readStatus(signal.aborted ? 'Cola detenida.' : error.message);
@@ -137,10 +178,20 @@ export function createTextToSpeech({ request, getAudio, save }) {
     if (!available) { readStatus('La voz local no está disponible.'); return; }
     const message = value.trim();
     if (!message) return;
-    if (queue.length >= maxQueue) { readStatus('La cola está llena.'); return; }
+    if (queue.length >= maxQueue || (automatic && queue.filter(j=>j.automatic).length >= 3)) {
+      const oldest = queue.findIndex(j=>j.automatic);
+      if (oldest < 0 && !automatic) { readStatus('La cola está llena.'); return; }
+      skipped++;
+      reportVoice();
+      if (oldest < 0) return;
+      queue.splice(oldest,1)[0].cancelled = true;
+    }
     // A second preview can be requested while the first voice is still loading.
     const job = { text: message, private: privatePlayback, automatic, style: settings.style, rate: settings.rate };
-    queue.push(job);
+    job.received = performance.now();
+    const firstAutomatic = queue.findIndex(j=>j.automatic);
+    if (!automatic && firstAutomatic >= 0) queue.splice(firstAutomatic,0,job);
+    else queue.push(job);
     if (run) {
       current?.prepareNext();
       readStatus(status.textContent.split(' · ')[0]);
@@ -169,6 +220,10 @@ export function createTextToSpeech({ request, getAudio, save }) {
     auto.checked = value === 'fixed';
     all.checked = value === 'all';
     quick.value = value;
+    if (value !== 'off') {
+      warm();
+      void getAudio().catch(error => readStatus(error.message));
+    }
   }
   auto.onchange = () => mode(auto.checked ? 'fixed' : 'off');
   all.onchange = () => mode(all.checked ? 'all' : 'off');

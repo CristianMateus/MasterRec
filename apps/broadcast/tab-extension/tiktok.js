@@ -1,6 +1,20 @@
 // Read rendered rows only when the operator has paired this LIVE.
 const room = location.pathname;
 let session, seen, queue;
+const rowsSelector = '[data-e2e="chat-message"], [data-e2e="social-message"], [data-e2e="follow-message"]';
+let dirty = true, scannedAt = 0, idle;
+// Observe only while paired. Never read text or force layout in the observer.
+const changes = new MutationObserver(records => {
+  if (dirty) return;
+  for (const record of records) {
+    const element = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+    if (element?.closest(rowsSelector) || [...record.addedNodes,...record.removedNodes].some(node =>
+      node.nodeType === 1 && (node.matches(rowsSelector) || node.querySelector(rowsSelector)))) {
+      dirty = true;
+      break;
+    }
+  }
+});
 // Ignore rounded labels (1.2K), hidden copies and conflicting counters.
 const chosen = new Map();
 let cancelPick;
@@ -70,7 +84,22 @@ chrome.runtime.onMessage.addListener((request, sender, reply) => {
     seen = new Map();
     queue = [];
   }
-  const rows = document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="social-message"], [data-e2e="follow-message"]');
+  if (!idle) changes.observe(document.body, {childList:true, characterData:true, subtree:true});
+  clearTimeout(idle);
+  idle = setTimeout(() => { changes.disconnect(); dirty = true; idle = undefined; }, 3000);
+  const now = performance.now();
+  if (first || dirty || now - scannedAt >= 1000) {
+    scannedAt = now;
+    dirty = false;
+    scan(first);
+  }
+  reply({events:queue.splice(0,12), stats: {
+    viewers: counter('viewers','[data-e2e="live-viewer-count"],[data-e2e="live-room-viewer-count"],[data-e2e="viewer-count"],[data-e2e="live-viewers"],[data-e2e="live-room-audience"]'),
+    likes: counter('likes','[data-e2e="live-like-count"],[data-e2e="live-room-like-count"],[data-e2e="live-likes-count"]')
+  }});
+});
+function scan(first) {
+  const rows = document.querySelectorAll(rowsSelector);
   const visible = new Map();
   for (const row of rows) {
     if (!row.getClientRects().length || row.closest('[aria-hidden="true"]')) continue;
@@ -96,8 +125,4 @@ chrome.runtime.onMessage.addListener((request, sender, reply) => {
   }
   if (visible.size) seen = visible;
   if (queue.length > 64) queue.splice(0,queue.length-64);
-  reply({events:queue.splice(0,4), stats: {
-    viewers: counter('viewers','[data-e2e="live-viewer-count"],[data-e2e="live-room-viewer-count"],[data-e2e="viewer-count"],[data-e2e="live-viewers"],[data-e2e="live-room-audience"]'),
-    likes: counter('likes','[data-e2e="live-like-count"],[data-e2e="live-room-like-count"],[data-e2e="live-likes-count"]')
-  }});
-});
+}

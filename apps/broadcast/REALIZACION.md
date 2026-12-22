@@ -2,6 +2,21 @@
 
 El objetivo es dirigir un programa mientras juegas. Una transición cambia de escena. Una animación mueve una fuente. Una secuencia combina acciones locales y puede esperar una señal tuya.
 
+## Grabar con la ventana de TikTok y el chat activos
+
+1. Fuera del directo, reinicia Broadcast, recarga la extensión MasterRec 1.4.1 y actualiza la pestaña del LIVE. Vincula el chat en Acciones. Hazlo antes de grabar para que la voz local tenga tiempo de cargar. La primera apertura puede tardar varios segundos.
+2. En Voz del chat elige Todos los aptos para leer mensajes nuevos con filtro local. Frases aprobadas solo admite la lista cerrada y deja ocho segundos entre lecturas. Cada sesión comienza en Manual por seguridad. Para capturar la voz con el audio del equipo, activa Escuchar a la par y comprueba el medidor de LIVE Studio. Evita duplicar ese audio si ya capturas la mezcla.
+3. En ráfagas, el lector da prioridad a las lecturas manuales y mantiene hasta tres comentarios automáticos en espera. Los demás se pueden leer en la lista reciente. El panel de voz indica el tiempo estimado desde la recepción en Broadcast hasta el inicio programado de la lectura, las omisiones por atraso y los fallos. La pausa inicial es 0,5 s. Los proyectos anteriores conservan su valor.
+4. Usa la ventana vertical a 1080 × 1920 y 30 fps. Al grabar se conserva el reloj del proyector con respaldo si Windows deja de repintar. Se reduce la frecuencia del editor y se evitan codificadores de calentamiento mientras esté abierta la ventana. La composición y los archivos mantienen la resolución elegida. Los descartes de entrada proceden de estadísticas de la pista cuando están disponibles.
+
+### Verificación local desde la raíz
+
+- `node --test apps/broadcast/tests/*.test.mjs` comprueba la lógica y los filtros.
+- `node apps/broadcast/tests/tab-focus-browser.mjs` verifica la extensión con filas simuladas, ráfagas, reconstrucción del chat y recuperación tras un error de voz.
+- `node apps/broadcast/tests/chat-window-browser.mjs --voice` usa las voces instaladas, con mensajes locales y un relevo simulado de Social Stream Ninja. Para controles de audio e intro ejecuta también `node apps/broadcast/tests/quick-audio-browser.mjs` y `node apps/broadcast/tests/recording-browser.mjs`.
+- `node apps/broadcast/tests/projector-recording-browser.mjs` requiere Edge, Playwright, voz local, FFmpeg y FFprobe. Usa entrada sintética a 1080p, una segunda codificación AVC a 6 Mb/s, grabaciones individuales y duales en un directorio temporal. Añade `--burst` para repetir solo la grabación dual con y sin carga de chat. Comprueba dimensiones, audio, intervalos y ritmo de los archivos. La muestra del lienzo cuenta entregas al capturador. No mide fotogramas únicos ni la recepción en TikTok.
+- Para comprobar la ventana nativa en Windows con NVIDIA, fuera del directo y con una única ventana sin bordes abierta, `node apps/broadcast/tests/projector-live-check.mjs 30 direct` captura esa ventana y codifica localmente a salida nula. Usa contenido sintético con movimiento continuo para distinguir repeticiones. El resultado depende del equipo, la capturadora, la carga gráfica y la frecuencia de pantalla. El transporte por internet y la reproducción del espectador quedan fuera de ambas pruebas.
+
 ## Preparar Gameplay y Solo cara
 
 1. Abre **Realización → Escenas**. En Gameplay encuadra la cámara para cada formato que utilices.

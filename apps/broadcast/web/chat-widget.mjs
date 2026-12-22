@@ -240,6 +240,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   dialog.addEventListener('close', () => { input.value = ''; });
   report('Sin sesión conectada.');
 
+  let pendingList;
   function receive(item) {
     if (!item) return;
     if (item.follower) followerReceived(item);
@@ -247,7 +248,11 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
       if (!gate.accept(item)) return;
       messages.push(item);
       if (messages.length > 30) messages.shift();
-      messagesChanged(messages);
+      // Speech and votes are immediate. Reconcile the operator list once per burst.
+      pendingList ??= setTimeout(() => {
+        pendingList = undefined;
+        messagesChanged(messages);
+      }, 50);
       revision++;
       messageReceived(item);
     }
@@ -275,8 +280,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
       if (!(w >= 48 && h >= 20)) return;
       const now = Date.now();
       const source = preview && demo ? examples : messages;
-      const recent = source.filter(item => (!item.time || now - item.time < 45000) && (!twitchOnly || item.type === 'twitch')).slice(compact ? -3 : -5);
-      if (!recent.length) return;
+      if (!source.length) return;
       const width = Math.min(1920, Math.round(w));
       const height = Math.min(1920, Math.round(h));
       const key = `${width}:${height}:${preview && demo}:${twitchOnly}:${compact}`;
@@ -286,14 +290,18 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
         if (cache.size >= 8) cache.delete(cache.keys().next().value);
         cache.set(key, entry);
       }
-      if (entry.revision !== revision || entry.count !== recent.length) {
+      if (now >= (entry.expires ?? 0) || (entry.revision !== revision && now >= entry.refresh)) {
+        const recent = source.filter(item => (!item.time || now - item.time < 45000) && (!twitchOnly || item.type === 'twitch')).slice(compact ? -3 : -5);
+        entry.refresh = now + 100;
+        entry.expires = recent[0]?.time ? recent[0].time + 45000 : Infinity;
+        entry.revision = revision;
+        entry.count = recent.length;
+        if (!entry.count) return;
         const ctx = entry.image.getContext('2d');
         ctx.clearRect(0, 0, width, height);
         paintRows(ctx, width, height, recent);
-        entry.revision = revision;
-        entry.count = recent.length;
       }
-      context.drawImage(entry.image, x, y, w, h);
+      if (entry.count) context.drawImage(entry.image, x, y, w, h);
     }
   };
 }

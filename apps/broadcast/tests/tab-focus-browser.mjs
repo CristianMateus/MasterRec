@@ -35,6 +35,7 @@ try {
   await p.route('**/api/tts', route => {
     if (route.request().method() === 'GET') return route.fulfill({json:{available:true,voice:'Test'}});
     spoken.push(route.request().postDataJSON().text);
+    if (spoken.at(-1)==='Fallo simulado') return route.fulfill({status:503,json:{message:'Sin voz'}});
     const wav = Buffer.alloc(1644);
     wav.write('RIFF'); wav.writeUInt32LE(1636,4); wav.write('WAVEfmt ',8);
     wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
@@ -252,7 +253,7 @@ try {
   });
   await p.waitForFunction(() => document.querySelector('#live-info').textContent.includes('2 eventos'));
   assert.match(await p.innerText('#live-recent'), /Voto 1/);
-  assert.match(await p.textContent('#tts-messages'), /Voto 1/);
+  await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Voto 1'));
   assert.ok(await worker.evaluate(()=>self.musicPending));
   await worker.evaluate(()=>self.finishMusic());
   await music.evaluate(() => document.querySelector('.title').textContent = 'Con chat activo');
@@ -297,9 +298,32 @@ try {
   await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Vamos por otra ronda'));
   await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
   assert.deepEqual(spoken.slice(2),['Qué buena partida hoy','Vamos por otra ronda']);
+  await live.evaluate(() => {
+    for (const text of ['Fallo simulado','Seguimos 👋']) {
+      const row = document.querySelector('[data-e2e=chat-message]').cloneNode(true);
+      row.querySelector('span').textContent = text;
+      document.body.append(row);
+    }
+  });
+  await p.waitForFunction(()=>document.querySelector('#tts-timing').textContent.includes('Errores de voz'));
+  await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
+  assert.deepEqual(spoken.slice(-2),['Fallo simulado','Seguimos']);
   await p.click('#quick-silence');
   assert.equal(await p.inputValue('#quick-voice'),'off');
   assert.ok(!await p.isChecked('#tts-all'));
+  const start = Date.now();
+  await live.evaluate(()=>{
+    const rows = document.createDocumentFragment();
+    for (let i=0;i<24;i++) {
+      const row = document.querySelector('[data-e2e=chat-message]').cloneNode(true);
+      row.querySelector('span').textContent = 'Ráfaga '+i;
+      rows.append(row);
+    }
+    document.body.append(rows);
+  });
+  await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Ráfaga 23'));
+  console.log('24 comentarios hasta la lista (ms)',Date.now()-start);
+  assert.equal(await p.locator('#tts-messages li').filter({hasText:'Ráfaga'}).count(),24);
   await music.evaluate(() => document.querySelector('ytmusic-player video').pause());
   await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
   await p.uncheck('#song-auto');

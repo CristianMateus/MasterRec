@@ -45,13 +45,21 @@ export function closeTts() {
   finish?.(null);
 }
 
+// Start loading the selected voice without sending any audio or viewer text.
+let firstRequest;
+export function prepareTts(style) {
+  if (finish || (worker && workerStyle === style)) return;
+  if (worker) closeTts();
+  workerStyle = style;
+  firstRequest = true;
+  worker = openWorker(style);
+}
+
 export function synthesize(text, rate, signal, style = 'ald') {
   return new Promise((resolve, reject) => {
-    if (worker && workerStyle !== style) closeTts();
-    workerStyle = style;
-    const cold = !worker;
-    worker ??= openWorker(style);
-    const deadline = setTimeout(closeTts, cold ? 30000 : 15000);
+    prepareTts(style);
+    const deadline = setTimeout(closeTts, firstRequest ? 30000 : 15000);
+    firstRequest = false;
     finish = wav => {
       finish = undefined;
       clearTimeout(deadline);

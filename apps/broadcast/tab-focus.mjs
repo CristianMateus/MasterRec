@@ -64,7 +64,7 @@ export function createTabFocus() {
           if (Number.isSafeInteger(n) && n >= 0 && n < 1e9) counters[field] = n;
         }
         const clean = (str, n) => typeof str === 'string' ? str.slice(0,n) : '';
-        entry.finish?.(ok === true, ok === true && Array.isArray(events) ? events.slice(0,4).map(e => ({
+        entry.finish?.(ok === true, ok === true && Array.isArray(events) ? events.slice(0,12).map(e => ({
           name: clean(e?.name,48), message: clean(e?.message,250), follow: e?.follow === true
         })) : [], ok === true && stats ? counters : undefined);
       } else if (entry?.music) {
