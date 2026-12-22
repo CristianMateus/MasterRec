@@ -162,6 +162,7 @@ try {
   await external.waitForSelector('[data-reaction=burst].is-playing');
   await external.waitForSelector('[data-reaction=gaming].is-playing');
   await page.click('[data-sound=remove]');
+  await page.click('.studio-question [data-accept]');
   await page.selectOption('#avatar-base', '');
   await page.waitForSelector('#avatar-stop:disabled');
   await page.click('#setup-nav [aria-controls="episodes"]');
@@ -183,6 +184,7 @@ try {
   await page.click('#ep-close');
   await page.click('#sources .source');
   await page.click('#remove');
+  await page.click('.studio-question [data-accept]');
   await page.waitForSelector('#avatar-controls[data-ready=false]');
   assert.ok(await loop.isDisabled());
   await add();

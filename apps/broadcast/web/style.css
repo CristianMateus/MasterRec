@@ -66,6 +66,36 @@ button.ep-primary { color: #10241c; background: var(--accent); font-weight: 700;
 #intro-canvas { max-width: 100%; max-height: 60vh; width: auto; height: auto; margin: auto; object-fit: contain; }
 #scene-form fieldset:last-of-type { display: grid; gap: 8px; }
 #scene-dialog { overflow-y: auto; max-height: 92vh; }
+#scene-dialog fieldset { display:grid; gap:9px; min-width:0; }
+#scene-dialog fieldset select { max-width:100%; }
+#scene-dialog fieldset input[type=number] { width:82px; }
+#intro-live-status { color:var(--accent); font-weight:600; align-self:center; }
+#intro-start[aria-pressed=true] { color:#ffd989; }
+#scene-manager { width:min(560px,94vw); max-height:92vh; overflow:auto; }
+#scene-manager h2 { margin:0 0 12px; }
+#scene-manager .actions { margin:10px 0; }
+#scene-manager [aria-pressed=true] { color:var(--accent); border-color:currentColor; }
+#sm-search { width:100%; }
+#sm-list { max-height:38vh; overflow:auto; }
+#sm-list label { display:flex; align-items:center; gap:12px; padding:10px; border-bottom:1px solid var(--line); cursor:pointer; }
+#sm-list label:has(:checked) { background:#163a31; }
+#sm-list label:has(:disabled) { cursor:default; opacity:.72; }
+#sm-list span { overflow-wrap:anywhere; }
+#sm-list small { display:block; margin-top:4px; }
+#sm-close { margin-right:auto; }
+#sm-delete { color:#ffb7b0; border-color:#8b514d; }
+.studio-question { max-height:88vh; overflow:auto; padding:22px; }
+.studio-question::backdrop { background:#030909b8; }
+.studio-question h2 { margin:0; font-size:1.12rem; }
+.studio-question p { white-space:pre-line; overflow-wrap:anywhere; line-height:1.5; }
+.studio-question input { width:100%; }
+.studio-question .actions { margin-top:18px; justify-content:flex-end; }
+.studio-question .actions button { margin:0; }
+.studio-question [data-accept] { color:var(--accent); border-color:currentColor; }
+.studio-question[data-danger=true] [data-accept],.delete-small { color:#ffb8ae; border-color:#905348; }
+.delete-small { min-height:28px; padding:3px 9px; font-size:.8rem; }
+.source-row:has(.delete-small) { grid-template-columns:minmax(0,1fr) auto auto; }
+.ec-file .ec-caption { grid-column:1 / -1; }
 @media(min-width:1180px) { #ep-edit > .ep-grid { grid-template-columns: minmax(235px, 1fr) minmax(0, 2.4fr); } }
 .media-panel { display: grid; gap: 9px; margin-block: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; background: #111a19; }
 .media-panel > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }

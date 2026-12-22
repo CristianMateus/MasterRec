@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 import { actions, newCue, presets } from './sequences.mjs';
 
 const $ = id => document.getElementById(id);
@@ -87,7 +88,7 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
       const up = button('↑', () => move(index - 1)), down = button('↓', () => move(index + 1));
       up.disabled = index === 0;
       down.disabled = index === list.length - 1;
-      row.append(up, down, button('Quitar', () => move()));
+      row.append(up, down, button('Quitar', async () => { if (await confirmAction('¿Quitar este paso de la secuencia?')) move(); }));
       return row;
     }));
   }
@@ -116,8 +117,8 @@ export function cueEditor({ soundboard, scene, scenes, sources, save, launch, ca
     $('cue-bind').focus();
     soundboard.bind(current);
   };
-  $('cue-delete').onclick = () => {
-    if (!confirm('¿Eliminar «' + current.name + '» y su atajo?')) return;
+  $('cue-delete').onclick = async () => {
+    if (!await confirmAction('¿Eliminar «' + current.name + '» y su atajo?')) return;
     if (current.id === running) cancel();
     cues.splice(cues.indexOf(current), 1);
     choose(cues[0]);

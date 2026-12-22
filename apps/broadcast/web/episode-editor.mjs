@@ -1,7 +1,8 @@
+import { confirmAction, requestName } from './dialogs.mjs';
 import { kinds, newContent, contentAt, uid, validateBook, isMedia, countdown } from './episode-content.mjs';
 import { prepareImport, videoExtensions } from './local-video.mjs';
 import { drawSegmentTitle, titleFor } from './episodes.mjs';
-import { drawNews, introSettings } from './potaje-news.mjs';
+import { drawIntro, introSettings } from './potaje-news.mjs';
 import { createTicker } from './ticker.mjs';
 import { composite } from './motion.mjs';
 
@@ -237,7 +238,15 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
           thumb.src=url;
           jump.prepend(thumb);
         }
-        row.append(jump,button('×',()=>mutate(()=>layer.files.splice(i,1)),'Quitar '+file.name));
+        row.append(jump,button('×',async()=>{
+          if (await confirmAction('¿Quitar «'+file.name+'» de la presentación?') && layer.files[i]===file)
+            mutate(()=>layer.files.splice(i,1));
+        },'Quitar '+file.name));
+        const caption=field('Título en pantalla',file,'title');
+        caption.className='ec-caption';
+        caption.querySelector('input').maxLength=120;
+        caption.onfocusin=()=>session?.jump(layer.id,i);
+        row.append(caption);
         panel.append(row);
         if (layer.mode==='auto') row.append(field('Segundos',file,'seconds',{min:1,max:3600},layer.seconds));
         if (library.get(file.key)?.type.startsWith('video/')) {
@@ -256,7 +265,11 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       for (const key of ['x','y','w','h']) geo.append(field(({x:'X',y:'Y',w:'Ancho',h:'Alto'})[key]+' %',box,key,{min:'wh'.includes(key)?1:-100,max:200,step:.1}));
       panel.append(geo);
     }
-    panel.append(button('Quitar del segmento',()=>mutate(()=>{item.content=item.content.filter(c=>c!==layer);selected=null;})));
+    panel.append(button('Quitar del segmento',()=>removeLayer(layer)));
+  }
+  async function removeLayer(layer) {
+    if (await confirmAction('¿Quitar «'+layer.name+'» del segmento?') && own(layer))
+      mutate(()=>{item.content=item.content.filter(c=>c!==layer);selected=null;});
   }
 
   function list() {
@@ -286,6 +299,8 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
         }
         const box=layer.boxes[format];
         row.append(button(box.visible?'Visible':'Oculto',()=>mutate(()=>{box.visible=!box.visible;}),'Visibilidad en '+format));
+        const del=button('×',()=>removeLayer(layer),'Eliminar '+layer.name);
+        del.className='delete-small';row.append(del);
       }
       panel.append(row);
     }
@@ -330,7 +345,8 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       if (override) {
         Object.assign(box,override,{visible:override.mode==='show'});
       }
-      const clone={...layer,text:override?.text??layer.text,boxes:{...layer.boxes,[orientation]:box},media:live?.media};
+      const clone={...layer,text:override?.text??layer.text,boxes:{...layer.boxes,[orientation]:box},media:live?.media,
+        mediaTitle:cue?cue.titles?.[0]:live?.mediaTitle};
       initial.set(layer.id,clone);
       if (cue?.key || layer.asset) open(clone,cue?.key??layer.asset);
     }
@@ -365,7 +381,7 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
         ctx.save();
         try {
           if (layer.kind==='ticker') ticker.draw(ctx,layer,layer.id,orientation,b,now,x,y,w,h);
-          else if (m && (m.videoWidth||m.naturalWidth)) drawLayer(ctx,target,{media:m},b);
+          else if (m && (m.videoWidth||m.naturalWidth)) drawLayer(ctx,target,{media:m,mediaTitle:layer.files?.[positions.get(layer.id)]?.title??layer.mediaTitle},b);
           else if (layer.kind==='countdown') drawLayer(ctx,target,layer,b,countdown(layer,part.time,rehearsal?now-started:0));
           else if (['text','social'].includes(layer.kind)) drawLayer(ctx,target,layer,b,layer.text??'');
           else if (['chat','goals','poll','wheel','nowPlaying','songRequests'].includes(layer.kind) && base===currentScene())
@@ -378,7 +394,7 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       }
       const title=titleFor(part);
       if (title) drawSegmentTitle(ctx,title);
-      if (rehearsal && part.news) drawNews(ctx,(now-started)/1000,part.caption||introSettings(base,episode,$('news-subtitle').value).subtitle);
+      if (rehearsal && part.news) drawIntro(ctx,(now-started)/1000,part.caption||introSettings(base,episode,$('news-subtitle').value).subtitle,base?.introOptions?.seconds);
       if (!rehearsal) {
         const b=entries.find(c=>c.id===selected && c.kind!=='music')?.boxes[orientation];
         if (b?.visible) {
@@ -392,7 +408,7 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
     function frame(now) {
       if (disposed) return;
       raf=requestAnimationFrame(frame);
-      if (!rehearsal && (practice || now-lastPaint<65 || target.getBoundingClientRect().bottom<0 || target.getBoundingClientRect().top>innerHeight)) return;
+      if (!rehearsal && (practice || now-lastPaint<80 || target.getBoundingClientRect().bottom<0 || target.getBoundingClientRect().top>innerHeight)) return;
       lastPaint=now;
       const progress=(now-started)/(entry?.ms||450);
       if (previous && progress<1) {
@@ -463,6 +479,10 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
     menu.replaceChildren(...Object.keys(presets).map(k=>new Option(k,k)),
       ...(target.templates??[]).map(t=>new Option(t.label,t.id)));
     if ([...menu.options].some(o=>o.value===value)) menu.value=value;
+    if (menu===el('template')) updateTemplateDelete();
+  }
+  function updateTemplateDelete() {
+    el('delete-template').hidden=!book?.templates?.some(t=>t.id===el('template').value);
   }
   function applyTemplate(part,target,key) {
     const saved=target.templates?.find(t=>t.id===key);
@@ -563,13 +583,22 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       applyTemplate(item,book,el('template').value);
       api.select(book,item); save();
     };
-    el('save').onclick=()=>{
-      const label=prompt('Nombre de la plantilla',item.name)?.trim();
+    el('template').onchange=updateTemplateDelete;
+    el('delete-template').onclick=async()=>{
+      const target=book;
+      const template=target.templates?.find(t=>t.id===el('template').value);
+      if (!template || !await confirmAction('¿Eliminar la plantilla «'+template.label+'»? Los segmentos creados con ella se conservarán.')) return;
+      target.templates=target.templates.filter(t=>t!==template);
+      if (book===target) templates(el('template'),target);
+      save();
+    };
+    el('save').onclick=async()=>{
+      const label=(await requestName('Nombre de la plantilla',item.name))?.trim();
       if (!label) return;
       const {entry,caption,banner,news,time,voice,character,scene,content=[]}=item;
       const template={id:uid(),label,settings:structuredClone({entry,caption,banner,news,time,voice,character,scene,content})};
       (book.templates??=[]).push(template);
-      templates(el('template'),book);el('template').value=template.id;save();
+      templates(el('template'),book);el('template').value=template.id;updateTemplateDelete();save();
     };
     $('ep-quick').onclick=()=>quick(false);
     el('live-quick').onclick=()=>quick(true);

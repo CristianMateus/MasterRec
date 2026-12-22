@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
 
@@ -232,7 +233,8 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       input('play').addEventListener('click', () => void action(() => play(slot)));
       input('preview').addEventListener('click', () => void action(() => play(slot, true)));
       input('change').onclick = () => choose(slot);
-      input('remove').addEventListener('click', () => {
+      input('remove').addEventListener('click', async () => {
+        if (!await confirmAction('¿Quitar este sonido y su atajo?') || !slots.includes(slot)) return;
         stopSound(slot.id);
         slots.splice(slots.indexOf(slot), 1);
         if (!slots.some(item => item.asset === slot.asset)) buffers.delete(slot.asset);
@@ -250,8 +252,8 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
     arm.textContent = syncing ? 'Actualizando atajos…' : enabled && registered ? 'Desactivar atajos' : 'Activar atajos globales';
   }
 
-  document.addEventListener('keydown', event => {
-    if (!bindingSlot) return;
+  document.addEventListener('keydown', async event => {
+    if (!bindingSlot || document.querySelector('.studio-question[open]')) return;
     const modifiers = (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.shiftKey ? 4 : 0);
     if (!permitted.test(event.code) && !['Escape', 'Backspace'].includes(event.code)) return;
     event.preventDefault();
@@ -260,7 +262,11 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       bindingSlot = null;
       return render();
     }
-    if (event.code === 'Backspace') bindingSlot.binding = null;
+    if (event.code === 'Backspace') {
+      const target=bindingSlot;
+      if (target.binding && (!await confirmAction('¿Quitar este atajo global?') || target!==bindingSlot)) return;
+      target.binding=null;
+    }
     else {
       if (event.metaKey || (!(modifiers & 3) && (modifiers || !/^(F|Numpad)/.test(event.code)))) {
         status.textContent = 'Usa Ctrl o Alt con una tecla, una tecla de función o una tecla del teclado numérico.';

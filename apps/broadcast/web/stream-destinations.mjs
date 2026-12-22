@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 const $ = selector => document.querySelector(selector);
 const platforms = {
   youtube: ['YouTube', '▶'], twitch: ['Twitch', 'TW'], kick: ['Kick', 'K'],
@@ -67,8 +68,8 @@ export function createStreamDestinations({ request, changed, remove }) {
       del.type = 'button';
       del.textContent = 'Quitar';
       del.setAttribute('aria-label', `Quitar ${entry.name}`);
-      del.addEventListener('click', () => {
-        if (!confirm(`¿Quitar el destino «${entry.name}» y su clave guardada?`)) return;
+      del.addEventListener('click', async () => {
+        if (!await confirmAction(`¿Quitar el destino «${entry.name}» y su clave guardada?`)) return;
         entries.delete(entry.id);
         if (editing === entry.id) { editorVersion++; editing = undefined; form.reset(); form.hidden = true; }
         remove(entry.id);

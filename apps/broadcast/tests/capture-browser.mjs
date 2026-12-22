@@ -79,4 +79,5 @@ export async function verifyCaptureRestart(page) {
   await check(2);
   await page.locator('#sources .source').filter({ hasText: 'Captura PS5' }).click();
   await click('#remove');
+  await page.click('.studio-question [data-accept]');
 }

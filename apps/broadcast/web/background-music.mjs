@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
 
@@ -83,7 +84,8 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
       remove.type = 'button';
       remove.textContent = 'Quitar';
       remove.setAttribute('aria-label', `Quitar ${name.textContent}`);
-      remove.addEventListener('click', () => {
+      remove.addEventListener('click', async () => {
+        if (!await confirmAction('¿Quitar «'+name.textContent+'» de la lista de música?')) return;
         entry.scene.music.tracks = entry.scene.music.tracks.filter(track => track !== item);
         playlistChanged(entry);
         renderList();

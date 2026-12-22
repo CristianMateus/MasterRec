@@ -41,6 +41,9 @@
       <button type="button" id="new-scene">Nueva</button>
       <button type="button" id="copy-scene">Duplicar</button>
       <button type="button" id="rename-scene">Configurar escena</button>
+      <button type="button" id="intro-start">Iniciar intro</button>
+      <output id="intro-live-status" role="status" hidden></output>
+      <button type="button" id="delete-scene" title="Eliminar una o varias escenas y recuperar escenas">Eliminar escenas…</button>
       <button type="button" id="stream-destinations">Destinos de transmisión</button>
       <button type="button" id="broadcast-log">Ver registro</button>
       <button type="button" id="undo-layout" title="Ctrl+Z" disabled>Deshacer</button>
@@ -84,7 +87,7 @@
             <h3>Estilo del episodio</h3>
             <div class="actions">
               <label>Al empezar a grabar<select id="ep-intro">
-                <option value="scene">Usar ajuste de la escena</option><option value="on">Potaje News · 4 s</option><option value="off">Sin intro</option>
+                <option value="scene">Usar ajuste de la escena</option><option value="on">Potaje News</option><option value="off">Sin intro</option>
               </select></label>
               <label>Subtítulo del episodio<input id="ep-subtitle" maxlength="48" placeholder="Heredar de la escena"></label>
               <label>Transición entre escenas<select id="ep-default-kind"></select></label>
@@ -139,7 +142,8 @@
                 </div>
                 <div id="ec-status" role="status"></div>
                 <div class="actions"><select id="ec-template" aria-label="Plantilla de segmento"></select>
-                  <button id="ec-apply">Aplicar plantilla</button><button id="ec-save">Guardar plantilla</button></div>
+                  <button id="ec-apply">Aplicar plantilla</button><button id="ec-save">Guardar plantilla</button>
+                  <button id="ec-delete-template" class="delete-small" hidden>Eliminar plantilla</button></div>
               </section>
               <section class="ep-card ep-basics">
                 <h3>Datos del segmento</h3>
@@ -177,7 +181,7 @@
                 <small id="ep-entry-info"></small>
                 <canvas id="ep-rehearsal" width="320" height="180" hidden aria-label="Simulación privada de la transición"></canvas>
                 <div class="actions">
-                  <label class="free-time"><input type="checkbox" id="ep-news"> Mostrar Potaje News al dar paso · 4 s</label>
+                  <label class="free-time"><input type="checkbox" id="ep-news"> Mostrar Potaje News al dar paso</label>
                   <button type="button" id="ep-preview">Vista privada de intro</button>
                 </div>
                 <label>Subtítulo de esta intro<input id="ep-caption" maxlength="48" placeholder="Heredar del episodio"></label>
@@ -223,7 +227,7 @@
           <p id="scene-guide"></p>
           <div id="scene-pads"></div>
           <div id="scene-widgets" class="media-panel"></div>
-          <div class="actions"><button id="duplicate-current">Duplicar escena</button><button id="pin-scene">Asignar atajo a esta escena</button></div>
+          <div class="actions"><button id="duplicate-current">Duplicar escena</button><button id="manage-scenes">Eliminar escenas…</button><button id="pin-scene">Asignar atajo a esta escena</button></div>
         </div>
         <div>
           <h2>Transición global</h2>
@@ -979,6 +983,16 @@
     <p id="device-status" role="status"></p>
     <div class="actions"><button type="button" id="device-permission">Dar permiso para listar</button><button type="button" id="device-connect" class="primary">Conectar</button></div>
   </dialog>
+  <dialog id="scene-manager" aria-labelledby="sm-heading">
+    <h2 id="sm-heading">Administrar escenas</h2>
+    <div class="actions"><button id="sm-active">Escenas</button><button id="sm-trash">Papelera</button></div>
+    <p id="sm-help"></p>
+    <input id="sm-search" type="search" aria-label="Buscar escenas" placeholder="Buscar escenas…">
+    <div class="actions"><button id="sm-all">Seleccionar todas</button><button id="sm-none">Desmarcar</button></div>
+    <div id="sm-list"></div>
+    <p id="sm-info" role="status"></p>
+    <div class="actions"><button id="sm-close">Cerrar</button><button id="sm-restore">Restaurar</button><button id="sm-delete">Eliminar</button></div>
+  </dialog>
   <dialog id="scene-dialog">
     <form id="scene-form">
       <h2 id="scene-dialog-title">Escena</h2>
@@ -987,10 +1001,21 @@
         <label class="check"><input type="checkbox" id="scene-horizontal"> Horizontal · 16:9</label>
         <label class="check"><input type="checkbox" id="scene-vertical"> Vertical · 9:16</label>
       </fieldset>
-      <fieldset><legend>Potaje News · 4 segundos</legend>
+      <fieldset><legend>Intro · Potaje News</legend>
         <label class="check"><input type="checkbox" id="scene-intro"> Incluir intro al empezar a grabar</label>
+        <label class="check"><input type="checkbox" id="scene-live-intro"> Incluir intro al iniciar solo transmisión</label>
         <label>Subtítulo de la escena<input id="scene-subtitle" maxlength="48" placeholder="Usar el predeterminado"></label>
-        <small>REC añade la intro al clip. En modo grabar y transmitir también aparece en el directo.</small>
+        <label>Música de la intro<select id="scene-intro-track"></select></label>
+        <div class="actions"><button type="button" id="intro-upload">+ Música</button><input type="file" hidden id="intro-file" accept="audio/*">
+          <label>Volumen (%)<input type="number" min="0" max="100" value="25" id="intro-level"></label></div>
+        <label class="check"><input type="checkbox" id="intro-timed"> Mostrar cuenta atrás en pantalla</label>
+        <div class="actions" id="intro-time" hidden>
+          <label>Minutos<input id="intro-minutes" type="number" min="0" max="180" value="5"></label>
+          <label>Segundos<input id="intro-seconds" type="number" min="0" max="59" value="0"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="intro-mute"> Silenciar el micrófono de MasterRec durante la intro</label>
+        <small>La intro normal dura 4 s. La cuenta atrás sustituye esa duración. La música se desvanece al finalizar o al cambiar de escena. En «Grabar y transmitir» se usa el ajuste de grabación.</small>
+        <small>Para TikTok sin bordes usa «Iniciar intro». La ventana solo envía imagen. Comprueba el audio y el micrófono en LIVE Studio.</small>
         <button type="button" id="scene-preview">Vista privada de intro</button>
       </fieldset>
       <p id="scene-error" role="status"></p>

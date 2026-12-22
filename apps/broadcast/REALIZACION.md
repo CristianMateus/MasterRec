@@ -361,3 +361,18 @@ Desde la raíz, con Node 24 y perfiles temporales, ejecutar `node --test apps/br
 La ventana sin bordes vuelve a usar presentación sincronizada. El modo `desynchronized` redujo las esperas en una prueba anterior, pero permitió capturar imágenes a medio dibujar incluso con 30 fps en el panel. La sonda revisa en cada captura un punto azul fijo y compara dos marcadores de la misma composición arriba y abajo. El código de salida 6 indica imágenes incompletas.
 
 Para repetir la comparación, recompila la sonda con el comando anterior y ejecuta `node apps/broadcast/tests/vertical-window.mjs` con `TEST_SECONDS=15` y `WGC_PROBE` definido. Con movimiento sintético a 1080 × 1920 en Edge se detectaron 20 capturas incompletas de 884 antes y 0 de 868 después. Tras el cambio se midieron 29,33 composiciones distintas por segundo y un intervalo máximo de 150 ms. La prueba también reabrió la ventana a 720 × 1280. Estos datos corresponden a Windows Graphics Capture. Quedan sin medir la capturadora física, el juego y LIVE Studio.
+
+### Simular la captura de un directo sin emitir
+
+En Windows abre una única ventana **TikTok sin bordes** y usa una secuencia con movimiento continuo. Con el FFmpeg incluido y una GPU NVIDIA ejecuta por separado desde la raíz
+
+```powershell
+node apps/broadcast/tests/projector-live-check.mjs 30 baseline
+node apps/broadcast/tests/projector-live-check.mjs 30 direct
+node apps/broadcast/tests/projector-live-check.mjs 30 nvenc
+node apps/broadcast/tests/projector-live-check.mjs 30 nvenc60
+```
+
+La prueba usa el identificador de la ventana de MasterRec. No captura el escritorio completo ni el audio. Descarta la salida localmente. El primer modo mide la captura de Windows con muestras reducidas a 90 × 160. Los demás codifican a 6 Mb/s en H.264 con NVENC a la resolución original. En orden, limitan captura y salida a 30, limitan captura a 60 y salida a 30, o limitan ambas a 60.
+
+Se excluye el primer segundo del análisis. Los modos con codificación comparan imágenes justo antes del codificador. `changesPerSecond` mide cambios visibles por segundo y `maxMs` el mayor tiempo sin cambio. Una imagen quieta, un rótulo animado o una repetición del juego afectan al resultado. Repite los modos en distinto orden con el mismo recorrido. Para comprobar la aplicación de TikTok hay que comparar con una grabación local de LIVE Studio. Aquí no se mide la subida ni el reproductor del espectador.

@@ -1,3 +1,4 @@
+import { confirmAction, notifyUser } from './dialogs.mjs';
 import { segmentPreview } from './segment-preview.mjs';
 import { prepareImport, videoExtensions } from './local-video.mjs';
 import { displayVideo } from './video-profile.mjs';
@@ -15,7 +16,7 @@ function button(title, action) {
   b.onclick = async () => {
     b.disabled = true;
     try { await action(); }
-    catch (error) { alert(error.message); }
+    catch (error) { notifyUser(error.message); }
     finally { b.disabled = false; }
   };
   return b;
@@ -65,6 +66,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     if (source.media?.srcObject) source.media.srcObject = null;
     releaseSource(source);
     delete source.currentKey;
+    delete source.mediaTitle;
   }
   function disconnect(key, render = true) {
     tabs.release(key);
@@ -154,7 +156,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     if (cue.key === 'resume') return void source.media?.play?.().catch(() => {});
     clear(source, cue.fade);
     const { media, stream, url } = resource;
-    Object.assign(source, { media, url, currentKey: cue.key });
+    Object.assign(source, { media, url, currentKey: cue.key, mediaTitle:cue.titles?.[cue.position??0] });
     if (media instanceof HTMLVideoElement) {
       if (!stream || stream.getAudioTracks().length) attachAudio(source, stream);
       if (!stream) {
@@ -276,7 +278,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
           if (appendBatch) appendBatch(imported);
           else assign(imported[0]);
         }
-      } catch (error) { alert(error.message); }
+      } catch (error) { notifyUser(error.message); }
       finally { refresh(); }
     };
     files.onchange = () => ingest([...files.files]);
@@ -355,6 +357,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       } else delete step.multimedia[source.id];
       refresh();
     };
+    const titles=keys.map((_,i)=>cue.titles?.[i]??'');
     keys.forEach((key,index) => {
       const line = node('li');
       const label = button('', () => preview(key));
@@ -372,8 +375,12 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       label.append(node('span',name(key)));
       line.append(node('b', String(index+1).padStart(2,'0')),label);
       for (const [symbol,title,offset] of [['↑','Subir',-1],['↓','Bajar',1],['×','Quitar paso',0]]) {
-        const control = button(symbol, () => {
+        const control = button(symbol, async () => {
+          if (!offset && !await confirmAction('¿Quitar este paso de la presentación?')) return;
           keys.splice(index,1);
+          const [titleText]=titles.splice(index,1);
+          if (offset) titles.splice(index+offset,0,titleText);
+          cue.titles=titles;
           if (offset) keys.splice(index+offset,0,key);
           update();
         });
@@ -382,6 +389,14 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
         control.setAttribute('aria-label',title+' · '+(index+1));
         line.append(control);
       }
+      const caption=node('input');
+      caption.maxLength=120;
+      caption.placeholder='Título en pantalla (opcional)';
+      caption.setAttribute('aria-label','Título del recurso '+(index+1));
+      caption.value=titles[index];
+      caption.style.gridColumn='2 / -1';
+      caption.oninput=()=>{titles[index]=caption.value;cue.titles=titles;save();};
+      line.append(caption);
       list.append(line);
     });
     const append = choice([['','+ Añadir paso…'],...contents(source)],'',key => {
@@ -410,7 +425,8 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     parent.append(header);
     if (!widgets.length) parent.append(node('small', 'Añade un widget para elegir contenido sin cambiar la escena al aire.'));
     for (const id of Object.keys(step.multimedia ?? {})) {
-      if (!widgets.some(w => w.id === id)) parent.append(button('Quitar referencia a widget ausente', () => {
+      if (!widgets.some(w => w.id === id)) parent.append(button('Quitar referencia a widget ausente', async () => {
+        if (!await confirmAction('¿Quitar la referencia al widget ausente?')) return;
         delete step.multimedia[id]; refresh();
       }));
     }
@@ -436,7 +452,8 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       const cue = step.multimedia?.[source.id] ?? { key: '', fade: true, autoplay: true };
       const set = key => {
         step.multimedia ??= {};
-        if (key) step.multimedia[source.id] = { ...cue, key, steps:source.playlist.includes(key) ? cue.steps : [] };
+        if (key) step.multimedia[source.id] = { ...cue, key, steps:source.playlist.includes(key) ? cue.steps : [],
+          titles:cue.titles && source.playlist.includes(key)?[key===cue.key?cue.titles[0]:'',...cue.titles.slice(1)]:undefined };
         else delete step.multimedia[source.id];
         save();
       };
@@ -466,7 +483,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       const actions = node('div');
       actions.className = 'widget-actions';
       if (cue.key !== 'hide') actions.append(button('Ocultar en este segmento', () => { set('hide'); refresh(); }));
-      if (cue.key) actions.append(button('Quitar acción', () => { set(''); refresh(); }));
+      if (cue.key) actions.append(button('Quitar acción', async () => { if (!await confirmAction('¿Quitar esta acción del segmento?')) return; set(''); refresh(); }));
       const remove = button('Eliminar de la escena', () => removeWidget(scene, source));
       remove.className = 'remove-widget';
       actions.append(remove);
@@ -519,8 +536,8 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     if (i > 0) row.append(button('Anterior', () => show(keys[i - 1])));
     row.append(button('Mostrar', () => show(key)));
     if (i + 1 < keys.length) row.append(button('Siguiente', () => show(keys[i + 1])));
-    row.append(button('Quitar de la lista', () => {
-      if (!confirm('¿Quitar este recurso? Los segmentos que lo usen necesitarán otra selección.')) return;
+    row.append(button('Quitar de la lista', async () => {
+      if (!await confirmAction('¿Quitar este recurso? Los segmentos que lo usen necesitarán otra selección.')) return;
       if (source.currentKey === key) clear(source);
       keys.splice(keys.indexOf(key), 1);
       if (captures.has(key)) disconnect(key);

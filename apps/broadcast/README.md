@@ -1,5 +1,13 @@
 # MasterRec Broadcast
 
+## Eliminar o recuperar escenas
+
+Abre **Eliminar escenas…** en la barra de escenas o en **Realización → Escenas**. Marca una o varias filas. La búsqueda admite nombres sin tilde. **Seleccionar resultados** añade las coincidencias y conserva lo marcado fuera del filtro. Sin filtro puedes seleccionar todas salvo la actual. Si eliges manualmente la actual, se indica cuál se activará. Debe quedar al menos una escena.
+
+El cuadro muestra vínculos directos con segmentos y secuencias. Al mover escenas a la papelera estos enlaces quedan pendientes. **Papelera → Restaurar** recupera las configuraciones y sus identificadores en el mismo perfil. Algunas capturas requieren volver a conectarse. La eliminación definitiva de la papelera conserva los archivos de biblioteca y las grabaciones. Reasigna los enlaces pendientes antes de usarlos.
+
+Las escenas retenidas y la actual con una salida o un episodio en curso están protegidas. Cambia primero a otra escena que cubra los formatos en uso. Las pruebas `node apps/broadcast/tests/scene-manager-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs` usan Edge con perfiles temporales y fuentes sintéticas. No validan dispositivos físicos ni plataformas en directo.
+
 En [Episodios 1.7](EPISODIOS.md) puedes preparar contenido por segmento, ensayar en privado, insertar noticias en directo y recuperar copias de episodios anteriores. Los controles compartidos de escena siguen disponibles.
 
 ## Micrófono y diagnóstico de voz
@@ -80,7 +88,19 @@ En **Episodios → Intro predeterminada** escribe hasta 48 caracteres o deja el 
 
 En Episodios, elige la escena, el personaje y, si quieres, **Mostrar Potaje News al dar paso**. Por ejemplo, usa Terapia con Potaje en el estudio y Kilómetro 12 para el móvil en la calle. Añade Avatar Capture a las escenas donde quieras verlo. Preparar o editar el guion no cambia el programa. Al dar paso al segmento, Broadcast pide el cambio al mismo Avatar Studio por su conexión directa. El selector también funciona sin cambiar de escena. Si el enlace aún está arrancando espera hasta 12 segundos por el personaje sin detener el programa. La captura manual de ventana solo lleva video. Todas las fuentes que comparten ese estudio ven un único personaje, incluso en una salida que conserva otra escena.
 
-La cortina dura cuatro segundos y mantiene la mezcla de audio del programa. Si usas REC durante un directo independiente, la intro de grabación se añade solo al clip. En modo combinado grabar y transmitir se comparte el video. La intro de segmento sí se muestra al público. Para exportar ambas vistas con Edge y FFmpeg ejecuta desde la raíz `node apps/broadcast/tests/render-news.mjs CARPETA_EXISTENTE RUTA_FFMPEG` en una carpeta de pruebas vacía.
+En **Configurar escena** puedes elegir una pista local, volumen, cuenta atrás y silencio del micrófono principal. La duración normal es de cuatro segundos. La cuenta en pantalla la sustituye y comienza cuando arranca la salida, después de la espera privada de grabación. La música se repite y se desvanece al terminar, al dar paso o al cambiar de escena. Elige **Iniciar intro** para mostrarla en la ventana vertical y **Finalizar intro** para interrumpirla. La vista privada de la escena solo muestra la imagen.
+
+**Solo transmisión** tiene una casilla independiente. En **Grabar y transmitir** se usa el ajuste de grabación. Al usar REC durante un directo independiente, la imagen y la pista de intro van al clip. El silencio del micrófono afecta a la mezcla del formato correspondiente, incluso si ya sale en directo. No desconecta el dispositivo ni cambia el ajuste guardado. Las entradas adicionales y el micrófono de TikTok LIVE Studio tienen sus propios controles. La ventana sin bordes solo lleva imagen. La música se puede escuchar por el dispositivo de reproducción del equipo. Evita capturar dos veces el mismo audio.
+
+Para exportar ambas vistas con Edge y FFmpeg ejecuta desde la raíz `node apps/broadcast/tests/render-news.mjs CARPETA_EXISTENTE RUTA_FFMPEG` en una carpeta de pruebas vacía.
+
+### Diagnóstico de TikTok sin bordes
+
+**Ver registro** muestra la cadencia de entrada de las cámaras visibles, la composición y los repintados estimados de la ventana. Normalmente se registra una muestra cada diez segundos. Los intervalos de 67 ms o más, los descartes de cámara y las bajadas de cadencia adelantan la muestra. El repintado mide llamadas del navegador. Para conocer el rendimiento de captura o codificación de LIVE Studio se necesitan métricas de esa aplicación.
+
+La salida vertical conserva la resolución seleccionada. Broadcast limita la frecuencia de las copias del editor, omite las vistas fuera de pantalla y recorta los píxeles de la fuente antes de escalar. Para abrir una escena vertical concreta desde la carpeta de Broadcast se puede ejecutar `node server.mjs --open --vertical-scene=PS5`. Si Edge bloquea la ventana secundaria, pulsa **TikTok sin bordes**.
+
+Para verificar los cambios ejecuta desde la raíz `node --test apps/broadcast/tests/*.test.mjs` y `node apps/broadcast/tests/recording-browser.mjs`. La segunda prueba comprueba los tonos de micrófono e intro en ambos archivos con FFmpeg. Usa perfiles temporales. La prueba de Windows Graphics Capture necesita su propia ventana de prueba y no debe compartir el título con una ventana real ya abierta. Consulta [Realización](REALIZACION.md).
 
 ### Premios de la ruleta
 

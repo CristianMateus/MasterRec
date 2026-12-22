@@ -26,6 +26,9 @@ const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
 const host = `127.0.0.1:${port}`;
 const origin = `http://${host}`;
 const desktop = process.argv.includes('--open') && process.platform === 'win32';
+const verticalScene = desktop && process.argv.find(arg=>arg.startsWith('--vertical-scene='))?.slice(17).trim();
+const launchId = verticalScene ? randomUUID() : null;
+let pendingLaunch = !!launchId;
 const windows = new Map();
 let closeAfter;
 const token = randomUUID();
@@ -79,6 +82,9 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/episodes.mjs': ['episodes.mjs', 'text/javascript'],
   '/episode-content.mjs': ['episode-content.mjs', 'text/javascript'],
   '/episode-editor.mjs': ['episode-editor.mjs', 'text/javascript'],
+  '/scene-manager.mjs': ['scene-manager.mjs', 'text/javascript'],
+  '/dialogs.mjs': ['dialogs.mjs', 'text/javascript'],
+  '/intro-playback.mjs': ['intro-playback.mjs', 'text/javascript'],
   '/potaje-news.mjs': ['potaje-news.mjs', 'text/javascript'],
   '/live-monitor.mjs': ['live-monitor.mjs', 'text/javascript'],
   '/surprise.mjs': ['surprise.mjs', 'text/javascript'],
@@ -614,6 +620,25 @@ const server = createServer(async (req, res) => {
       const pid = await openProjectorHost(JSON.parse((await body(req, 1024)).toString()));
       return json(res, 200, { pid });
     }
+    if (route==='/api/projector-launch' && req.method==='POST' && pendingLaunch) {
+      const input=JSON.parse((await body(req,256)).toString());
+      if (!pendingLaunch || input.id!==launchId) throw new RequestError(400,'Solicitud de inicio no válida.');
+      pendingLaunch=false;
+      return json(res,200,{scene:verticalScene});
+    }
+    if (route==='/api/projector-sample' && req.method==='POST') {
+      const sample=JSON.parse((await body(req,512)).toString());
+      const tag={format:'vertical'};
+      if (['scene','missing','blocked'].includes(sample.event)) log.record('projector_'+sample.event,tag);
+      else if (Number.isFinite(sample.fps)) {
+        log.record('projector_rate',{...tag,fps:sample.fps,gap:sample.gap,pauses:sample.pauses});
+        if (Number.isSafeInteger(sample.dropped) && sample.dropped>0) log.record('projector_drops',{...tag,dropped:sample.dropped});
+        log.record('projector_paint',{...tag,fps:sample.paints});
+        for (const fps of (Array.isArray(sample.inputs)?sample.inputs:[]).filter(Number.isFinite).slice(0,4))
+          log.record('projector_input',{...tag,fps});
+      }
+      return json(res,200,{ok:true});
+    }
     if (route === '/api/recording-folder' && req.method === 'POST') {
       try { return json(res, 200, { folder: await pickRecordingFolder() }); }
       catch { throw new RequestError(400, 'Escribe la ruta de la carpeta manualmente.'); }
@@ -867,7 +892,7 @@ server.listen(port, '127.0.0.1', () => {
     const browser = installRoots.flatMap(folder => ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']
       .map(application => join(folder, application))).find(existsSync);
     const profile = join(process.env.LOCALAPPDATA || root, 'MasterRecBroadcast', 'Browser');
-    const windowUrl = `${origin}/?desktop=1`;
+    const windowUrl = `${origin}/?desktop=1`+(launchId?'#vertical='+launchId:'');
     const args = browser ? [`--app=${windowUrl}`, `--user-data-dir=${profile}`, '--no-first-run',
       '--start-maximized', '--disable-translate',
       '--disable-background-mode', '--autoplay-policy=no-user-gesture-required',

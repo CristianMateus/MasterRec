@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 const labels = { viewers:'Espectadores', likes:'Likes', people:'Participantes', comments:'Comentarios',
   followers:'Seguidores', gifts:'Regalos', other:'Progreso' };
 const actions = { mark:'Marcar cumplida', wheel:'Girar ruleta', voice:'Anunciar con TTS', avatar:'Avatar · celebrar', timer:'Iniciar temporizador' };
@@ -108,12 +109,12 @@ export function createLiveGoals({ scene, save, tts, avatar, sounds }) {
   }
   $('new').onclick = () => edit();
   $('close').onclick = () => dialog.close();
-  $('delete').onclick = () => {
-    if (!editing || !confirm('¿Eliminar esta meta y su progreso?')) return;
+  $('delete').onclick = async () => {
+    if (!editing || !await confirmAction('¿Eliminar esta meta y su progreso?')) return;
     goals = goals.filter(g => g !== editing);
     dialog.close(); activate(); save();
   };
-  form.onsubmit = e => {
+  form.onsubmit = async e => {
     e.preventDefault();
     const steps = stepsFrom(f.steps.value);
     const error = text => { $('error').textContent = text; };
@@ -127,7 +128,7 @@ export function createLiveGoals({ scene, save, tts, avatar, sounds }) {
     if (editing) {
       const old = editing.config;
       if (old.metric !== metric || String(old.steps) !== String(steps)) {
-        if ((editing.index || editing.value || editing.pending) && !confirm('Cambiar la métrica o los niveles reinicia esta meta. ¿Continuar?')) return;
+        if ((editing.index || editing.value || editing.pending) && !await confirmAction('Cambiar la métrica o los niveles reinicia esta meta. ¿Continuar?')) return;
         goals[goals.indexOf(editing)] = newGoal(config);
       } else {
         editing.config = config;
@@ -137,8 +138,8 @@ export function createLiveGoals({ scene, save, tts, avatar, sounds }) {
     } else goals.push(newGoal(config));
     dialog.close(); activate(); save();
   };
-  $('reset').onclick = () => {
-    if (!confirm('¿Reiniciar el progreso de todas las escenas y desactivar las acciones automáticas?')) return;
+  $('reset').onclick = async () => {
+    if (!await confirmAction('¿Reiniciar el progreso de todas las escenas y desactivar las acciones automáticas?')) return;
     arm.checked = false;
     goals = goals.map(g => newGoal(g.config));
     activate();
@@ -200,6 +201,16 @@ export function createLiveGoals({ scene, save, tts, avatar, sounds }) {
     five.onclick = () => adjust(g.value+5);
     resume.onclick = () => { g.paused = false; g.since = undefined; refresh(g); };
     editButton.onclick = () => edit(g);
+    const remove=document.createElement('button');
+    remove.textContent='Eliminar';
+    remove.className='delete-small';
+    remove.onclick=async()=>{
+      if (!await confirmAction('¿Eliminar «'+g.config.title+'» y su progreso?') || g.busy) return;
+      goals=goals.filter(goal=>goal!==g);
+      activate();save();
+    };
+    editButton.after(remove);
+    g.ui.remove=remove;
     run.onclick = () => finish(g);
     skip.onclick = () => finish(g,true);
     later.onclick = () => { g.deferred = true; refresh(g); };
@@ -229,7 +240,7 @@ export function createLiveGoals({ scene, save, tts, avatar, sounds }) {
     u.run.parentNode.hidden = !g.pending;
     u.run.disabled = u.editButton.disabled = g.busy;
     u.later.hidden = !!g.deferred;
-    for (const el of u.input.parentNode.children) if (el !== u.editButton) el.disabled = done || g.busy;
+    for (const el of u.input.parentNode.children) el.disabled=g.busy || (done && el!==u.editButton && el!==u.remove);
   }
   function activate() {
     const id = scene()?.id;

@@ -1,3 +1,4 @@
+import { confirmAction } from './dialogs.mjs';
 const clean = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const subtitle = item => [item.artist, item.fan && 'Pidió ' + item.fan].filter(Boolean).join('  ·  ');
 
@@ -69,7 +70,10 @@ export function createSongRequests(panel, save) {
         control.title = hint;
         control.setAttribute('aria-label', hint + ' · ' + item.title);
         control.disabled = disabled;
-        control.onclick = () => change(operation);
+        control.onclick = async () => {
+          if (label==='Quitar' && !await confirmAction('¿Quitar «'+item.title+'» de la cola?')) return;
+          if (items[index]===item) change(operation);
+        };
         actions.append(control);
       }
       const move = to => items.splice(to, 0, ...items.splice(index, 1));

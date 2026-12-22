@@ -219,19 +219,24 @@ try {
   await p.click('#ep-widgets button:text("Ocultar en este segmento")');
   assert.equal(await p.inputValue('.widget-resource'),'hide');
   await p.click('#ep-widgets button:text("Quitar acción")');
+  await p.click('.studio-question [data-accept]');
   assert.equal(await p.inputValue('.widget-resource'),'');
-  p.once('dialog', d => d.dismiss());
   await p.click('#ep-widgets button:text("Eliminar de la escena")');
+  await p.click('.studio-question [data-cancel]');
   assert.equal(await p.locator('.widget-tabs button').count(),2);
-  p.once('dialog', d => d.accept());
   await p.click('#ep-widgets button:text("Eliminar de la escena")');
+  await p.click('.studio-question [data-accept]');
   assert.equal(await p.locator('.widget-tabs button').count(),1);
   await p.click('#ep-widgets button:text("Vista privada")');
   await p.click('.media-review button');
   await p.click('#ep-widgets button:text("Usar Multimedia Presenter")');
   await p.selectOption('#ep-widgets select:has(option:text("Añadir paso"))',{label:'Imagen1.png'});
   assert.equal(await p.locator('.deck li').count(),2);
+  await p.fill('.deck li:first-child input','Primera noticia');
+  await p.fill('.deck li:last-child input','Segunda noticia');
   await p.click('.deck li:first-child button[title="Bajar"]');
+  assert.equal(await p.inputValue('.deck li:first-child input'),'Segunda noticia');
+  assert.equal(await p.inputValue('.deck li:last-child input'),'Primera noticia');
   assert.equal(await p.textContent('.deck li:first-child span'),'Imagen1.png');
   await p.click('.deck li:last-child button[title="Subir"]');
   await p.click('#ep-add');
@@ -270,6 +275,7 @@ try {
   assert.ok(await p.isVisible('.expanded .mini-stage'));
   await p.keyboard.press('Escape');
   await p.click('.deck li:last-child button[title="Quitar paso"]');
+  await p.click('.studio-question [data-accept]');
   assert.equal(+await p.inputValue('#ep-widgets details input >> nth=5'), right);
   const persisted = await savedBox();
   assert.equal(+persisted.vertical.crop.bottom.toFixed(1), bottom);
@@ -337,10 +343,12 @@ try {
   await p.click('#setup-nav [aria-controls="episodes"]');
   await p.click('#sources .source:text("Multimedia")');
   await p.click('.remove-widget');
+  if (await p.isVisible('.studio-question')) await p.click('.studio-question [data-cancel]');
   assert.equal(await p.locator('.widget-tabs button').count(), 1);
   let warning;
-  p.once('dialog', async d => { warning = d.message(); await d.accept(); });
   await p.click('.remove-widget');
+  warning=await p.textContent('.studio-question p');
+  await p.click('.studio-question [data-accept]');
   assert.match(warning, /2 segmentos/);
   await p.waitForFunction(() => {
     const saved = JSON.parse(localStorage.getItem('masterrec-broadcast-project'));
@@ -422,8 +430,8 @@ try {
   assert.ok(await p.isHidden('#ep-banner-toggle'));
   assert.match(await p.textContent('#ep-now'),/Titular privado/);
   await p.waitForFunction(() => document.querySelector('#music-play').textContent === 'Reproducir música');
-  p.once('dialog',d => d.accept());
   await p.click('#ep-restart');
+  await p.click('.studio-question [data-accept]');
   await p.waitForFunction(() => document.querySelector('#ep-now').textContent.includes('1/2'));
   await p.click('#ep-close');
   await p.click('#open-sources');
@@ -449,8 +457,8 @@ try {
   assert.equal(await p.locator('#ep-list button').count(),2);
   await p.click('#ep-multi');
   await p.click('#ep-list button:last-child');
-  p.once('dialog',d=>d.accept());
   await p.click('#ep-bulk-delete');
+  await p.click('.studio-question [data-accept]');
   assert.equal(await p.locator('#ep-list button').count(),1);
   await p.click('#ep-new');
   await p.click('#ep-widgets button:text("+ Multimedia Presenter")');

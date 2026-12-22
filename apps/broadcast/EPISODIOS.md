@@ -13,6 +13,10 @@ El ensayo aproxima transiciones, puede mostrar marcadores para fuentes externas 
 
 ## Compatibilidad y recuperación
 
+Cada recurso de una presentación puede tener un **Título en pantalla** de hasta 120 caracteres. Aparece en la parte inferior del encuadre del recurso y lo acompaña al reordenarlo. El título del segmento se controla por separado. En la presentación compartida de escena se configura por paso. Las plantillas guardadas se pueden eliminar sin modificar segmentos que ya las usaron.
+
+Las confirmaciones se muestran dentro de Broadcast. Usa **Cancelar** o Escape para conservar el elemento. Los botones × de las fuentes, capas y archivos permiten quitar el elemento de su lista sin borrar el archivo original.
+
 Broadcast conserva la biblioteca del perfil y guarda una copia del proyecto anterior en IndexedDB bajo `before-1.7` antes de normalizarlo. **Episodios → Recuperación** añade copias de sus episodios sin reemplazar los actuales. No restaura archivos eliminados, conexiones de captura ni escenas borradas. Mantén el mismo perfil y dirección local. Exportar guion sigue siendo una opción de intercambio de texto y tiempos, sin recursos locales.
 
 ## Verificación de 1.7

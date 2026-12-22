@@ -54,6 +54,11 @@ try {
   await p.click('#ec-types button:text("Imagen o video")');
   await (await picker).setFiles(images.map((data,i)=>({name:'Foto '+i+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')})));
   await p.waitForSelector('.ec-file:nth-of-type(2)');
+  await p.fill('.ec-file .ec-caption input >> nth=0','Portada');
+  await p.fill('.ec-file .ec-caption input >> nth=1','Segunda imagen');
+  await p.click('.ec-file >> nth=0 >> button[title^="Quitar"]');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.ec-file').count(),2);
   await p.click('#ec-tall');
   await p.fill('.ec-geo input >> nth=0','15');
   await p.press('.ec-geo input >> nth=0','Tab');
@@ -83,6 +88,7 @@ try {
   assert.equal(await p.locator('#ec-list > div').count(),2);
   const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('masterrec-broadcast-project')));
   assert.equal(saved.scenes[0].layers.length,2);
+  assert.deepEqual(saved.episodes[0].steps[0].content[0].files.map(file=>file.title),['Portada','Segunda imagen']);
   assert.equal(saved.episodes[1].steps[0].script,'Privado');
   assert.equal(saved.episodes[0].steps[0].content[0].boxes.vertical.x,15);
   const pixel=(channel,expected)=>p.waitForFunction(([channel,expected])=>{
@@ -141,8 +147,8 @@ try {
   await pixel(1,false);
   await open();
   await p.click('details:has(> #ep-legacy) > summary');
-  p.once('dialog',dialog=>dialog.accept());
   await p.click('#ep-legacy');
+  await p.click('.studio-question [data-accept]');
   await p.waitForFunction(()=>document.querySelector('#ep-title').value==='Proyecto 1.6 (recuperado)');
   assert.equal(await p.locator('#ep-library button').count(),4);
   assert.deepEqual(errors,[]);

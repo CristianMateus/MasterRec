@@ -1,3 +1,4 @@
+import { confirmAction, notifyUser } from './dialogs.mjs';
 import { transitions } from './motion.mjs';
 import { safeBase, recordingName } from './recording-name.mjs';
 
@@ -180,7 +181,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       (intro.subtitle ? ' · «' + intro.subtitle + '»' : ' · Sin subtítulo');
   }
   el('rehearse').onclick = () => rehearse(effective(step), el('rehearsal'));
-  el('preview').onclick = () => previewIntro(subtitle());
+  el('preview').onclick = () => previewIntro(subtitle(),destination()?.introOptions?.seconds);
   el('intro').onchange = () => { book.intro = el('intro').value; describe(); save(); };
   el('subtitle').oninput = () => { book.subtitle = el('subtitle').value; describe(); save(); };
   $('news-subtitle').addEventListener('input', describe);
@@ -306,7 +307,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
         el('folder').value = folder;
         el('folder').oninput();
       }
-    } catch (error) { alert(error.message); }
+    } catch (error) { notifyUser(error.message); }
     finally { el('browse').disabled = false; }
   };
   el('export').onclick = () => {
@@ -347,7 +348,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       });
       insert({ id: id(), title, description, target, free: !!free, steps: parts, entry:readEntry(entry,'scene'),
         intro: ['on','off'].includes(intro) ? intro : 'scene', subtitle: typeof subtitle === 'string' ? subtitle.slice(0,48) : '' });
-    } catch { alert('Selecciona un guion de MasterRec válido de hasta 5 MB.'); }
+    } catch { notifyUser('Selecciona un guion de MasterRec válido de hasta 5 MB.'); }
   };
   let multi = false;
   const marked = new Set();
@@ -371,16 +372,16 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     else book.steps.forEach(item => marked.add(item));
     updateMarked(); summary();
   };
-  for (const action of ['set-time','bulk-copy','move','bulk-delete']) el(action).onclick = () => {
+  for (const action of ['set-time','bulk-copy','move','bulk-delete']) el(action).onclick = async () => {
     const parts = book.steps.filter(item => marked.has(item));
     if (!parts.length) return;
     const target = list.find(item => item.id === el('destination').value);
     if (action === 'set-time') {
       const time = seconds(el('bulk-time').value);
-      if (!time) return alert('Usa un tiempo como 02:30.');
+      if (!time) return notifyUser('Usa un tiempo como 02:30.');
       for (const item of parts) Object.assign(item,{ time, untimed:false, warning: Math.min(item.warning,time-1) });
     } else {
-      if (action === 'bulk-delete' && !confirm('¿Eliminar ' + parts.length + ' segmentos de ' + book.title + '?')) return;
+      if (action === 'bulk-delete' && !await confirmAction('¿Eliminar ' + parts.length + ' segmentos de ' + book.title + '?')) return;
       if (action !== 'bulk-delete') {
         if (!target || (action === 'move' && target === book)) return;
         const copies=cloneParts(parts);
@@ -447,17 +448,17 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     steps: [['Gancho',15], ['Contexto',45], ['Primera reacción',180], ['Opinión',90], ['Segunda reacción',180],
       ['Comparativa',120], ['Momento principal',150], ['Conclusión',90], ['Despedida',30]].map(args => segment(...args)) });
   el('copy').onclick = () => insert({ ...structuredClone(book), id: id(), cursor: null, presented:[], recordName: '', title: book.title + ' (copia)' });
-  el('remove').onclick = () => {
-    if (!confirm('¿Eliminar el episodio y su guion?')) return;
+  el('remove').onclick = async () => {
+    if (!await confirmAction('¿Eliminar el episodio y su guion?')) return;
     list.splice(list.indexOf(book), 1);
     select(list[0]);
     save();
   };
-  function edit(action) {
+  async function edit(action) {
     const steps = book.steps, index = steps.indexOf(step);
     let next = step;
     if (action === 'delete') {
-      if (!confirm('¿Quitar este segmento?')) return;
+      if (!await confirmAction('¿Quitar este segmento?')) return;
       steps.splice(index, 1);
       next = steps[index] ?? steps.at(-1);
     } else if (action === 'clone') {
@@ -507,7 +508,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     if (k === 'target') book.target = Math.min(1440, Math.max(1, Math.round(+el(k).value)));
     if (k === 'time') {
       const value = seconds(el(k).value);
-      if (!value) alert('Usa minutos y segundos, por ejemplo 02:30. El máximo es 1440:00.');
+      if (!value) notifyUser('Usa minutos y segundos, por ejemplo 02:30. El máximo es 1440:00.');
       else step.time = value;
     }
     // Blur can happen between pointerdown and click on another segment.
@@ -790,7 +791,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       const destination = slide ? origin : sceneFor(run,item) ?? origin;
       if (!slide) pending.push(await programContent.prepare(run,index,destination,run.ready || restart));
       const cue = slide ? { multimedia:{ [slide.deck.source.id]: {
-        ...slide.deck.cue,key:slide.deck.keys[slide.index]
+        ...slide.deck.cue,key:slide.deck.keys[slide.index],position:slide.index
       } } } : item;
       for (const widget of widgets) pending.push(await widget.prepare(destination, cue));
       if (origin !== currentScene() || locked()) throw new Error('La escena cambió. Intenta de nuevo.');
@@ -839,8 +840,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   el('resume').onclick = () => prepare(true);
   el('next').onclick = () => advance(run.index + (run.ready ? 0 : 1));
   el('back').onclick = () => advance(run.index-1);
-  el('restart').onclick = () => {
-    if (confirm('¿Volver al primer segmento y reiniciar el reloj y la cinta al aire?')) void advance(0,null,true);
+  el('restart').onclick = async () => {
+    if (await confirmAction('¿Volver al primer segmento y reiniciar el reloj y la cinta al aire?')) void advance(0,null,true);
   };
   el('close').onclick = close;
   el('pause').onclick = () => {
@@ -866,6 +867,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   return {
     refresh, refreshWidgets, serialize: () => list,
     prepared: () => run,
+    busy: () => busy,
     title: scene => liveTitle?.scene === scene && liveTitle?.visible ? liveTitle.title : null,
     recording: () => run ? recording(list.find(item => item.id === run.id) ?? run) : undefined,
     widgetReferences(id) {

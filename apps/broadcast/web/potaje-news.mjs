@@ -92,11 +92,40 @@ export function introSettings(scene, episode, fallback = '') {
   };
 }
 
+export function introClock(seconds) {
+  const value=Math.max(0,Math.ceil(seconds));
+  return String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
+}
+export function drawIntro(ctx,elapsed,subtitle,seconds=0) {
+  if (!seconds) return drawNews(ctx,elapsed,subtitle);
+  if (elapsed<0 || elapsed>=seconds) return;
+  const {width,height}=ctx.canvas;
+  const size=Math.min(width*.15,height*.13);
+  ctx.save();
+  try {
+    ctx.fillStyle=ink;
+    ctx.fillRect(0,0,width,height);
+    ctx.translate(width*.16,height*.025);
+    ctx.scale(.68,.68);
+    drawNews(ctx,1.8+Math.sin(elapsed)*.5,subtitle);
+  } finally {ctx.restore();}
+  ctx.save();
+  try {
+    ctx.textAlign='center';
+    ctx.fillStyle=cream;
+    ctx.font='700 '+size*.25+'px system-ui';
+    ctx.fillText('COMENZAMOS EN',width/2,height*.75,width*.9);
+    ctx.fillStyle=gold;
+    ctx.font='bold '+size+'px monospace';
+    ctx.fillText(introClock(seconds-elapsed),width/2,height*.75+size*1.15,width*.9);
+  } finally {ctx.restore();}
+}
+
 export function introPreview() {
   const dialog = document.querySelector('#intro-dialog');
   const canvas = document.querySelector('#intro-canvas');
   const context = canvas.getContext('2d');
-  let animation, subtitle;
+  let animation, subtitle, seconds;
   function play(vertical) {
     cancelAnimationFrame(animation);
     canvas.width = vertical ? 360 : 640;
@@ -106,8 +135,8 @@ export function introPreview() {
       const t = (now-start)/1000;
       context.fillStyle = '#101934';
       context.fillRect(0,0,canvas.width,canvas.height);
-      drawNews(context, t >= 4 ? 2 : t, subtitle);
-      if (dialog.open && t < 4) animation = requestAnimationFrame(frame);
+      drawIntro(context,t >= (seconds||4) ? (seconds?seconds-.01:2) : t,subtitle,seconds);
+      if (dialog.open && t < (seconds||4)) animation = requestAnimationFrame(frame);
     }
     frame(start);
   }
@@ -115,7 +144,8 @@ export function introPreview() {
   document.querySelector('#intro-vertical').onclick = () => play(true);
   document.querySelector('#intro-close').onclick = () => dialog.close();
   dialog.onclose = () => cancelAnimationFrame(animation);
-  return text => {
+  return (text,duration=0) => {
+    seconds = duration;
     subtitle = text;
     dialog.showModal();
     play(false);

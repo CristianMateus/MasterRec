@@ -47,6 +47,7 @@ async function verifySoundPicker(page) {
   assert.equal(await name.inputValue(), 'Explosión');
   await verifyHotkeyRecovery(page, slot);
   await slot.locator('[data-sound=remove]').click();
+  await page.click('.studio-question [data-accept]');
   await page.click('#audio-setup > summary');
 }
 
@@ -347,6 +348,9 @@ try {
   await click('#quick-settings');
   await click('[data-desk=scenes]');
   await page.locator('#scene-pads button').nth(1).click();
+  await click('#manage-scenes');
+  assert.ok(await page.locator('#sm-list input:disabled').count()>=2,'Proteger la escena actual y la salida retenida');
+  await click('#sm-close');
   await click('[data-desk=cues]');
   await wait(850);
   const base = await pixels();

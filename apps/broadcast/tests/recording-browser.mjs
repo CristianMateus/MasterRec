@@ -26,8 +26,35 @@ try {
   p.on('pageerror', e => errors.push(e.message));
   p.on('dialog', d => { console.error(d.message()); void d.dismiss(); });
   p.setDefaultTimeout(20000);
+  await p.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const ctx=new AudioContext();
+      const tone=ctx.createOscillator(),gain=ctx.createGain(),out=ctx.createMediaStreamDestination();
+      gain.gain.value=.15;
+      tone.frequency.value=440;
+      tone.connect(gain).connect(out);
+      tone.start();
+      document.addEventListener('click',()=>ctx.resume(),{once:true});
+      return out.stream;
+    };
+  });
   await p.goto('http://127.0.0.1:24886');
   await p.waitForSelector('#scenes option', { state: 'attached' });
+  await p.click('#rename-scene');
+  await p.check('#scene-intro');
+  await p.check('#intro-mute');
+  await p.check('#intro-timed');
+  await p.fill('#intro-minutes','0');
+  await p.fill('#intro-seconds','5');
+  const tone=execFileSync(join(bin,'ffmpeg.exe'),['-v','error','-f','lavfi','-i','sine=frequency=880:duration=1','-f','wav','pipe:1'],{windowsHide:true});
+  await p.setInputFiles('#intro-file',{name:'Intro.wav',mimeType:'audio/wav',buffer:tone});
+  await p.waitForFunction(()=>document.querySelector('#scene-intro-track').value!=='');
+  await p.click('#scene-form [type=submit]');
+  await p.waitForSelector('#mic[aria-pressed=true]');
+  await p.click('#intro-start');
+  assert.match(await p.textContent('#intro-live-status'),/silenciado/);
+  await p.click('#intro-start');
+  await p.waitForSelector('#intro-live-status',{state:'hidden'});
   await p.click('#open-sources');
   await p.click('[data-add=text]');
   await p.fill('#text-value', 'Ensayo');
@@ -79,6 +106,7 @@ try {
   const start = Date.now();
   await p.click('[data-output=both]');
   await p.waitForFunction(() => document.querySelectorAll('.rec-badge:not([hidden])').length === 2);
+  assert.match(await p.textContent('#intro-live-status'),/silenciado/);
   assert.equal(await p.locator('.clip-start:visible').count(), 0);
   assert.ok(Date.now() - start >= 4900);
   await p.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.dataset.state === 'active'),
@@ -89,6 +117,7 @@ try {
     assert.equal(await p.locator('.rec-badge:visible').count(), 2);
   }
   await p.waitForTimeout(10000);
+  assert.ok(await p.isHidden('#intro-live-status'));
   await p.click('[data-output=both]');
   assert.equal(await p.locator('.rec-badge:visible').count(), 0);
   await p.waitForFunction(() => [...document.querySelectorAll('.output-status')].every(item => item.textContent.includes('Guardado')));
@@ -101,6 +130,20 @@ try {
     console.log(file, 'fps FFprobe', (video.nb_read_packets / format.duration).toFixed(2));
     assert.equal(video.codec_name, 'h264');
     assert.equal(video.width > video.height, file.includes('horizontal'));
+    const measure=second=>{
+      const pcm=execFileSync(join(bin,'ffmpeg.exe'),['-v','error','-ss',String(second),'-i',join(dest,file),'-t','0.5','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{windowsHide:true});
+      return [440,880].map(freq=>{
+        let x=0,y=0;
+        for(let i=0;i<pcm.length/4;i++){
+          const v=pcm.readFloatLE(i*4),a=i*2*Math.PI*freq/8000;
+          x+=v*Math.cos(a);y+=v*Math.sin(a);
+        }
+        return Math.hypot(x,y)/2000;
+      });
+    };
+    const [muted,music]=measure(2),[mic,ended]=measure(7);
+    console.log('Intro y programa · amplitudes',[muted,music,mic,ended]);
+    assert.ok(music>.002 && muted<music*.08 && mic>.002 && ended<mic*.08);
   }
   assert.equal((await recordingPath(folder,{folder:dest,name:'Toma 1'},'vertical')).file, 'Toma 1 (2)_vertical_raw.mkv');
   console.log('OK dual recording');

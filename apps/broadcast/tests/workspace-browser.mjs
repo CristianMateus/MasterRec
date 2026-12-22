@@ -154,7 +154,9 @@ try {
   assert.equal(await requests.count(), 2);
   assert.match(await requests.first().textContent(), /^Segunda/);
   await requests.first().locator('[title=Quitar]').click();
+  await p.click('.studio-question [data-accept]');
   await requests.first().locator('[title=Quitar]').click();
+  await p.click('.studio-question [data-accept]');
   assert.equal(await requests.count(), 0);
   await p.click('#open-sources');
   await p.selectOption('#source-scope', 'both');
