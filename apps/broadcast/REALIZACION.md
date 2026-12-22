@@ -328,3 +328,36 @@ node apps/broadcast/tests/vertical-window.mjs
 La prueba usa el puerto local 24887, Edge visible con perfil temporal y una fuente sintética. La sonda solo acepta el PID creado para esta prueba y el título del contenedor. Lee las cuatro esquinas y un marcador que cambia en cada composición. Los intervalos usan las marcas de tiempo de Windows Graphics Capture después de 1,5 s de calentamiento. El criterio de cadencia es al menos 29 composiciones distintas por segundo en promedio. También comprueba el cierre y la reapertura a 720 × 1280. No mide cuadros únicos de la capturadora física, el audio, la vista previa de TikTok ni la reproducción en red.
 
 En el Ryzen 5 3400G con GTX 1660 SUPER y pantalla horizontal de 1920 × 1080, la prueba de 90 s recibió 2698 composiciones distintas a 1080 × 1920 (29,98 fps). El percentil 95 de los intervalos fue de 50,23 ms, con dos intervalos superiores a 51 ms y un máximo de 83,47 ms. Las cuatro esquinas mostraron el color esperado. La primera medición basada en la llegada al lector incluía la espera del proceso de prueba. En ensayos exploratorios separados con getDisplayMedia en Edge se observaron solo 7 a 8 fps, aun con 30 fps de composición. Ese resultado depende del receptor. No se probó la captura en LIVE Studio ni otros niveles de escala de Windows.
+
+### Chat, voz, cola vinculada y pausas
+
+El lector de TikTok compara cantidades por firma de las filas visibles. Broadcast comprueba repeticiones antes del voto, la voz y el dibujo. Conserva hasta 512 claves de deduplicación en memoria y reutiliza hasta ocho superficies para el chat. Las frases de lectura automática se resuelven contra una lista local cerrada. El motor guarda en memoria una versión decodificada por frase aprobada y velocidad actual. El primer arranque tiene hasta 30 segundos para cargar el modelo.
+
+Desde la raíz, con Node 24, Playwright y Edge, se verificó con perfiles temporales y datos sintéticos mediante los siguientes comandos.
+
+- `node --test apps/broadcast/tests/*.test.mjs`
+- `node apps/broadcast/tests/tab-focus-browser.mjs`
+- `node apps/broadcast/tests/chat-window-browser.mjs --voice` con Piper instalado y el navegador silenciado
+- `node apps/broadcast/tests/quick-audio-browser.mjs`
+- `node apps/broadcast/tests/workspace-browser.mjs`
+- `node apps/broadcast/tests/direction-browser.mjs`
+
+Las páginas simuladas cubren reconstrucción de filas, pausa y cambios de cola. Los selectores reales pueden cambiar. La ventana informa de la entrada USB si hay estadísticas y de intervalos de composición de 67 ms o más en los últimos 60 segundos. Son métricas del navegador. Una prueba sintética de 40 segundos con voz y chat terminó con 30 fps de composición y sin intervalos de ese tamaño. La medición del Play y LIVE Studio se interrumpió al reiniciar la aplicación y no permite atribuir los tirones periódicos.
+
+### Dicción de la voz clásica
+
+La opción Clásica usa la biblioteca de eSpeak NG incluida en Piper 1.9.0 para Windows x64 y el perfil es-419+m3. El proceso se abre en modo síncrono para devolver PCM al mezclador sin reproducir audio en el propio motor. Al cambiar de motor se sustituye el proceso porque eSpeak mantiene estado global. Los mensajes en cola conservan el estilo y la velocidad de entrada. La caché de las frases automáticas comprueba los dos valores.
+
+Con `node apps/broadcast/tests/chat-window-browser.mjs --voice` se comprueban la lectura automática, la selección y las peticiones privadas de Ald y Clásica. En el equipo de desarrollo, con velocidad 1, los WAV de Clásica duraron 441 ms para «Sí», 507 ms para «Hi» y 1015 ms para «host prueba», incluidos los silencios. Estas medidas describen los archivos generados y no la latencia del directo. Se escuchó una muestra local de los ejemplos. La pronunciación inglesa es una adaptación por palabras, sin detección automática de idioma.
+
+### Acciones, cola, chat y captura vertical
+
+El arrastre prioriza la selección visible del formato activo y conserva el orden de capas. Un clic sin movimiento permite cambiar la selección. Objetivo manual queda junto a la ruleta. Las peticiones usan el reloj del compositor para desplazar dos de las tres filas cada seis segundos. La cola de YouTube Music solo aporta metadatos y sus cambios dejan intacto el desplazamiento de la cola manual.
+
+En la extensión 1.3.1 las consultas de TikTok y de música son independientes. La prueba retiene una respuesta musical mientras envía comentarios simulados al panel de voz cerrado. El historial de voz muestra hasta 30 mensajes y conserva las restricciones de lectura automática. Clara usa la variante femenina es-419+f3 del motor local eSpeak NG.
+
+Desde la raíz, con Node 24 y perfiles temporales, ejecutar `node --test apps/broadcast/tests/*.test.mjs` y `node apps/broadcast/tests/NOMBRE.mjs` para workspace-browser, quick-audio-browser, tab-focus-browser y direction-browser. Comprobar las voces con `node apps/broadcast/tests/chat-window-browser.mjs --voice`.
+
+La ventana sin bordes vuelve a usar presentación sincronizada. El modo `desynchronized` redujo las esperas en una prueba anterior, pero permitió capturar imágenes a medio dibujar incluso con 30 fps en el panel. La sonda revisa en cada captura un punto azul fijo y compara dos marcadores de la misma composición arriba y abajo. El código de salida 6 indica imágenes incompletas.
+
+Para repetir la comparación, recompila la sonda con el comando anterior y ejecuta `node apps/broadcast/tests/vertical-window.mjs` con `TEST_SECONDS=15` y `WGC_PROBE` definido. Con movimiento sintético a 1080 × 1920 en Edge se detectaron 20 capturas incompletas de 884 antes y 0 de 868 después. Tras el cambio se midieron 29,33 composiciones distintas por segundo y un intervalo máximo de 150 ms. La prueba también reabrió la ventana a 720 × 1280. Estos datos corresponden a Windows Graphics Capture. Quedan sin medir la capturadora física, el juego y LIVE Studio.

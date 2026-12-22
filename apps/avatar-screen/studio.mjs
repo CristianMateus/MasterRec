@@ -145,7 +145,8 @@ function setPopupIcon(popupDocument, path) {
 const reactionDurations = new Map([
   ["zoom", 1900], ["celebrate", 3200], ["angry", 2600],
   ["crash", 2800], ["burst", 2700], ["popcorn", 4200], ["gaming", 5500],
-  ["damn", 3400], ["laptop", 6500]
+  ["damn", 3400], ["laptop", 6500],
+  ["wave", 3600], ["nod", 2000], ["shake", 2000]
 ]);
 let background;
 const backgroundPlaylists = new Map(Array.from(character.options, ({ value }) =>
@@ -681,7 +682,7 @@ async function openLiveControls(fromClick = false) {
     return;
   }
   const width = 336;
-  const height = 422;
+  const height = 465;
   actionsWindowButton.disabled = true;
   try {
     let floatingWindow;
@@ -962,6 +963,8 @@ try {
 } catch {}
 if (baseReaction) stopReaction();
 let captureBackdrop;
+let musicLevel = 0;
+let lastMusicFrame = 0;
 function drawPreviewAndCapture(now) {
   if (captureWindow?.closed) {
     clearInterval(captureTimer);
@@ -984,7 +987,11 @@ function drawPreviewAndCapture(now) {
     backgroundTransition = undefined;
   }
   const share = televisionShares.get(sceneOwner);
+  const step = Math.max(0, now - lastMusicFrame) / 450;
+  lastMusicFrame = now;
+  musicLevel = broadcastPublisher.musicPlaying() ? Math.min(1, musicLevel + step) : Math.max(0, musicLevel - step);
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
+    musicLevel,
     sceneOwner, transition: backgroundTransition, ticker, widgets: widgetsByCharacter[sceneOwner],
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
   });

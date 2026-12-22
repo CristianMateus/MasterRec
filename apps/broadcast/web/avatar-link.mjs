@@ -40,9 +40,11 @@ export function createAvatarControls() {
   const stop = panel.querySelector('#avatar-stop');
   const labels = new Map([['zoom', 'Zoom'], ['celebrate', 'Celebrar'], ['angry', 'Enojo'],
     ['crash', 'Choque'], ['burst', 'Ráfaga'], ['popcorn', 'Palomitas'], ['gaming', 'Jugar PS5'],
-    ['damn', 'DAMN.'], ['laptop', 'Laptop']]);
+    ['damn', 'DAMN.'], ['laptop', 'Laptop'],
+    ['wave', 'Saludar'], ['nod', 'Asentir'], ['shake', 'Negar']]);
   const buttons = new Map();
   const links = new Map();
+  let musicPlaying = false;
   let active;
   let hasAvatar = false;
   let pending;
@@ -121,8 +123,13 @@ export function createAvatarControls() {
   render();
   return {
     options,
+    setMusic(playing) {
+      if (musicPlaying === playing) return;
+      musicPlaying = playing;
+      for (const link of links.values()) send(link, playing ? 'music:1' : 'music:0');
+    },
     react(kind) {
-      if (labels.has(kind) && active?.state.kinds?.includes(kind)) send(active, 'once:' + kind);
+      return labels.has(kind) && active?.state.kinds?.includes(kind) && send(active, 'once:' + kind);
     },
     take(id, scene, current, feedback) {
       pending = null;
@@ -151,6 +158,7 @@ export function createAvatarControls() {
         link.state = null;
         render();
         send(link, 'state');
+        send(link, musicPlaying ? 'music:1' : 'music:0');
       }
       channel.onopen = channel.onclose = sync;
       peer.addEventListener('connectionstatechange', sync);

@@ -54,6 +54,8 @@ try {
   const ready = p.waitForResponse(r => r.url().endsWith('/vertical-window'));
   await p.click('.clean-window:visible');
   const popup = await opened;
+  assert.equal(await popup.evaluate(() =>
+    document.querySelector('canvas').getContext('2d').getContextAttributes().desynchronized), false);
   const status = p.locator('[data-format=vertical] .window-size');
   const { pid } = await (await ready).json();
   await p.waitForFunction(() => document.querySelector('[data-format=vertical] .window-size').textContent.includes('Captura MasterRec'));
@@ -71,6 +73,7 @@ try {
       for (const x of [0,1040]) for (const y of [0,1880]) ctx.fillRect(x,y,40,40);
       ctx.fillStyle = 'rgb(' + (frame++ % 10 * 24) + ',0,0)';
       ctx.fillRect(100,100,80,80);
+      ctx.fillRect(900,1740,80,80);
       ctx.restore();
     };
   });

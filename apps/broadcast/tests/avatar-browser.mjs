@@ -52,6 +52,26 @@ try {
     await page.waitForSelector('#avatar-controls[data-ready=true]');
   };
   await add();
+  await avatar.evaluate(() => {
+    const rotate = CanvasRenderingContext2D.prototype.rotate;
+    CanvasRenderingContext2D.prototype.rotate = function(angle) {
+      if (this.strokeStyle === '#492b23') window.cheemsAngle = angle;
+      return rotate.call(this, angle);
+    };
+  });
+  await avatar.click('[aria-label="Add Cheems"]');
+  await avatar.waitForFunction(() => window.cheemsAngle === -.11);
+  const reportSong = title => page.evaluate(title => {
+    const auto = document.querySelector('#song-auto');
+    if (!auto.checked) auto.click();
+    document.dispatchEvent(new CustomEvent('masterrec-song-result', { detail: JSON.stringify({ title }) }));
+  }, title);
+  await reportSong('Prueba local');
+  await avatar.waitForFunction(() => window.cheemsAngle < -.17);
+  await reportSong('');
+  await avatar.waitForTimeout(500);
+  await avatar.waitForFunction(() => window.cheemsAngle === -.11);
+  await page.evaluate(() => document.querySelector('#song-auto').click());
   assert.ok(await page.isDisabled('#avatar-center'));
   await page.check('#avatar-keep');
   await avatar.waitForSelector('#keep-scene:checked');
@@ -89,6 +109,15 @@ try {
   } else {
     assert.equal(await gaming.count(), 0);
   }
+  await page.getByRole('button', { name: 'Saludar una vez' }).click();
+  await external.waitForSelector('[data-reaction=wave].is-playing');
+  await page.waitForSelector('#avatar-stop:disabled');
+  for (const [name, kind] of [['Asentir', 'nod'], ['Negar', 'shake'], ['Saludar', 'wave']]) {
+    await page.getByRole('button', { name: name + ' en bucle' }).click();
+    await external.waitForSelector('[data-reaction=' + kind + '].is-playing');
+  }
+  await page.click('#avatar-stop');
+  await external.waitForSelector('.live-stop:disabled');
   await page.getByRole('button', { name: 'DAMN. una vez' }).click();
   await external.waitForSelector('[data-reaction=damn].is-playing');
   await page.waitForSelector('#avatar-stop:disabled');

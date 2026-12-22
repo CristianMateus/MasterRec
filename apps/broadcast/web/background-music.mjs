@@ -1,7 +1,7 @@
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
 
-export function createBackgroundMusic({ library, getAudio, save }) {
+export function createBackgroundMusic({ library, getAudio, save, onPlayback = () => {} }) {
   const input = document.querySelector('#music-file');
   const choose = document.querySelector('#music-choose');
   const track = document.querySelector('#music-track');
@@ -12,6 +12,12 @@ export function createBackgroundMusic({ library, getAudio, save }) {
   const shuffle = document.querySelector('#music-shuffle');
   const status = document.querySelector('#music-status');
   const players = new Map();
+  function updatePlayback() {
+    for (const entry of players.values()) {
+      if (entry.playing && entry.scene.music.volume > 0) return onPlayback(true);
+    }
+    onPlayback(false);
+  }
   let active;
   volume.before(audioWave(() => active?.gain));
   let routes = new Map();
@@ -128,6 +134,12 @@ export function createBackgroundMusic({ library, getAudio, save }) {
     entry = { scene, player, revision: 0, destinations: new Set(), played: new Set() };
     players.set(scene, entry);
     for (const event of ['play', 'pause']) player.addEventListener(event, render);
+    for (const event of ['playing', 'pause', 'waiting', 'ended', 'emptied', 'error']) {
+      player.addEventListener(event, () => {
+        entry.playing = event === 'playing';
+        updatePlayback();
+      });
+    }
     player.addEventListener('ended', () => {
       const id = nextTrack(entry);
       if (id) {
@@ -197,6 +209,7 @@ export function createBackgroundMusic({ library, getAudio, save }) {
         players.delete(scene);
       }
     }
+    updatePlayback();
   }
 
   choose.addEventListener('click', () => input.click());
@@ -239,6 +252,7 @@ export function createBackgroundMusic({ library, getAudio, save }) {
   volume.addEventListener('input', () => {
     active.scene.music.volume = Number(volume.value);
     if (active.gain) active.gain.gain.value = active.scene.music.volume / 100;
+    updatePlayback();
     save();
   });
   loop.addEventListener('change', () => {

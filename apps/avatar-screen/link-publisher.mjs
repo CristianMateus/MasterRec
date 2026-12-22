@@ -2,7 +2,7 @@ export function publishAvatar(canvasForBroadcast, controls) {
   const token = document.querySelector('meta[name="avatar-publisher"]')?.content;
   const peers = new Map();
   let polling = false;
-  if (!token || !window.RTCPeerConnection) return { active: () => false };
+  if (!token || !window.RTCPeerConnection) return { active: () => false, musicPlaying: () => false };
   const headers = { 'x-avatar-publisher': token, 'Content-Type': 'application/json' };
 
   function notify(item) {
@@ -37,7 +37,10 @@ export function publishAvatar(canvasForBroadcast, controls) {
         if (data === 'state') {
           item.ready = true;
           notify(item);
-        } else if (item.ready && peer.connectionState === 'connected') controls.run(data);
+        } else if (item.ready && peer.connectionState === 'connected') {
+          if (data === 'music:1' || data === 'music:0') item.music = data === 'music:1';
+          else controls.run(data);
+        }
       };
     });
     const timeout = setTimeout(() => { if (peer.connectionState !== 'connected') close(id); }, 10000);
@@ -77,7 +80,13 @@ export function publishAvatar(canvasForBroadcast, controls) {
     clearInterval(timer);
     for (const id of peers.keys()) close(id);
   });
-  return { active: () => peers.size > 0, refresh() { peers.forEach(notify); } };
+  function musicPlaying() {
+    for (const item of peers.values()) {
+      if (item.music && item.peer.connectionState === 'connected' && item.channel?.readyState === 'open') return true;
+    }
+    return false;
+  }
+  return { active: () => peers.size > 0, musicPlaying, refresh() { peers.forEach(notify); } };
 }
 
 function waitForIce(peer) {

@@ -38,9 +38,10 @@ int main(int argc, char** argv) {
     com_ptr<ID3D11Texture2D> pixel;
     check_hresult(gpu->CreateTexture2D(&desc,nullptr,pixel.put()));
     session.StartCapture();
-    int count=0, prev=-1, received=0, seconds=std::stoi(argv[2]);
+    int count=0, prev=-1, received=0, partial=0, seconds=std::stoi(argv[2]);
     auto start = steady_clock::now()+milliseconds(1500);
-    double lastCapture=0;
+    double lastCapture=0, firstCapture=0;
+    std::vector<std::pair<double,double>> stalls;
     std::vector<double> gaps;
     while (steady_clock::now()<start+std::chrono::seconds(seconds)) {
         auto frame=pool.TryGetNextFrame();
@@ -61,10 +62,16 @@ int main(int argc, char** argv) {
         };
         if (received==1) for (auto x:{0,1079}) for (auto y:{0,1919})
             if ((sample(x,y)&0xffffff)!=255) return 4;
-        int value=(sample(120,120)>>16)&255;
+        const auto top=sample(120,120)&0xffffff;
+        if ((sample(20,20)&0xffffff)!=255 || top!=(sample(920,1760)&0xffffff)) partial++;
+        int value=(top>>16)&255;
         if (value!=prev) {
             double captureMs = duration<double,std::milli>(frame.SystemRelativeTime()).count();
-            if (count) gaps.push_back(captureMs-lastCapture);
+            if (!count) firstCapture=captureMs;
+            else {
+                gaps.push_back(captureMs-lastCapture);
+                if (gaps.back()>51) stalls.emplace_back((captureMs-firstCapture)/1000,gaps.back());
+            }
             lastCapture=captureMs;
             count++;
             prev=value;
@@ -74,8 +81,10 @@ int main(int argc, char** argv) {
     pool.Close();
     if (gaps.empty()) return 5;
     std::sort(gaps.begin(),gaps.end());
+    for (size_t i=0;i<(std::min)(stalls.size(),size_t(25));i++)
+        std::cout<<"t="<<stalls[i].first<<"s gap="<<stalls[i].second<<"ms\n";
     std::cout<<"WGC 1080x1920 frames="<<received<<" unique="<<count<<" fps="<<double(count)/seconds
-        <<" p95_ms="<<gaps[gaps.size()*95/100]<<" max_ms="<<gaps.back()
+        <<" partial="<<partial<<" p95_ms="<<gaps[gaps.size()*95/100]<<" max_ms="<<gaps.back()
         <<" gaps_over_51ms="<<(gaps.end()-std::upper_bound(gaps.begin(),gaps.end(),51.0))<<std::endl;
-    return count>=29*seconds ? 0 : 5;
+    return partial ? 6 : count>=29*seconds ? 0 : 5;
 }

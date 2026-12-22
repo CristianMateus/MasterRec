@@ -277,7 +277,7 @@ function stageReaction(reaction, face, hands, character, now) {
   if (!reaction) return { face, hands };
   const { kind, duration, startedAt, continuous } = reaction;
   const totalTime = Math.max(0, now - startedAt);
-  const sustained = continuous && ["popcorn", "gaming", "angry", "zoom", "damn", "laptop"].includes(kind);
+  const sustained = continuous && ["popcorn", "gaming", "angry", "zoom", "damn", "laptop", "wave", "nod", "shake"].includes(kind);
   const elapsed = continuous && !sustained ? totalTime % duration : totalTime;
   const progress = clamp01(elapsed / duration);
   const fadeOut = (ms) => sustained ? 1 : ease((duration - elapsed) / ms);
@@ -296,6 +296,30 @@ function stageReaction(reaction, face, hands, character, now) {
   const stage = { kind, elapsed, progress, weight, face: pose, hands };
 
   switch (kind) {
+    case "wave": {
+      const lift = ease(elapsed / 360) * fadeOut(480);
+      // Six swings between raising and lowering the hand. Keep the wrist moving in loop mode.
+      const waving = Math.max(0, elapsed - 360);
+      const phase = waving * 2 * Math.PI / 460;
+      const swing = Math.sin(phase) * ease(waving / 115)
+        * (sustained ? 1 : ease((duration - 480 - elapsed) / 115));
+      const x = isBunuelo(character) ? 362 : 378;
+      stage.hands = [reactionHand(1, x + 24 * swing, 525 - 246 * lift + 9 * swing ** 2,
+        0, .12 + .62 * swing)];
+      poseToward({ x: -14, y: -5 + 3 * Math.cos(phase / 2), roll: -.08 + .03 * swing,
+        yaw: 0, gaze: 0, smile: 1, jaw: .25, frown: 0, leftBrow: .65, rightBrow: .65 });
+      break;
+    }
+    case "nod": {
+      const dip = Math.sin(elapsed * 2 * Math.PI / 620);
+      poseToward({ pitch: .23 * dip, y: 13 * dip, smile: .65, frown: 0 });
+      break;
+    }
+    case "shake": {
+      const turn = Math.sin(elapsed * 2 * Math.PI / 620);
+      poseToward({ yaw: .43 * turn, x: 15 * turn, roll: .045 * turn, leftFurrow: .5, rightFurrow: .5 });
+      break;
+    }
     case "zoom":
       stage.zoom = 1 + 1.06 * (1 - (1 - clamp01(elapsed / 240)) ** 3) * fadeOut(520);
       poseToward({ yaw: 0, pitch: 0, smile: 0,
@@ -355,13 +379,10 @@ function stageReaction(reaction, face, hands, character, now) {
     }
     case "laptop": {
       const scan = Math.sin(elapsed / 590);
-      const typing = ease(elapsed / 620) * fadeOut(660);
       const y = 654 - 84 * weight;
       stage.laptop = { y };
-      stage.hands = [-1, 1].map(side => {
-        const tap = Math.max(0, Math.sin(elapsed / 54 * side)) ** 2 * typing;
-        return reactionHand(side, 218 + side * 132 + 5 * scan, y - 54 + 14 * tap, .32, -side * 1.38);
-      });
+      stage.hands = [-1, 1].map(side =>
+        reactionHand(side, 218 + side * 132, y - 43, .32, -side * 1.38));
       poseToward({ pitch: -.14 + .024 * Math.sin(elapsed / 175), gaze: scan * 3,
         y: face.y * .4 - 10 + 3 * Math.sin(elapsed / 185), yaw: scan * .065 });
       break;
@@ -554,7 +575,7 @@ function drawLaptopShelf(ctx, { y }) {
   for (let i = 0; i < 16; i++) box(ctx, 99 + i * 15, y - 25, 12, 10, 2, "#202439");
 }
 
-// The lid sits between the viewer and the typing hands.
+// The lid sits between the viewer and the resting hands.
 function drawLaptopLid(ctx, { laptop, weight }) {
   if (!laptop) return;
   ctx.save();
@@ -1025,7 +1046,7 @@ function drawPotaje(ctx, stage, now, gangster) {
     ctx.save();
     ctx.translate(0, 38);
     drawReactionProps(ctx, stage);
-    if (stage.sign || stage.laptop) {
+    if (stage.sign || stage.laptop || stage.kind === "wave") {
       for (const hand of stage.hands) drawMitten(ctx, hand, false);
       drawLaptopLid(ctx, stage);
     }
@@ -1485,7 +1506,7 @@ function drawChristmasLights(ctx) {
   ctx.drawImage(sprite, -360, -61, 720, 122);
 }
 
-function drawCheems(ctx) {
+function drawCheems(ctx, now, widget, clock, video, musicLevel) {
   const ink = "#492b23", cream = "#fff0cc", honey = "#e5a147";
   function fur(path, fill, outline = true) {
     const shape = new Path2D(path);
@@ -1503,7 +1524,9 @@ function drawCheems(ctx) {
   fur("M-43 -18 Q-58 15 -33 55 L-57 71 Q-68 80 -44 79 L24 78 Q47 36 7 -21Z", cream, false);
   fur("M55 65 C66 29 25 20 15 51 L4 71 C-25 67 -31 87 -4 86 L40 82 Q56 79 55 65", "#cf8037");
   fur("M-9 10 Q-9 48 -30 72 C-46 75 -43 89 -17 88 Q-4 88 12 40", cream);
-  ctx.rotate(-.11);
+  const nod = ease(musicLevel) * (.5 - .5 * Math.cos(now * 2 * Math.PI / 720));
+  ctx.translate(0, 5 * nod);
+  ctx.rotate(-.11 - .085 * nod);
   fur("M-61 -42 Q-67 -69 -60 -84 Q-52 -91 -31 -69 Q-14 -74 3 -67 Q27 -90 30 -77 L30 -45 C52 -1 5 18 -35 7 Q-84 -1 -61 -42Z", honey);
   fur("M-56 -53 L-57 -76 L-43 -64Z M12 -61 L24 -73 L23 -50Z", "#994e30", false);
   fur("M-63 -25 Q-46 -34 -30 -25 Q-14 -18 5 -32 Q23 -43 33 -27 Q29 6 -21 7 Q-65 6 -63 -25", cream, false);
@@ -1555,7 +1578,7 @@ function widgetBounds(name, sceneWidth, sceneHeight, widget, baseWidth, baseHeig
     left: margin + travelX * widget.x / 100, top: margin + travelY * widget.y / 100 };
 }
 
-function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, avatarX) {
+function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, avatarX, musicLevel) {
   const prop = sceneProps[name];
   const unit = Math.min(width, height) / 680;
   const margin = unit * 12;
@@ -1565,7 +1588,7 @@ function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionV
   ctx.translate(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
   const facing = name === "retroTV" && widget.x > avatarX ? -1 : 1;
   ctx.scale(facing * bounds.width / prop.width, bounds.height / prop.height);
-  prop.draw(ctx, now, widget, clock, televisionVideo);
+  prop.draw(ctx, now, widget, clock, televisionVideo, musicLevel);
   ctx.restore();
   return bounds;
 }
@@ -1670,7 +1693,7 @@ function drawFramedCharacter(ctx, face, hands, character, now, reaction, framing
 }
 
 export function renderAvatarWindow(ctx, face, hands, character = "route", now = 0, background, reaction, {
-  transition, ticker, widgets, televisionVideo, sceneOwner = character
+  transition, ticker, widgets, televisionVideo, sceneOwner = character, musicLevel = 0
 } = {}) {
   const { width, height } = ctx.canvas;
   drawBackgroundTransition(ctx, width, height, background, transition, now, isBunuelo(sceneOwner));
@@ -1683,7 +1706,7 @@ export function renderAvatarWindow(ctx, face, hands, character = "route", now = 
     if (name === "avatar") region = drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, widget);
     else if (name === "ticker" && ticker) region = drawTicker(ctx, width, height, ticker, now);
     else if (name === "text" && widget?.enabled) region = drawSceneText(ctx, width, height, widget);
-    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, widgets.avatar?.x ?? 50);
+    else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, widgets.avatar?.x ?? 50, musicLevel);
     if (region) regions.push(region);
   }
   return { width, height, regions };

@@ -77,9 +77,15 @@ Añade **News ticker** desde su tarjeta y usa el lápiz para escribir un mensaje
 
 Inicia Avatar Studio desde **Abrir Avatar Studio** en Broadcast. El lanzador usa `-Broadcast` para enviar el video directamente a la fuente **Avatar Capture** sin abrir ventanas auxiliares. La cámara y el micrófono siguen en Avatar Studio. Las reacciones están en **Avatar Control Center**, debajo de **Fuentes** en Broadcast. Puedes abrir el panel flotante con **Open live controls** y la captura con **Open avatar window**. Si inicias Avatar Studio por separado, se mantienen las ventanas habituales para OBS.
 
+### Saludar, asentir y negar
+
+En **Open live controls → Reactions** o en **Avatar Control Center** de Broadcast, elige **Saludar** y pulsa **◷**. El personaje sonríe, levanta la mano y la mueve de lado a lado seis veces en 3,6 segundos. Con **∞** mantiene la mano levantada y sigue saludando. **Asentir** y **Negar** duran dos segundos y también admiten bucle. Los gestos funcionan sin cámara y puedes hablar por el micrófono mientras se reproducen.
+
+Con **Avatar Capture** por enlace directo, Cheems mueve suavemente la cabeza cuando Broadcast detecta reproducción en **Ahora suena** (lectura automática de YouTube Music) o reproduce música de fondo con volumen. Al pausar ambas fuentes o cerrar el enlace, vuelve al reposo. El movimiento tiene un pulso fijo y solo recibe un indicador de actividad. Escribir un título manualmente no lo activa. Puedes usarlo junto con **Laptop** o cualquier otra reacción.
+
 ### Cartel y portátil
 
-En **Live controls** o **Avatar Control Center**, elige **DAMN.** para levantar el cartel con letras rojas durante 3,4 segundos o **Laptop** para teclear durante 6,5 segundos. Con **∞**, el avatar mantiene el cartel arriba o sigue escribiendo hasta que detengas el efecto o cambies de reacción. La repisa aparece con el portátil y se mueve junto con el avatar. No necesitas añadir un widget.
+En **Live controls** o **Avatar Control Center**, elige **DAMN.** para levantar el cartel con letras rojas durante 3,4 segundos o **Laptop** para apoyar las manos quietas sobre el teclado durante 6,5 segundos. Con **∞**, el avatar mantiene la pose hasta que detengas el efecto o cambies de reacción. La repisa aparece con el portátil y se mueve junto con el avatar. No necesitas añadir un widget.
 
 Para verificar los controles desde la raíz, ejecuta `node apps/broadcast/tests/avatar-browser.mjs` con Edge y Playwright. La prueba usa perfiles temporales y simula la ausencia de cámara y micrófono. Para comprobar la composición y la grabación local en ambos formatos, ejecuta `node apps/broadcast/tests/direction-browser.mjs`. Estas pruebas no miden el seguimiento con dispositivos físicos ni la carga de un directo real.
 
