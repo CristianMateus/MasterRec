@@ -146,6 +146,7 @@ try {
   await p.setInputFiles('#media', join(dest, 'Toma 1_horizontal_raw.mkv'));
   await p.waitForFunction(() => document.querySelector('#feedback').textContent.includes('Archivo añadido'));
   await p.click('#setup-nav [aria-controls="episodes"]');
+  await p.click('#ep-shared > summary');
   await p.click('#ep-widgets button:text("+ Widget")');
   const avi = execFileSync(process.env.MASTERREC_FFMPEG || join(bin,'ffmpeg.exe'), ['-v','error','-f','lavfi',
     '-i','color=blue:s=96x96:r=15:d=1','-an','-c:v','mpeg4','-f','avi','pipe:1'], { windowsHide:true });

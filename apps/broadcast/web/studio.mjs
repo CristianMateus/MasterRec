@@ -10,13 +10,15 @@ import { createWheelSound } from './wheel-sound.mjs';
 import { audioWave } from './audio-wave.mjs';
 import { createDirection } from './direction.mjs';
 import { createEpisodes, drawSegmentTitle } from './episodes.mjs';
+import { createProgramContent } from './episode-content.mjs';
+import { createEpisodeEditor } from './episode-editor.mjs';
 import { drawNews, introPreview, introSettings } from './potaje-news.mjs';
 import { liveMonitor } from './live-monitor.mjs';
 import { createVoice } from './voice.mjs';
 import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
 import { createMultimedia } from './multimedia.mjs';
 import { displayVideo, captureBitrate, programFps, framePeriod, previewStride, previewDue } from './video-profile.mjs';
-import { addMedia, loadMedia, loadProject, saveProject } from './project-store.mjs';
+import { addMedia, loadMedia, loadProject, saveProject, loadPreviousEpisodes } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar, createAvatarControls } from './avatar-link.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
@@ -318,7 +320,7 @@ function syncOutput(layout, preserveStatus = false) {
 }
 
 function holdProgram(layout, scene) {
-  layout.program = { scene, name: scene.name, title: episodes.title(scene), layers: ordered(layout.format).map(source => ({ source,
+  layout.program = { scene, name: scene.name, content: programContent.active(), title: episodes.title(scene), layers: ordered(layout.format).map(source => ({ source,
     box: structuredClone(source.boxes[layout.format]), text: source.text, level: source.level, audible: source.audible,
     monitor: source.monitor, monitorLevel: source.monitorLevel })) };
 }
@@ -616,7 +618,10 @@ function editExtras(scene,item) {
     panel.append(details);
   }
 }
-const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave,
+const programContent = createProgramContent({media:multimedia,layouts,currentScene,volume:applyVolume,drawLayer,clock:()=>streamTools.clock,musicChanged:syncAvatarMusic});
+const editor = createEpisodeEditor({media:multimedia,library,addMedia,request,drawLayer,liveSources,
+  layers:episodeLayers,currentScene,save:queueSave,previewIntro});
+const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave, editor, programContent,
   layers:episodeLayers, editExtras,
   introFor, previewIntro, rehearse: (entry, canvas) => direction.rehearseEntry(entry, canvas),
   locked: () => switchingScene || outputsStarting(),
@@ -773,7 +778,8 @@ async function pollSong(link) {
   }
 }
 function syncAvatarMusic() {
-  avatarControls.setMusic(backgroundPlaying || (songAuto.checked && !!song));
+  const episodeMusic=programContent.active().some(layer=>layer.kind==='music' && !layer.hidden && layer.level>0 && layer.media && !layer.media.paused);
+  avatarControls.setMusic(backgroundPlaying || episodeMusic || (songAuto.checked && !!song));
 }
 function showSong(title, artist, empty = 'Sin canción', upcoming) {
   const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
@@ -1869,7 +1875,7 @@ function syncMusic() {
 
 function applyVolume() {
   syncMusic();
-  const inputs = [microphone, desktop, ...liveSources.values()].filter(source => source?.meter);
+  const inputs = [microphone, desktop, ...liveSources.values(), ...programContent.inputs()].filter(source => source?.meter);
   const routes = new Map();
   const monitor = new Map();
   const choose = (map, source, level, route) => {
@@ -1879,7 +1885,9 @@ function applyVolume() {
   for (const [format, layout] of layouts) {
     const track = new Map();
     for (const source of inputs) {
-      const input = source.master || source === desktop ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
+      const input = source.definition ? (programContent.forLayout(layout).includes(source) && !source.hidden &&
+        (isPresent(format)||layout.program) && included(source,format) && source.boxes[format].visible ? source : null) :
+        source.master || source === desktop ? source : layout.program ? layout.program.layers.find(item => item.source === source) :
         isPresent(format) && sources.includes(source) && included(source, format) ? source : null;
       if (!input) continue;
       // A louder scene copy of the primary mic would bypass the effects and mute.
@@ -2725,6 +2733,7 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
     }
   }
   if (!programCanvas) {
+    if (editing || layout.program) programContent.draw(context,format,programContent.forLayout(layout),chat);
     const title = layout.program ? layout.program.title : editing && episodes.title(chat.scene);
     if (title) drawSegmentTitle(context,title);
     layout.alertRect = (editing || layout.program) && streamTools.drawGoal(chat.scene, context, format);
@@ -2762,6 +2771,7 @@ async function switchScene(id, fromCue = false, entry, applyWidgets) {
     });
     sources.splice(0, sources.length, ...next);
     sceneId = id;
+    if (!applyWidgets && previous && previous !== scene) programContent.clear();
     liveGoals.activate();
     streamTools.activate(scene);
     backgroundMusic.activate(scene);
@@ -2800,6 +2810,7 @@ function updatePrograms(previous, outputs) {
     if (outputs[layout.format].enabled || !hasProgramOutput(layout)) layout.program = null;
     else if (previous.outputs[layout.format].enabled) holdProgram(layout, previous);
   });
+  programContent.sweep();
 }
 
 $('#scenes').addEventListener('change', event => void switchScene(event.target.value));
@@ -2924,7 +2935,7 @@ async function openVerticalWindow(layout, clean = false) {
     if (layout.projector !== projector) return;
     layout.projector = null;
     status.textContent = '';
-    if (!hasProgramOutput(layout)) layout.program = null;
+    if (!hasProgramOutput(layout)) { layout.program = null; programContent.sweep(); }
     layout.windowButton.setAttribute('aria-pressed', 'false');
     layout.cleanButton.disabled = false;
     layout.closeButton.hidden = true;
@@ -3365,7 +3376,7 @@ async function endOutput(layout, slot, reason) {
     session.stream?.getTracks().forEach(track => track.stop());
     session.fastCamera?.close();
     layout[slot] = null;
-    if (!hasProgramOutput(layout)) layout.program = null;
+    if (!hasProgramOutput(layout)) { layout.program = null; programContent.sweep(); }
     if (!camera && !clip) {
       layout.stop.hidden = true;
       layout.stop.disabled = false;
@@ -3637,6 +3648,17 @@ window.addEventListener('pagehide', () => {
   layouts.get('vertical').projector?.window.close();
 });
 
+$('#ep-legacy').onclick=async()=>{
+  try {
+    const previous=await loadPreviousEpisodes();
+    if (!previous.length) return alert('Este perfil no tiene episodios guardados antes de 1.7.');
+    if (!confirm('¿Añadir '+previous.length+' episodios como copias sin reemplazar los actuales?')) return;
+    const copies=previous.map(item=>({...item,id:crypto.randomUUID(),title:item.title+' (recuperado)',cursor:null,recordName:''}));
+    $('#ep-search').value='';
+    episodes.restore([...copies,...episodes.serialize()]);
+    queueSave();
+  } catch(error) { feedback('No se pudo leer la copia local. '+error.message,true); }
+};
 let initialScene;
 try {
   const [project, media] = await Promise.all([loadProject(), loadMedia()]);

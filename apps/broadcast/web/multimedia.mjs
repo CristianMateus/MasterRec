@@ -541,6 +541,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     }
   }
   return { add, addPresenter, editor, closeEditor, removeWidget, scenePanel, controls, prepare, playback,
+    load, connect, apply, clear, connected: key => captures.get(key)?.getVideoTracks()[0]?.readyState === 'live',
     get captureCount() { return captures.size; },
     releaseCaptures() {
       for (const key of captures.keys()) disconnect(key, false);

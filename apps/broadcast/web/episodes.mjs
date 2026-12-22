@@ -45,7 +45,7 @@ export function drawSegmentTitle(ctx, banner) {
   } finally { ctx.restore(); }
 }
 
-function titleFor(item) {
+export function titleFor(item) {
   const text = (item.headline?.trim() || item.name?.trim() || '').slice(0,120);
   return text && ['news','segment'].includes(item.banner) ? {text,kind:item.banner} : null;
 }
@@ -67,6 +67,15 @@ export function seconds(value) {
 export const clock = n => [Math.floor(n / 60), n % 60].map(i => String(i).padStart(2, '0')).join(':');
 const total = steps => steps.reduce((sum, item) => sum + item.time, 0);
 const id = () => crypto.randomUUID();
+function cloneParts(parts) {
+  const ids = new Map(parts.flatMap(part=>(part.content??[]).map(layer=>[layer.id,id()])));
+  return structuredClone(parts).map(part=>{
+    part.id=id();
+    for (const layer of part.content??[]) layer.id=ids.get(layer.id);
+    if (part.omit) part.omit=part.omit.map(key=>ids.get(key)??key);
+    return part;
+  });
+}
 const segment = (name, time = 120) => ({ id: id(), name, time, warning: Math.min(30, Math.floor(time / 5)),
   priority: 'Normal', script: '', scene: '', entry: { kind: 'episode', ms: 600 } });
 
@@ -74,7 +83,7 @@ export function segmentEntry(episode, item) {
   return !item.entry || item.entry.kind === 'episode' ? episode.entry ?? {kind:'scene'} : item.entry;
 }
 
-export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [], onTake, introFor, previewIntro, rehearse, layers, editExtras }) {
+export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [], onTake, introFor, previewIntro, rehearse, layers, editExtras, programContent, editor }) {
   const $ = key => document.getElementById(key);
   const el = key => $('ep-' + key);
   let list = [], book, step, run, busy = false;
@@ -177,14 +186,17 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   $('news-subtitle').addEventListener('input', describe);
   const sceneName = item => item.scene ? scenes.get(item.scene)?.name ?? 'Escena ausente' : 'Mantener escena';
   function refreshWidgets() {
+    editor.bind(book,step,destination);
     for (const widget of widgets) widget.closeEditor?.();
     if (!step || !currentScene()) return;
     const scene = destination();
-    if ($('episodes').open) editExtras(scene, step);
+    if (!$('episodes').open || !el('shared').open) return;
+    editExtras(scene, step);
     el('widgets').replaceChildren();
     if (scene) for (const widget of widgets) widget.editor(el('widgets'), scene, step, book.steps.slice(0, book.steps.indexOf(step) + 1));
   }
   $('episodes').addEventListener('toggle', () => { refreshWidgets(); if ($('episodes').open) summary(); });
+  el('shared').ontoggle = refreshWidgets;
   function refresh() {
     updateTitleButton();
     refreshWidgets();
@@ -210,7 +222,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   }
   const duration = item => item.untimed ? 'Sin límite' : clock(item.time);
   const plannedTime = item => item.steps.some(s => s.untimed) ? 'Duración abierta' : clock(total(item.steps));
-  const bookDetail = item => item.steps.length + ' segmentos · ' + plannedTime(item);
+  const bookDetail = item => item.steps.length + ' segmentos · ' + plannedTime(item) +
+    (item.presented?.length ? ' · '+item.steps.filter(p=>item.presented.includes(p.id)).length+' presentados' : '');
   const stepDetail = item => [duration(item),sceneName(item),item.scene && transitionLabel(item),
     item.news && 'Potaje News',item.priority !== 'Normal' && item.priority].filter(Boolean).join(' · ');
   let dragging;
@@ -370,7 +383,9 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       if (action === 'bulk-delete' && !confirm('¿Eliminar ' + parts.length + ' segmentos de ' + book.title + '?')) return;
       if (action !== 'bulk-delete') {
         if (!target || (action === 'move' && target === book)) return;
-        for (const item of parts) target.steps.push({ ...structuredClone(item), id:id(), scene:sceneFor(book,item)?.id ?? item.scene });
+        const copies=cloneParts(parts);
+        copies.forEach((item,i)=>{ item.scene=sceneFor(book,parts[i])?.id ?? item.scene; });
+        target.steps.push(...copies);
       }
       if (action !== 'bulk-copy') {
         book.steps = book.steps.filter(item => !marked.has(item));
@@ -431,7 +446,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   el('template').onclick = () => insert({ id: id(), title: 'Reacciones', target: 15,
     steps: [['Gancho',15], ['Contexto',45], ['Primera reacción',180], ['Opinión',90], ['Segunda reacción',180],
       ['Comparativa',120], ['Momento principal',150], ['Conclusión',90], ['Despedida',30]].map(args => segment(...args)) });
-  el('copy').onclick = () => insert({ ...structuredClone(book), id: id(), cursor: null, recordName: '', title: book.title + ' (copia)' });
+  el('copy').onclick = () => insert({ ...structuredClone(book), id: id(), cursor: null, presented:[], recordName: '', title: book.title + ' (copia)' });
   el('remove').onclick = () => {
     if (!confirm('¿Eliminar el episodio y su guion?')) return;
     list.splice(list.indexOf(book), 1);
@@ -446,7 +461,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       steps.splice(index, 1);
       next = steps[index] ?? steps.at(-1);
     } else if (action === 'clone') {
-      next = { ...structuredClone(step), id: id() };
+      [next] = cloneParts([step]);
       steps.splice(index + 1, 0, next);
     } else {
       steps.splice(index, 1);
@@ -518,6 +533,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     clearRecovery();
     const index = resume ? book.steps.findIndex(s => s.id === book.cursor) : 0;
     run = { ...structuredClone(book), index: Math.max(0, index), started: null, elapsed: 0, ready: true, decks:[] };
+    run.warnings = editor.check(book);
+    if (!resume) run.presented=[];
     $('episodes').open = false;
     $('presenter').hidden = false;
     display();
@@ -552,6 +569,12 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   // Keep playback cursors out of the saved episode. Each widget follows its own interval.
   function startDecks(item,scene) {
     run.decks = [];
+    for (const source of programContent.active()) {
+      if (!source.files.length || source.kind==='music' || (!source.presenter && source.files.length===1)) continue;
+      const interval = (source.files[source.index].seconds || source.seconds)*1000;
+      run.decks.push({source,scene,cue:source,keys:source.files.map(f=>f.key),index:source.index,interval,
+        due:interval,paused:source.mode!=='auto',local:true});
+    }
     for (const [key,cue] of Object.entries(item.multimedia ?? {})) {
       if (!cue.steps?.length) continue;
       const source = layers(scene).find(layer => layer.id === key);
@@ -585,24 +608,43 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       };
       control('←','Recurso anterior',()=>moveDeck(deck,-1), !deck.index);
       control('→','Recurso siguiente',()=>moveDeck(deck,1), deck.index === deck.keys.length-1);
+      if (deck.local) {
+        const jump = document.createElement('select');
+        jump.setAttribute('aria-label','Saltar a recurso');
+        deck.source.files.forEach((file,i)=>jump.add(new Option((i+1)+' · '+file.name,i)));
+        jump.value = deck.index;
+        jump.onchange = () => { run.activeDeck=deck; moveDeck(deck,+jump.value-deck.index); };
+        row.append(jump);
+      }
       if (deck.cue.mode === 'auto') control(deck.paused ? 'Reanudar' : 'Pausar','Alternar avance automático',()=>{
         deck.paused = !deck.paused;
         deck.due = elapsed()+deck.interval;
         showDecks();
-      },deck.index === deck.keys.length-1);
+      },!deck.local && deck.index === deck.keys.length-1);
       panel.append(row);
     }
   }
   function moveDeck(deck,delta) {
     const index = deck.index+delta;
     if (!deck.keys[index] || busy || !run?.decks.includes(deck)) return;
-    if (currentScene() !== deck.scene || !layers(deck.scene).includes(deck.source)) {
+    if (currentScene() !== deck.scene || !(deck.local ? programContent.active() : layers(deck.scene)).includes(deck.source)) {
       deck.paused = true;
       showDecks();
       el('status').textContent = 'Vuelve a la escena del segmento para continuar la presentación.';
       return;
     }
-    return advance(run.index,{deck,index,previousKey:deck.source.currentKey});
+    if (!deck.local) return advance(run.index,{deck,index,previousKey:deck.source.currentKey});
+    if (deck.loading || locked()) return;
+    deck.loading=true;
+    programContent.change(deck.source,index).then(()=>{
+      deck.index=index;
+      deck.interval=(deck.source.files[index].seconds || deck.source.seconds)*1000;
+      deck.due=elapsed()+deck.interval;
+      if (run?.decks.includes(deck)) { showDecks(); liveControls(); }
+    }).catch(error=>{
+      deck.paused=true;
+      if (run?.decks.includes(deck)) { el('status').textContent=error.message; showDecks(); }
+    }).finally(()=>{deck.loading=false;});
   }
   document.addEventListener('keydown',event => {
     if (!run?.activeDeck || event.defaultPrevented || event.repeat || event.altKey || event.metaKey ||
@@ -615,14 +657,48 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   setInterval(() => {
     if (!run || run.ready || busy || locked() || run.started === null || !el('recover').hidden) return;
     for (const deck of run.decks) {
+      if (deck.local && !programContent.active().includes(deck.source)) { deck.paused=true; continue; }
+      if (deck.local && !deck.paused && !deck.loading && !deck.source.hidden) {
+        const file = deck.source.files[deck.index];
+        const video = deck.source.media;
+        const done = file.untilEnd && video instanceof HTMLVideoElement ? video.ended : elapsed()>=deck.due;
+        if (!done) continue;
+        if (deck.index+1<deck.keys.length) moveDeck(deck,1);
+        else if (deck.cue.end==='loop') moveDeck(deck,-deck.index);
+        else {
+          deck.paused=true;
+          if (deck.cue.end==='hide') { programContent.toggle(deck.source); liveControls(); }
+          showDecks();
+          if (deck.cue.end==='next') { void advance(run.index+1); return; }
+        }
+        continue;
+      }
       if (!deck.paused && deck.source.currentKey !== deck.keys[deck.index]) {
         deck.paused = true;
         showDecks();
       }
     }
-    const due = run.decks.find(d => !d.paused && d.index+1 < d.keys.length && elapsed() >= d.due);
+    const due = run.decks.find(d => !d.local && !d.paused && d.index+1 < d.keys.length && elapsed() >= d.due);
     if (due) void moveDeck(due,1);
   },100);
+  function liveControls() {
+    const panel=el('live-content');
+    panel.replaceChildren();
+    for (const layer of programContent.active()) {
+      const button=document.createElement('button');
+      button.textContent=(layer.hidden?'Mostrar ':'Ocultar ')+layer.name;
+      button.setAttribute('aria-pressed',!layer.hidden);
+      button.onclick=()=>{ programContent.toggle(layer); liveControls(); };
+      panel.append(button);
+      if (layer.media instanceof HTMLVideoElement && !layer.media.srcObject) {
+        const pause=document.createElement('button');
+        pause.textContent='▶ / Ⅱ';
+        pause.title=layer.name;
+        pause.onclick=()=>layer.media.paused ? layer.media.play().catch(e=>el('status').textContent=e.message) : layer.media.pause();
+        panel.append(pause);
+      }
+    }
+  }
   function display() {
     updateTitleButton();
     const item = run.steps[run.index], next = run.steps[run.index + 1];
@@ -634,20 +710,27 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     }
     for (const k of ['restart','scroll','font']) el(k).disabled = busy || (k === 'restart' && run.ready);
     el('next-label').textContent = next ? 'Después · ' + next.name + ' · ' + sceneName(next) + ' · ' + duration(next) : 'Último segmento';
+    $('ec-next-preview').disabled=busy || (!run.ready && !next);
+    $('ec-live-quick').disabled=busy || run.ready;
     el('playback').replaceChildren();
+    liveControls();
     if (!run.ready) for (const widget of widgets) widget.playback(el('playback'));
     el('next').textContent = run.ready ? 'Comenzar' : next ? 'Siguiente' : 'Finalizar episodio';
     showDecks();
     el('back').disabled = run.ready || !run.index || busy;
     el('pause').disabled = run.ready || busy;
     el('pause').textContent = run.started === null && !run.ready ? 'Reanudar tiempo' : 'Pausar tiempo';
-    el('status').textContent = run.ready ? 'Preparado · Sin cambios en la salida' : '';
+    el('status').textContent = run.ready ? 'Preparado · Sin cambios en la salida' +
+      (run.warnings.length ? ' · '+run.warnings.length+' avisos · '+run.warnings[0] : '') : '';
     tick();
   }
   function elapsed() {
     return run.elapsed + (run.started === null ? 0 : performance.now() - run.started);
   }
   function tick() {
+    if (run && !run.ready) for (const layer of programContent.active()) {
+      if (layer.kind==='countdown') layer.elapsed=elapsed();
+    }
     if (!run) return;
     const item = run.steps[run.index], spent = Math.floor(elapsed() / 1000), left = item.time - spent;
     el('progress').hidden = !!item.untimed;
@@ -669,6 +752,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     el('recover').hidden = true;
   }
   function close() {
+    programContent.clear();
     liveTitle = null;
     scroll(false);
     displayed = null;
@@ -704,6 +788,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     try {
       const origin = currentScene();
       const destination = slide ? origin : sceneFor(run,item) ?? origin;
+      if (!slide) pending.push(await programContent.prepare(run,index,destination,run.ready || restart));
       const cue = slide ? { multimedia:{ [slide.deck.source.id]: {
         ...slide.deck.cue,key:slide.deck.keys[slide.index]
       } } } : item;
@@ -728,7 +813,9 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
         displayed = null;
         Object.assign(run, { index, ready: false, started: performance.now(), elapsed: 0 });
         startDecks(item,destination);
-        if (original) original.cursor = item.id;
+        if (restart) run.presented=[];
+        run.presented=[...new Set([...(run.presented??[]),item.id])];
+        if (original) { original.cursor = item.id; original.presented=[...run.presented]; }
         save();
       }
     } catch (e) {
@@ -761,6 +848,21 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     run.started = run.started === null ? performance.now() : null;
     display();
   };
+  function upcoming() {
+    if (busy || !run || run.id!==book?.id || !step) return -1;
+    const index=run.steps.findIndex(part=>part.id===step.id);
+    return index>=run.index+Number(!run.ready) ? index : -1;
+  }
+  $('ec-update').onclick=()=>{
+    const index=upcoming();
+    if (index<0) return;
+    run.steps[index]=structuredClone(step);
+    run.warnings=editor.check(run);
+    display();
+    $('ec-status').textContent='Segmento actualizado en el presentador.';
+  };
+  editor.init({sceneFor,select,summary,refreshWidgets,segment,save,books:()=>list,upcoming,
+    current:()=>({book,step}),running:()=>run,update:()=>{ if (run) display(); }});
   return {
     refresh, refreshWidgets, serialize: () => list,
     prepared: () => run,

@@ -31,17 +31,31 @@ export async function loadProject() {
   });
   const project = recovery && recovery.savedAt > (stored?.savedAt ?? 0) ? recovery : stored;
   latest = project?.savedAt ?? 0;
+  // Preserve the unmodified legacy snapshot before studio normalizes any fields.
+  if (project && !project.episodeVersion) {
+    await transaction('project','readwrite', store => {
+      const previous = store.get('before-1.7');
+      previous.onsuccess = () => {
+        if (!previous.result) store.add(project,'before-1.7');
+      };
+      return previous;
+    });
+  }
   return project;
 }
 
 export function saveProject(value) {
   latest = Math.max(Date.now(), latest + 1);
-  const snapshot = { ...value, savedAt: latest };
+  const snapshot = { ...value, episodeVersion: 17, savedAt: latest };
   // An IndexedDB transaction may be canceled as the app window is closing.
   try { localStorage.setItem(recoveryKey, JSON.stringify(snapshot)); } catch {}
   return transaction('project', 'readwrite', store => store.put(snapshot, 'current'));
 }
 export const loadMedia = () => transaction('media', 'readonly', store => store.getAll());
+export const loadPreviousEpisodes = async () => {
+  const snapshot=await transaction('project','readonly',store=>store.get('before-1.7'));
+  return Array.isArray(snapshot?.episodes) ? snapshot.episodes : [];
+};
 export async function addMedia(file, usage) {
   const asset = { id: crypto.randomUUID(), name: file.name, type: file.type, file };
   if (usage) asset.usage = usage;

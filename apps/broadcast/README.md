@@ -1,5 +1,7 @@
 # MasterRec Broadcast
 
+En [Episodios 1.7](EPISODIOS.md) puedes preparar contenido por segmento, ensayar en privado, insertar noticias en directo y recuperar copias de episodios anteriores. Los controles compartidos de escena siguen disponibles.
+
 ## Micrófono y diagnóstico de voz
 
 En **Mezcla → Micrófono principal**, **Nivelar voz y reducir picos** atenúa los graves profundos y los picos antes del monitor y de ambas salidas. Refuerza gradualmente hasta 6 dB una señal baja sostenida por encima del umbral. También puede elevar ruido ambiental intenso. El medidor en dBFS indica el pico de entrada y el ajuste aplicado. Cada mezcla tiene su propio limitador. Si aparece «Micrófono al límite», baja la ganancia física o el nivel de entrada de Windows. Un recorte que ya llegó desde el dispositivo no se puede reparar aquí.

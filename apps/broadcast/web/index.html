@@ -54,13 +54,17 @@
       <button type="button" aria-controls="audio-setup" aria-expanded="false">Sonidos y música</button>
     </nav>
     <details class="panel" id="episodes">
-      <summary>Episodios <span id="ep-count"></span></summary>
+      <summary>Episodios <span id="ep-count"></span> <small>1.7</small></summary>
       <div class="ep-grid">
         <aside>
           <div class="actions"><button id="ep-new" class="ep-primary">+ Nuevo episodio</button><button id="ep-template">Plantilla de reacción</button>
             <button id="ep-import">Importar guion</button><input id="ep-json" type="file" accept=".json" hidden></div>
           <input type="search" id="ep-search" placeholder="Buscar episodio…" aria-label="Buscar episodio">
           <div id="ep-library"></div>
+          <details><summary>Recuperación</summary>
+            <button id="ep-legacy">Recuperar episodios anteriores como copias</button>
+            <small>Conserva los episodios actuales. Las copias usan las escenas y archivos que sigan en este perfil.</small>
+          </details>
           <details class="ep-card">
             <summary>Intro predeterminada</summary>
             <label>Subtítulo de Potaje News<input id="news-subtitle" maxlength="48" placeholder="Sin subtítulo"></label>
@@ -99,7 +103,10 @@
             <p>Prepara el episodio antes de grabar. Deja la carpeta vacía para usar la predeterminada.</p>
             <button id="ep-export">Exportar guion</button> <small>Incluye textos, tiempos, personajes, intro y transiciones. Los archivos y las escenas quedan en este proyecto.</small>
           </details>
-          <p id="ep-total"></p>
+          <div class="actions ep-tools"><p id="ep-total"></p>
+            <button id="ep-quick">+ Noticia rápida</button><button id="ep-check">Verificar</button>
+            <button id="ep-practice">▶ Ensayar en privado</button></div>
+          <div id="ep-issues" hidden role="status"></div>
           <div class="ep-grid">
             <div><h2>Escaleta</h2><small>Arrastra para ordenar o activa la selección múltiple.</small>
               <button id="ep-multi" aria-pressed="false">Seleccionar varios</button>
@@ -113,6 +120,27 @@
               </section>
               <div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
             <div id="ep-step" hidden>
+              <section id="ep-composer" class="ep-card">
+                <div class="ep-tools actions"><h3 id="ec-name">Contenido</h3>
+                  <button id="ec-undo" title="Deshacer contenido">↶</button><button id="ec-redo" title="Rehacer contenido">↷</button>
+                  <button id="ec-update" hidden>Actualizar en presentador</button>
+                  <button id="ec-add" class="ep-primary">+ Añadir contenido</button></div>
+                <div class="ec-columns">
+                  <div>
+                    <div class="actions ec-bar"><small>Vista privada</small>
+                      <button id="ec-wide" aria-pressed="true">16:9</button><button id="ec-tall" aria-pressed="false">9:16</button></div>
+                    <div class="ec-stage" id="ec-drop" tabindex="0">
+                      <canvas id="ec-canvas" width="800" height="450" aria-label="Composición privada"></canvas>
+                    </div>
+                    <small>Arrastra archivos o pega imágenes aquí. Arrastra una capa para moverla y su esquina para cambiar el tamaño.</small>
+                    <div id="ec-list"></div>
+                  </div>
+                  <section id="ec-inspector"></section>
+                </div>
+                <div id="ec-status" role="status"></div>
+                <div class="actions"><select id="ec-template" aria-label="Plantilla de segmento"></select>
+                  <button id="ec-apply">Aplicar plantilla</button><button id="ec-save">Guardar plantilla</button></div>
+              </section>
               <section class="ep-card ep-basics">
                 <h3>Datos del segmento</h3>
                 <label>Nombre del segmento<input id="ep-name"></label>
@@ -162,13 +190,17 @@
                 <label>Prioridad<select id="ep-priority"><option>Normal</option><option>Esencial</option><option>Opcional</option></select></label>
                 </div>
               </details>
-              <section class="ep-card">
+              <details id="ep-shared" class="ep-card">
+                <summary>Capas compartidas de la escena · controles 1.6</summary>
+                <small>Estos ajustes pueden afectar a otros segmentos de la misma escena.</small>
+                <section class="ep-card">
                 <h3>Música y widgets al dar paso</h3>
                 <div class="actions"><select aria-label="Música del segmento" id="ep-music"></select><button id="ep-upload">+ Música</button><input type="file" hidden accept="audio/*" id="ep-audio"></div>
                 <div class="actions"><select id="ep-widget-kind" aria-label="Tipo de widget"></select><button id="ep-widget-add">Añadir widget</button></div>
                 <div id="ep-overlays"></div>
               </section>
               <div id="ep-widgets" class="media-panel"></div>
+              </details>
               <section class="ep-card"><h3><label for="ep-script">Guion privado</label></h3><textarea rows="5" id="ep-script" placeholder="Ideas, preguntas y cierre del segmento"></textarea></section>
               <div class="actions"><button id="ep-up">↑ Subir</button><button id="ep-down">↓ Bajar</button><button id="ep-clone">Duplicar segmento</button><button id="ep-delete">Quitar segmento</button></div>
             </div>
@@ -547,6 +579,8 @@
         <button id="ep-font" aria-pressed="false">A+</button></div>
       <button id="ep-banner-toggle" hidden></button>
       <div id="ep-decks"></div>
+      <div id="ep-live-content" class="actions"></div>
+      <div class="actions"><button id="ec-live-quick">+ Última hora</button><button id="ec-next-preview">Ver próxima</button></div>
       <div id="ep-playback" class="actions"></div>
       <p id="ep-next-label"></p>
       <div class="actions"><button id="ep-back">Anterior</button><button id="ep-pause">Pausar tiempo</button><button id="ep-next" class="ep-primary">Siguiente</button><button id="ep-close">Cerrar presentador</button><span role="status" id="ep-status"></span></div>
@@ -869,6 +903,34 @@
       <p id="goal-error" role="alert"></p>
       <div class="row"><button type="button" id="goal-delete">Eliminar meta</button><button class="primary" type="submit">Guardar meta</button></div>
     </form>
+  </dialog>
+  <dialog id="ec-picker">
+    <div class="row"><h2>Añadir contenido</h2><button id="ec-dismiss">Cerrar</button></div>
+    <div id="ec-types"></div>
+    <label>Biblioteca local<select multiple size="4" id="ec-library"></select></label>
+    <button id="ec-use">Añadir selección</button>
+  </dialog>
+  <input id="ec-input" type="file" multiple hidden>
+  <dialog id="ec-quick">
+    <form id="ec-form">
+      <h2>Noticia rápida</h2>
+      <label>Titular público<input id="ec-title" required maxlength="120" autofocus></label>
+      <label>Imágenes o videos · arrastra, pega o elige archivos<input id="ec-files" type="file" accept="image/*,video/*" multiple></label>
+      <label>Guion privado<textarea id="ec-script" rows="5"></textarea></label>
+      <label>Plantilla<select id="ec-quick-template"></select></label>
+      <small id="ec-quick-info"></small>
+      <div class="actions"><button type="button" id="ec-cancel">Cancelar</button><button class="ep-primary" id="ec-submit">Crear noticia</button></div>
+    </form>
+  </dialog>
+  <dialog id="ec-rehearsal">
+    <div class="row"><h2>Ensayo privado</h2><button id="ec-stop">Cerrar</button></div>
+    <p id="ec-label"></p>
+    <canvas id="ec-monitor" width="960" height="540"></canvas>
+    <div id="ec-notes"></div>
+    <div class="actions"><button id="ec-prev">Anterior</button><button id="ec-forward">Siguiente</button>
+      <button id="ec-slide">Siguiente recurso</button><button id="ec-orientation">Cambiar formato</button>
+      <button id="ec-listen">Escuchar audio</button></div>
+    <small>Sin salida al programa. Las fuentes desconectadas aparecen como referencias.</small>
   </dialog>
   <dialog id="ep-create">
     <form id="ep-create-form">

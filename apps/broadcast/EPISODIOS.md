@@ -1,4 +1,23 @@
-# MasterRec Broadcast 1.6 · Episodios
+# MasterRec Broadcast 1.7 · Episodios
+
+## Seis fases del flujo de producción
+
+1. **Añadir contenido** reúne imágenes, videos, presentaciones, ventanas, música, texto, cintas y herramientas del directo. Arrastra o pega imágenes sobre la vista privada. Elige una capa para editar sus propiedades. Las flechas y el arrastre cambian el orden.
+2. **Alcance**. Cada elemento nuevo se retira al terminar el segmento. Con **Mantener durante el episodio** persiste desde su primera aparición. En otro segmento puedes ocultarlo o editar una copia local. Las capas de escena existentes siguen en **Capas compartidas de la escena**. Aplicar allí una posición a la escena afecta a sus demás usos.
+3. **Vista privada**. Selecciona 16:9 o 9:16 para mover y redimensionar por separado. Deshacer y rehacer afectan al contenido del segmento durante esta sesión. Para enviar una edición a un segmento pendiente ya preparado pulsa **Actualizar en presentador**. Las ediciones ordinarias de la escaleta dejan intacta la copia preparada.
+4. **Plantillas y última hora**. Usa Noticia, Opinión, Reacción, Análisis, Interacción, Descanso o Personalizado. Guarda tus plantillas en el episodio. La cuenta atrás usa el tiempo del segmento. Última hora inserta una noticia después del segmento actual. Revisa el titular público y mantén las notas en el guion privado.
+5. **Presentación**. Elige avance manual con flechas o automático. Puedes saltar a un recurso, cambiar orden y duración, esperar al final de un video y ajustar el volumen. Usa corte, fundido o deslizamiento. El último recurso se mantiene por defecto. Puedes ocultarlo, repetir o avanzar de segmento automáticamente. Si varias presentaciones piden avanzar, la primera en terminar da paso. Se intenta precargar el primer archivo visual del segmento siguiente.
+6. **Verificar, ensayar y dirigir**. La revisión indica referencias ausentes y capturas por reconectar. La preparación muestra avisos sin cambiar el programa. Ensayar abre reproductores privados, inicialmente silenciados. Usa auriculares y evita capturar el audio del escritorio al escuchar el ensayo. Ver próxima permite revisar el siguiente paso. El presentador controla visibilidad, reproducción y avance. La biblioteca cuenta segmentos distintos presentados desde el último inicio o reinicio.
+
+El ensayo aproxima transiciones, puede mostrar marcadores para fuentes externas y no ejecuta acciones externas de emisión. La música del segmento puede mezclarse con la de escena. Para evitar superponer pistas, pausa la de escena en sus controles compartidos.
+
+## Compatibilidad y recuperación
+
+Broadcast conserva la biblioteca del perfil y guarda una copia del proyecto anterior en IndexedDB bajo `before-1.7` antes de normalizarlo. **Episodios → Recuperación** añade copias de sus episodios sin reemplazar los actuales. No restaura archivos eliminados, conexiones de captura ni escenas borradas. Mantén el mismo perfil y dirección local. Exportar guion sigue siendo una opción de intercambio de texto y tiempos, sin recursos locales.
+
+## Verificación de 1.7
+
+Desde la raíz, con Node 24, Edge y Playwright, ejecuta `node --test apps/broadcast/tests/*.test.mjs` y `node apps/broadcast/tests/episode-production-browser.mjs`. Repite con los scripts `episodes-browser.mjs`, `workspace-browser.mjs`, `avatar-browser.mjs`, `tab-focus-browser.mjs`, `direction-browser.mjs` y `recording-browser.mjs` del mismo directorio. La grabación requiere FFmpeg. Para comprobar la ventana vertical por separado usa `node apps/broadcast/tests/vertical-window.mjs` con la ruta del medidor en `WGC_PROBE`. Los perfiles temporales y las fuentes sintéticas no validan el equipo físico del usuario, una emisión real ni la carga simultánea de un juego.
 
 ## Preparar segmentos y dar paso
 

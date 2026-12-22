@@ -106,6 +106,7 @@ try {
   await p.fill('#ep-create-detail','Descripción privada');
   await p.click('#ep-confirm');
   await p.selectOption('#ep-scene', second);
+  await p.click('#ep-shared > summary');
   assert.match(await p.textContent('#ep-entry-info'), /Fundido/);
   await p.selectOption('#ep-kind', 'zoom');
   await p.click('#ep-rehearse');
@@ -157,6 +158,7 @@ try {
   await p.click('#ep-new');
   await p.check('#ep-free');
   await p.check('#ep-untimed');
+  if (!await p.locator('#ep-shared').evaluate(d=>d.open)) await p.click('#ep-shared > summary');
   await p.selectOption('#ep-scene', second);
   await p.click('#ep-widgets button:text("+ Widget")');
   assert.deepEqual(errors, []);
@@ -260,6 +262,7 @@ try {
   await p.reload();
   await p.waitForSelector('#scenes option', { state: 'attached' });
   await p.click('#setup-nav [aria-controls="episodes"]');
+  await p.click('#ep-shared > summary');
   assert.ok(await p.isChecked('#ep-free'));
   assert.ok(await p.isChecked('#ep-untimed'));
   await p.click('#ep-widgets summary');

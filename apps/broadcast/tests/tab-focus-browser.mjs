@@ -61,6 +61,7 @@ try {
   await p.fill('#ep-create-name','Nuevo segmento');
   await p.fill('#ep-create-detail','Descripción privada');
   await p.click('#ep-confirm');
+  await p.click('#ep-shared > summary');
   await p.click('#ep-widgets button:text("+ Widget")');
   await p.click('#ep-widgets button:text("Ventana")');
   await p.click('#ep-widgets button:text("Vincular pestaña")');
