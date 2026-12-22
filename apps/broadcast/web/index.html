@@ -101,18 +101,44 @@
           </details>
           <p id="ep-total"></p>
           <div class="ep-grid">
-            <div><h2>Escaleta</h2><small>Arrastra un segmento hasta su nueva posición.</small><div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
+            <div><h2>Escaleta</h2><small>Arrastra para ordenar o activa la selección múltiple.</small>
+              <button id="ep-multi" aria-pressed="false">Seleccionar varios</button>
+              <section id="ep-bulk" class="ep-card" hidden>
+                <strong id="ep-selected"></strong>
+                <button id="ep-all">Todos / ninguno</button>
+                <label>Duración (min:seg)<input id="ep-bulk-time" value="02:00"></label>
+                <button id="ep-set-time">Aplicar duración</button>
+                <label>Episodio de destino<select id="ep-destination"></select></label>
+                <div class="actions"><button id="ep-bulk-copy">Clonar</button><button id="ep-move">Mover</button><button id="ep-bulk-delete">Eliminar</button></div>
+              </section>
+              <div id="ep-list"></div><button id="ep-add">+ Añadir segmento</button></div>
             <div id="ep-step" hidden>
-              <div class="actions">
+              <section class="ep-card ep-basics">
+                <h3>Datos del segmento</h3>
                 <label>Nombre del segmento<input id="ep-name"></label>
+                <label>Título de noticia o segmento<input id="ep-headline" placeholder="Usar el nombre" maxlength="120"></label>
+                <label>Rótulo en pantalla<select id="ep-banner">
+                  <option value="">Solo guion · privado</option>
+                  <option value="news">Noticia · rojo</option>
+                  <option value="segment">Segmento · verde</option>
+                </select></label>
+                <div id="ep-banner-preview" hidden>
+                  <div class="row"><small>Vista privada del rótulo</small><button type="button" id="ep-banner-format">Ver vertical</button></div>
+                  <canvas width="960" height="540" aria-label="Vista privada del titular"></canvas>
+                  <small>Se mostrará al dar paso. Si dejas el título vacío se usará el nombre del segmento.</small>
+                </div>
+                <label>Descripción<textarea id="ep-detail" rows="2"></textarea></label>
+                <label>Voz del micrófono<select id="ep-voice"><option value="">Mantener voz</option></select></label>
                 <label>Escena<select id="ep-scene"></select></label>
                 <label>Personaje de Avatar Studio<select id="ep-character"><option value="">Mantener personaje</option>
                   <option value="route">Tabla de ruta</option><option value="robot">Robot</option>
                   <option value="kilometro-12">Kilómetro 12</option><option value="potaje">Terapia con Potaje</option>
                   <option value="bunuelo-gangster">Buñuelo Gangster</option></select></label>
-                <label>Tiempo (min:seg)<input id="ep-time" placeholder="02:30"></label>
+                <label>Tiempo (min:seg)<input id="ep-time" placeholder="02:30" list="ep-durations"></label>
+                <datalist id="ep-durations"><option>00:30</option><option>01:00</option><option>02:00</option><option>05:00</option><option>10:00</option></datalist>
+                <div class="actions"><button id="ep-less">−15 s</button><button id="ep-more">+15 s</button><button id="ep-minute">+1 min</button></div>
                 <label class="free-time"><input type="checkbox" id="ep-untimed">Sin límite</label>
-              </div>
+              </section>
               <section class="ep-card">
                 <h3>Entrada del segmento</h3>
                 <div class="actions">
@@ -126,6 +152,7 @@
                   <label class="free-time"><input type="checkbox" id="ep-news"> Mostrar Potaje News al dar paso · 4 s</label>
                   <button type="button" id="ep-preview">Vista privada de intro</button>
                 </div>
+                <label>Subtítulo de esta intro<input id="ep-caption" maxlength="48" placeholder="Heredar del episodio"></label>
                 <small id="ep-intro-info"></small>
               </section>
               <details class="segment-settings">
@@ -135,9 +162,15 @@
                 <label>Prioridad<select id="ep-priority"><option>Normal</option><option>Esencial</option><option>Opcional</option></select></label>
                 </div>
               </details>
+              <section class="ep-card">
+                <h3>Música y widgets al dar paso</h3>
+                <div class="actions"><select aria-label="Música del segmento" id="ep-music"></select><button id="ep-upload">+ Música</button><input type="file" hidden accept="audio/*" id="ep-audio"></div>
+                <div class="actions"><select id="ep-widget-kind" aria-label="Tipo de widget"></select><button id="ep-widget-add">Añadir widget</button></div>
+                <div id="ep-overlays"></div>
+              </section>
               <div id="ep-widgets" class="media-panel"></div>
-              <label>Guion privado<textarea rows="6" id="ep-script" placeholder="Ideas, preguntas y cierre del segmento"></textarea></label>
-              <div class="actions"><button id="ep-up">↑ Subir</button><button id="ep-down">↓ Bajar</button><button id="ep-clone">Duplicar</button><button id="ep-delete">Quitar segmento</button></div>
+              <section class="ep-card"><h3><label for="ep-script">Guion privado</label></h3><textarea rows="5" id="ep-script" placeholder="Ideas, preguntas y cierre del segmento"></textarea></section>
+              <div class="actions"><button id="ep-up">↑ Subir</button><button id="ep-down">↓ Bajar</button><button id="ep-clone">Duplicar segmento</button><button id="ep-delete">Quitar segmento</button></div>
             </div>
           </div>
           <div class="actions"><button id="ep-prepare" class="ep-primary">Preparar desde el inicio</button><button id="ep-resume">Continuar</button><small>Se guarda en este perfil. Preparar no cambia la escena.</small></div>
@@ -506,9 +539,14 @@
         <button data-jump="mixer-panel">Mezcla</button>
       </nav>
     <section class="panel" id="presenter" hidden>
-      <div class="actions"><h2 id="ep-now"></h2><strong id="ep-clock"></strong><small id="ep-pace"></small></div>
+      <div class="actions"><h2 id="ep-now"></h2><button id="ep-restart" title="Volver al primer segmento">↺ Reiniciar episodio</button><strong id="ep-clock"></strong><small id="ep-pace"></small></div>
       <progress id="ep-progress" aria-label="Tiempo del segmento"></progress>
       <div id="ep-notes"></div>
+      <div class="actions"><button id="ep-scroll" aria-pressed="false">▶ Teleprompter</button>
+        <label>Velocidad<input type="range" id="ep-speed" min="5" max="75" value="24"></label>
+        <button id="ep-font" aria-pressed="false">A+</button></div>
+      <button id="ep-banner-toggle" hidden></button>
+      <div id="ep-decks"></div>
       <div id="ep-playback" class="actions"></div>
       <p id="ep-next-label"></p>
       <div class="actions"><button id="ep-back">Anterior</button><button id="ep-pause">Pausar tiempo</button><button id="ep-next" class="ep-primary">Siguiente</button><button id="ep-close">Cerrar presentador</button><span role="status" id="ep-status"></span></div>
@@ -640,6 +678,7 @@
       <label class="check"><input id="avatar-keep" type="checkbox"> Mantener escena de Avatar Studio</label>
       <small id="avatar-owner"></small>
       <label>Animación base<select id="avatar-base"></select></label>
+      <label>Fondo de Avatar Studio<select id="avatar-background" disabled></select></label>
       <small>Una reacción breve vuelve a la base. El bucle ∞ continúa hasta pulsar Detener.</small>
       <div id="avatar-effects"></div>
       <div class="actions">
@@ -675,8 +714,8 @@
         </div>
         <div id="ticker-options" hidden>
           <label>Mensajes de la cinta<textarea id="ticker-text" maxlength="2000" rows="5" placeholder="Objetivo de hoy: 10 victorias&#10;Gracias por acompañarnos"></textarea></label>
-          <small>Un mensaje por línea. El texto se comparte entre formatos.</small>
-          <button type="button" id="ticker-apply" class="primary">Publicar en la cinta</button>
+          <small>Un mensaje por línea. Se publica en ambos formatos tras 0,4 s sin escribir.</small>
+          <button type="button" id="ticker-apply">Publicar ahora</button>
           <label>Dirección<select id="ticker-direction"><option value="left">← Hacia la izquierda</option><option value="right">Hacia la derecha →</option></select></label>
           <label>Velocidad<select id="ticker-speed"><option value="1.5">Lenta</option><option value="3">Normal</option><option value="5">Rápida</option></select></label>
           <label>Estilo<select id="ticker-theme"><option value="mint">Verde oscuro</option><option value="red">Rojo noticiero</option><option value="light">Fondo claro</option><option value="outline">Sin fondo</option></select></label>
@@ -831,7 +870,18 @@
       <div class="row"><button type="button" id="goal-delete">Eliminar meta</button><button class="primary" type="submit">Guardar meta</button></div>
     </form>
   </dialog>
+  <dialog id="ep-create">
+    <form id="ep-create-form">
+      <h2>Nuevo segmento</h2>
+      <label>Nombre<input id="ep-create-name" required pattern=".*\S.*" autofocus maxlength="120"></label>
+      <label>Descripción<textarea id="ep-create-detail" required rows="3"></textarea></label>
+      <label><input type="checkbox" id="ep-create-news"> Mostrar intro Potaje News</label>
+      <div class="actions"><button type="button" id="ep-cancel">Cancelar</button><button class="ep-primary" id="ep-confirm">Crear segmento</button></div>
+    </form>
+  </dialog>
   <dialog id="source-dialog">
+    <input type="search" id="source-search" aria-label="Buscar fuente" placeholder="Buscar fuente…" autofocus>
+    <small hidden id="source-empty">No hay fuentes que coincidan.</small>
     <form method="dialog" class="row"><h2>Añadir fuente</h2><button value="close">Cerrar</button></form>
     <label>Añadir a<select id="source-scope"><option value="both">Ambos formatos</option><option value="horizontal">Solo horizontal</option><option value="vertical">Solo vertical</option></select></label>
     <div class="add-sources">

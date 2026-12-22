@@ -52,6 +52,13 @@ try {
     await page.waitForSelector('#avatar-controls[data-ready=true]');
   };
   await add();
+  const png = await avatar.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+  await avatar.setInputFiles('#background-file',{name:'fondo.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await page.waitForFunction(() => document.querySelector('#avatar-background').options.length === 2);
+  await page.selectOption('#avatar-background','');
+  await avatar.waitForFunction(() => document.querySelector('#background-choice').value === '');
+  await page.selectOption('#avatar-background',{index:1});
+  await avatar.waitForFunction(() => !!document.querySelector('#background-choice').value);
   await avatar.evaluate(() => {
     const rotate = CanvasRenderingContext2D.prototype.rotate;
     CanvasRenderingContext2D.prototype.rotate = function(angle) {
@@ -162,6 +169,9 @@ try {
   await page.selectOption('#ep-character','potaje');
   await page.check('#ep-news');
   await page.click('#ep-add');
+  await page.fill('#ep-create-name','Nuevo segmento');
+  await page.fill('#ep-create-detail','Descripción privada');
+  await page.click('#ep-confirm');
   await page.selectOption('#ep-character','kilometro-12');
   await page.uncheck('#ep-news');
   await page.click('#ep-prepare');

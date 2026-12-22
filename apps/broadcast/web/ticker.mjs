@@ -25,6 +25,7 @@ export function createTicker() {
   const measure = new OffscreenCanvas(1, 1).getContext('2d');
   measure.font = '700 32px system-ui';
   return {
+    reset(scene) { scenes.delete(scene); },
     sync(scene, sources, now) {
       const previous = scenes.get(scene);
       const items = new Map();

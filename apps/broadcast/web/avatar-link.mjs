@@ -49,6 +49,9 @@ export function createAvatarControls() {
   let hasAvatar = false;
   let pending;
   const base = panel.querySelector('#avatar-base');
+  const background = panel.querySelector('#avatar-background');
+  background.onchange = () => send(active,'background:' + background.value);
+  let backgroundList;
   const character = panel.querySelector('#avatar-character');
   const keep = panel.querySelector('#avatar-keep');
   const owner = panel.querySelector('#avatar-owner');
@@ -89,6 +92,17 @@ export function createAvatarControls() {
       state && keep.disabled ? 'Actualiza Avatar Studio para mantener la escena.' : '';
     base.disabled = typeof state?.base !== 'string';
     base.value = state?.base || '';
+    const entries = Array.isArray(state?.backgrounds) ? state.backgrounds : null;
+    const signature = JSON.stringify(entries);
+    if (backgroundList !== signature) {
+      backgroundList = signature;
+      background.replaceChildren(new Option(entries ? 'Fondo de la escena' : 'Sin fondos conectados',''));
+      for (const entry of entries ?? []) {
+        if (Array.isArray(entry) && entry.every(value => typeof value === 'string')) background.add(new Option(entry[1],entry[0]));
+      }
+    }
+    background.disabled = !entries;
+    background.value = state?.background ?? '';
     stop.disabled = !state?.kind || !!state.atBase;
     for (const [command, button] of buttons) {
       const supported = !Array.isArray(state?.kinds) || state.kinds.includes(command.split(':')[1]);
@@ -158,13 +172,14 @@ export function createAvatarControls() {
         link.state = null;
         render();
         send(link, 'state');
+        send(link, 'backgrounds');
         send(link, musicPlaying ? 'music:1' : 'music:0');
       }
       channel.onopen = channel.onclose = sync;
       peer.addEventListener('connectionstatechange', sync);
       channel.onmessage = ({ data }) => {
         if (links.get(source) !== link || peer.connectionState !== 'connected' ||
-            channel.readyState !== 'open' || typeof data !== 'string' || data.length > 1024) return;
+            channel.readyState !== 'open' || typeof data !== 'string' || data.length > 16000) return;
         let state;
         try { state = JSON.parse(data); } catch { return; }
         if (typeof state?.center !== 'boolean' || typeof state.continuous !== 'boolean' ||

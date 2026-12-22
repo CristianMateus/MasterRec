@@ -269,6 +269,18 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
   });
 
   return {
+    take(id) {
+      if (!active) return;
+      if (id === 'pause') {
+        active.revision++;
+        active.starting = false;
+        active.player.pause();
+        render();
+      } else if (library.get(id)?.type.startsWith('audio/')) {
+        setTrack(active,id);
+        void play(active);
+      }
+    },
     activate(scene) {
       const continuePlaying = active && !active.player.paused;
       active = musicFor(scene);

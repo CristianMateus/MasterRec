@@ -1,5 +1,32 @@
 # MasterRec Broadcast 1.6 · Episodios
 
+## Preparar segmentos y dar paso
+
+1. En **Escaleta**, pulsa **Añadir segmento**. Escribe el nombre y la descripción. La intro empieza desactivada. El nombre identifica la tarjeta y el título opcional aparece en el presentador privado. El subtítulo del segmento tiene prioridad al mostrar Potaje News en ese paso.
+2. Usa minutos y segundos, elige un tiempo de la lista o ajusta con los botones de 15 segundos y un minuto. **Duplicar segmento** crea una copia junto al original. Con **Seleccionar varios**, marca tarjetas y aplica una duración, elimina con confirmación, mueve o clona en un episodio de destino. Las copias conservan la escena y apuntan a la misma biblioteca.
+3. En **Música y widgets al dar paso**, elige una pista de la biblioteca, añade un audio local o selecciona pausar. **Voz del micrófono** aplica un efecto al micrófono principal ya conectado. Elige **Natural** al volver a tu voz habitual. Mantener conserva el estado anterior. El efecto afecta al micrófono compartido por las salidas.
+4. Añade un widget o despliega uno de la escena. Define mostrar, ocultar o mantener, con posición y tamaño opcionales en porcentajes comunes a ambos formatos. Para la cinta puedes definir mensajes, dirección, velocidad y estilo. Un widget nuevo permanece oculto hasta dar paso. Para ocultarlo después, elige **Ocultar** en el segmento siguiente. Los ajustes específicos de herramientas como ruletas y encuestas siguen en Stream Tools.
+5. En **Multimedia**, arrastra imágenes al recuadro o haz clic en él y pega con Ctrl+V. Se guardan en la biblioteca local. Para una secuencia usa **+ Multimedia Presenter**. También puedes elegir **Usar Multimedia Presenter** en un widget con un recurso. Las secuencias antiguas se abren en modo manual.
+6. En **Ampliar vista**, arrastra el recurso, ajusta los bordes, recorta con Alt o mueve con flechas en incrementos de 0,1 % y con Mayús en incrementos de 1 %. Ctrl + rueda amplía y el botón central desplaza la vista. **Aplicar a escena** comparte el encuadre con los demás segmentos de esa escena.
+7. **Preparar** crea una copia de la escaleta. **Comenzar** reinicia el recorrido de la cinta de noticias. Si un paso sin escena explícita usa widgets de otra escena, se busca la escena que contiene sus referencias. Si se ha eliminado el recurso, corrige su asignación antes de preparar de nuevo.
+8. En **Guion**, activa el teleprompter, ajusta la velocidad y pulsa **A+** para ampliar la letra. Al pausar el reloj se pausa la lectura. El guion permanece fuera de la grabación. **Reiniciar episodio** pide confirmación antes de volver al primer segmento, su reloj y la cinta.
+
+Desde la raíz, con Node 24, Playwright y Edge, ejecuta `node --test apps/broadcast/tests/*.test.mjs` y los scripts `node apps/broadcast/tests/episodes-browser.mjs`, `node apps/broadcast/tests/avatar-browser.mjs`, `node apps/broadcast/tests/tab-focus-browser.mjs`, `node apps/broadcast/tests/workspace-browser.mjs` y `node apps/broadcast/tests/direction-browser.mjs`. Se usan perfiles temporales y fuentes simuladas. Se comprueba la selección del efecto de voz. La calidad acústica con un micrófono físico y la entrega a plataformas requieren pruebas aparte.
+
+## Titular de noticia o segmento
+
+En **Datos del segmento** escribe **Título de noticia o segmento**. **Solo guion** lo mantiene privado, también en episodios anteriores. Elige **Noticia** para el rótulo rojo o **Segmento** para el verde. Si el título está vacío, se muestra el nombre del segmento. Revisa la vista horizontal y vertical antes de preparar. La descripción y el guion permanecen privados.
+
+Al dar paso, el título se sitúa sobre la cinta de noticias. Si hay intro, esta se dibuja por encima. En **Guion**, pulsa **Ocultar rótulo** o **Mostrar rótulo** sin cambiar el tiempo ni la multimedia. El siguiente segmento usa su propio ajuste. La salida que retiene otro programa conserva su rótulo.
+
+## Multimedia Presenter
+
+En un segmento, añade archivos juntos o de uno en uno. El selector **Añadir paso** incorpora un recurso de la lista del widget. Pulsa el nombre o la miniatura para revisarlo en privado, usa ↑ y ↓ para ordenar y × para quitarlo de la presentación. El archivo sigue en la biblioteca.
+
+En **Manual**, usa las flechas del panel **Guion** o las teclas ← y →. Si tienes varias presentaciones, el teclado controla la última que manejaste con los botones. Los campos de texto y los controles de encuadre conservan sus teclas. **Anterior** y **Siguiente** cambian de segmento directamente.
+
+En **Automático**, elige de 1 a 3600 segundos por recurso. El valor inicial es 5 segundos. El intervalo también se aplica a videos. Puedes pausar cada lista por separado. Pausar el reloj del segmento detiene el avance de todas las listas. Al llegar al último recurso la imagen se mantiene y el episodio espera tu decisión. Los botones de reproducción de video controlan el video independientemente del avance.
+
 ## Grabación y guion
 
 Arrastra cada tarjeta de la escaleta hasta la posición que quieres o usa Subir y Bajar. El guion, los archivos, el personaje y la transición viajan con el segmento. Una escaleta ya preparada conserva su orden hasta que vuelvas a prepararla.
@@ -23,6 +50,8 @@ En **Multimedia → + Archivos** y **Fuentes → Archivo de imagen, video o audi
 Desde la raíz, usa Node 24 con Edge y Playwright para ejecutar `node apps/broadcast/tests/recording-browser.mjs`. El ensayo usa un perfil temporal, grabación local y video sintético. No comprueba el selector nativo de Windows, dispositivos físicos ni emisiones externas.
 
 ## Plan de trabajo
+
+La ampliación de segmentos se organizó en tres partes. Primero se conservan las referencias a escenas, widgets y recursos al editar o copiar la escaleta. Después se aplican las acciones de cada segmento al dar paso y se avanza la multimedia sin reiniciar el reloj. Finalmente se comprueban la recuperación del proyecto, el guion privado y la continuidad de ambas salidas. Los campos nuevos son opcionales para abrir proyectos anteriores.
 
 | Fase | Alcance | Estado |
 | --- | --- | --- |

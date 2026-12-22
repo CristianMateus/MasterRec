@@ -96,6 +96,8 @@ El lector compara filas visibles en la página vinculada. Los comentarios alimen
 
 ### Avatar Control Center
 
+En **Fondo de Avatar Studio**, elige un fondo importado en la escena activa o vuelve al predeterminado. El selector actúa por el enlace directo, conserva el personaje y pausa el carrusel. Para mantener los mismos fondos entre personajes, activa **Mantener escena de Avatar Studio**. Las imágenes y videos se administran en Avatar Studio.
+
 Activa **Mantener escena de Avatar Studio** y elige un **Personaje**. También funciona con los personajes de Episodios. El estudio mantiene su fondo, reproducción de video, rotación, widgets y encuadre, y guarda la selección en su perfil. Al desactivar la opción vuelve a la escena propia del personaje actual. El estado se comparte por el mismo canal de Avatar Capture y no crea otra captura.
 
 Selecciona **Animación base** en Broadcast. Avatar Studio guarda la elección en su perfil. Al terminar una reacción breve o detener un bucle se recupera la base. Para volver al movimiento normal elige **Ninguna**. En **Sonidos y música**, cada efecto permite elegir una reacción al reproducir con botón o atajo. La escucha privada y detener un bucle no disparan la reacción. Si se pierde el enlace, el sonido sigue funcionando.
@@ -197,7 +199,7 @@ Añade **Texto** y escribe hasta 280 caracteres. Enter separa líneas. El tamañ
 
 ## Cinta de noticias
 
-En **Fuentes → Añadir fuente → Cinta de noticias**, elige uno o ambos formatos. Escribe hasta 2.000 caracteres, con un mensaje por línea. Pulsa **Publicar en la cinta** para sustituir el texto visible. Mientras escribes se sigue mostrando la versión anterior. Si publicas el campo vacío, la cinta queda en blanco. También puedes ocultarla con el ojo sin borrar los mensajes.
+En **Fuentes → Añadir fuente**, busca un tipo, archivo o fuente de otra escena por nombre. Para **Cinta de noticias**, elige uno o ambos formatos. Escribe hasta 2.000 caracteres, con un mensaje por línea. El texto se publica tras 400 ms sin escribir o al pulsar **Publicar ahora**. Si dejas el campo vacío, la cinta queda en blanco. También puedes ocultarla con el ojo sin borrar los mensajes. En [Episodios](EPISODIOS.md) puedes preparar mensajes y estilos por segmento.
 
 La cinta separa los mensajes con puntos y los repite de forma continua. Cambia entre horizontal y vertical en **Composición de fuentes** para elegir dirección, velocidad y estilo, o para pausar y reanudar cada formato. Arrastra la cinta para moverla y ajusta su altura para cambiar el tamaño de letra. El texto publicado se comparte entre los dos formatos de la escena. Los borradores se descartan al cerrar.
 

@@ -245,7 +245,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
     }
     parent.append(details);
   }
-  function imports(parent, source, assign, selected) {
+  function imports(parent, source, assign, selected, appendBatch) {
     const row = node('div');
     const files = node('input');
     files.type = 'file';
@@ -257,13 +257,13 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       assign(key);
       refresh();
     };
-    files.onchange = async () => {
+    const ingest = async inputs => {
       const scene = currentScene();
       const imported = [];
       try {
         const status = node('small');
         row.append(status);
-        for (const input of files.files) {
+        for (const input of inputs) {
           const file = await prepareImport(input, request, message => { status.textContent = message; });
           if (!valid(file)) throw new Error('Elige imágenes o videos compatibles.');
           const asset = await addMedia(file);
@@ -272,10 +272,29 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
         }
         if (scene !== currentScene()) throw new Error('Cambió la escena. Añade los archivos desde la biblioteca.');
         for (const key of imported) source.playlist.push(key);
-        if (imported.length) assign(imported[0]);
+        if (imported.length) {
+          if (appendBatch) appendBatch(imported);
+          else assign(imported[0]);
+        }
       } catch (error) { alert(error.message); }
       finally { refresh(); }
     };
+    files.onchange = () => ingest([...files.files]);
+    const drop = node('div','Arrastra imágenes aquí o haz clic y pega con Ctrl+V');
+    drop.className = 'media-drop';
+    drop.tabIndex = 0;
+    drop.onclick = () => drop.focus();
+    drop.ondragover = event => { event.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = drop.onpaste = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      drop.classList.remove('over');
+      const images = [...(event.clipboardData ?? event.dataTransfer).files].filter(file => file.type.startsWith('image/'));
+      if (images.length) void ingest(images);
+      else drop.textContent = 'Selecciona una imagen local o copia la imagen al portapapeles.';
+    };
+    parent.append(drop);
     row.append(files, button('+ Archivos', () => files.click()), button('+ Ventana o pestaña', async () => {
       const key = 'capture:' + crypto.randomUUID();
       const scene = currentScene();
@@ -296,8 +315,86 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
   }
 
   const focus = new WeakMap();
+  const thumbnails = new Map();
+  function addPresenter(scene,step) {
+    const source = add(scene,undefined,true);
+    focus.set(step,source.id);
+    refresh();
+    document.querySelector('#ep-widgets')?.scrollIntoView({block:'nearest'});
+  }
+  function presentationEditor(parent,source,cue,step) {
+    const panel = node('section');
+    panel.className = 'deck';
+    const keys = [cue.key,...(cue.steps ?? [])];
+    const heading = node('div');
+    heading.className = 'deck-title';
+    heading.append(node('strong','Multimedia Presenter'),node('small',keys.length+' en lista'));
+    const modes = node('div');
+    modes.className = 'deck-modes';
+    for (const [mode,label] of [['manual','Manual'],['auto','Automático']]) {
+      const option = button(label, () => { cue.mode = mode; refresh(); });
+      option.setAttribute('aria-pressed',(cue.mode ?? 'manual') === mode);
+      modes.append(option);
+    }
+    panel.append(heading,modes);
+    if (cue.mode === 'auto') {
+      const time = node('input');
+      Object.assign(time,{type:'number',min:'1',max:'3600',step:'1',value:cue.seconds ?? 5});
+      time.onchange = () => {
+        cue.seconds = Math.max(1,Math.min(3600,Math.round(Number(time.value)||5)));
+        time.value = cue.seconds;
+        save();
+      };
+      panel.append(field('Segundos por recurso',time),node('small','Al terminar se mantiene el último recurso.'));
+    } else panel.append(node('small','Usa ← y → en Guion para cambiar de recurso.'));
+    const list = node('ol');
+    const update = () => {
+      if (keys.length) {
+        cue.key = keys[0];
+        cue.steps = keys.slice(1);
+      } else delete step.multimedia[source.id];
+      refresh();
+    };
+    keys.forEach((key,index) => {
+      const line = node('li');
+      const label = button('', () => preview(key));
+      label.className = 'deck-preview';
+      label.title = 'Vista privada · '+name(key);
+      const asset = library.get(key);
+      if (asset?.file && asset.type.startsWith('image/')) {
+        if (!thumbnails.has(key)) thumbnails.set(key,URL.createObjectURL(asset.file));
+        const img = node('img');
+        img.loading = 'lazy';
+        img.alt = '';
+        img.src = thumbnails.get(key);
+        label.append(img);
+      }
+      label.append(node('span',name(key)));
+      line.append(node('b', String(index+1).padStart(2,'0')),label);
+      for (const [symbol,title,offset] of [['↑','Subir',-1],['↓','Bajar',1],['×','Quitar paso',0]]) {
+        const control = button(symbol, () => {
+          keys.splice(index,1);
+          if (offset) keys.splice(index+offset,0,key);
+          update();
+        });
+        control.disabled = index+offset < 0 || index+offset >= keys.length;
+        control.title = title;
+        control.setAttribute('aria-label',title+' · '+(index+1));
+        line.append(control);
+      }
+      list.append(line);
+    });
+    const append = choice([['','+ Añadir paso…'],...contents(source)],'',key => {
+      if (key) { keys.push(key); update(); }
+    });
+    append.setAttribute('aria-label','Añadir recurso a la presentación');
+    panel.append(list,append);
+    parent.append(panel);
+  }
   let closePreview;
   function closeEditor() {
+    for (const url of thumbnails.values()) URL.revokeObjectURL(url);
+    thumbnails.clear();
     closePreview?.();
     closePreview = undefined;
   }
@@ -309,7 +406,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       const created = add(scene);
       focus.set(step, created.id);
       refresh();
-    }));
+    }), button('+ Multimedia Presenter', () => addPresenter(scene,step)));
     parent.append(header);
     if (!widgets.length) parent.append(node('small', 'Añade un widget para elegir contenido sin cambiar la escena al aire.'));
     for (const id of Object.keys(step.multimedia ?? {})) {
@@ -339,7 +436,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       const cue = step.multimedia?.[source.id] ?? { key: '', fade: true, autoplay: true };
       const set = key => {
         step.multimedia ??= {};
-        if (key) step.multimedia[source.id] = { ...cue, key };
+        if (key) step.multimedia[source.id] = { ...cue, key, steps:source.playlist.includes(key) ? cue.steps : [] };
         else delete step.multimedia[source.id];
         save();
       };
@@ -347,8 +444,14 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       if (!options.some(([key]) => key === cue.key)) options.push([cue.key,'Recurso ausente']);
       const menu = choice(options, cue.key, key => { set(key); refresh(); });
       menu.className = 'widget-resource';
-      controls.append(field('Contenido del segmento', menu));
-      imports(controls, source, set, cue.key);
+      const deck = source.presenter || cue.presenter || cue.steps?.length;
+      controls.append(field(deck ? 'Primer recurso' : 'Contenido del segmento', menu));
+      const appendBatch = keys => {
+        const list = source.playlist.includes(cue.key) ? [cue.key,...(cue.steps ?? []),...keys] : keys;
+        (step.multimedia ??= {})[source.id] = { ...cue, presenter:true, key:list[0], steps:list.slice(1) };
+      };
+      imports(controls, source, deck ? key => appendBatch([key]) : set, cue.key, deck ? appendBatch : null);
+      if (deck && !source.playlist.includes(cue.key)) controls.append(node('small','Añade varias imágenes o videos para preparar la presentación en orden.'));
       if (source.playlist.includes(cue.key)) {
         const row = node('div');
         row.append(field('Entrada multimedia', choice([['fade','Fundido · 400 ms'],['cut','Corte']], cue.fade ? 'fade' : 'cut',
@@ -357,6 +460,8 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
           cue.autoplay === false ? 'stop' : 'play', value => { cue.autoplay = value === 'play'; save(); })));
         row.className = 'actions';
         controls.append(row);
+        if (deck) presentationEditor(controls,source,cue,step);
+        else controls.append(button('Usar Multimedia Presenter', () => { cue.presenter = true; refresh(); }));
       }
       const actions = node('div');
       actions.className = 'widget-actions';
@@ -435,7 +540,7 @@ export function createMultimedia({ currentScene, sources, layouts, liveSources, 
       panel.append(row);
     }
   }
-  return { add, editor, closeEditor, removeWidget, scenePanel, controls, prepare, playback,
+  return { add, addPresenter, editor, closeEditor, removeWidget, scenePanel, controls, prepare, playback,
     get captureCount() { return captures.size; },
     releaseCaptures() {
       for (const key of captures.keys()) disconnect(key, false);

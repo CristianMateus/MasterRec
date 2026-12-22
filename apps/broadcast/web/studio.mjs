@@ -9,7 +9,7 @@ import { drawTitle } from './titles.mjs';
 import { createWheelSound } from './wheel-sound.mjs';
 import { audioWave } from './audio-wave.mjs';
 import { createDirection } from './direction.mjs';
-import { createEpisodes } from './episodes.mjs';
+import { createEpisodes, drawSegmentTitle } from './episodes.mjs';
 import { drawNews, introPreview, introSettings } from './potaje-news.mjs';
 import { liveMonitor } from './live-monitor.mjs';
 import { createVoice } from './voice.mjs';
@@ -318,7 +318,7 @@ function syncOutput(layout, preserveStatus = false) {
 }
 
 function holdProgram(layout, scene) {
-  layout.program = { scene, name: scene.name, layers: ordered(layout.format).map(source => ({ source,
+  layout.program = { scene, name: scene.name, title: episodes.title(scene), layers: ordered(layout.format).map(source => ({ source,
     box: structuredClone(source.boxes[layout.format]), text: source.text, level: source.level, audible: source.audible,
     monitor: source.monitor, monitorLevel: source.monitorLevel })) };
 }
@@ -332,8 +332,8 @@ function refreshSceneOutputs() {
 }
 
 function snapshot() {
-  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist }) =>
-    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist }));
+  return sources.map(({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist, presenter }) =>
+    structuredClone({ id, name, kind, asset, text, devices, boxes, level, audible, monitor, monitorLevel, loop, playlist, presenter }));
 }
 
 const layoutHistory = new WeakMap();
@@ -492,11 +492,12 @@ const multimedia = createMultimedia({
     }
     void audio.resume();
   },
-  add(scene, formats) {
+  add(scene, formats, presenter = false) {
     const layers = scene === currentScene() ? sources : scene.layers;
+    const prefix = presenter ? 'Multimedia Presenter ' : 'Multimedia ';
     let number = 1;
-    while (layers.some(s => s.name === 'Multimedia ' + number)) number++;
-    const source = { id: crypto.randomUUID(), kind: 'multimedia', name: 'Multimedia ' + number,
+    while (layers.some(s => s.name === prefix + number)) number++;
+    const source = { id: crypto.randomUUID(), kind: 'multimedia', name: prefix + number, presenter,
       level: 100, audible: true, monitor: true, playlist: [], boxes: {} };
     for (const key of layouts.keys()) {
       const rect = key === 'horizontal' ? { x: 36, y: 18, w: 63, h: 64 } : { x: 3, y: 42, w: 94, h: 54 };
@@ -518,11 +519,132 @@ const introFor = (scene, episode) => introSettings(scene, episode, newsSubtitle.
 $('#news-preview').onclick = () => previewIntro(newsSubtitle.value.trim());
 $('#scene-preview').onclick = () => previewIntro(introFor({ subtitle: $('#scene-subtitle').value }).subtitle);
 let segmentIntro;
+const episodeLayers = scene => scene === currentScene() ? sources : scene.layers;
+const widgetKinds = ['ticker','text','social','nowPlaying','songRequests','chat','followers','goals','poll','wheel'];
+for (const kind of widgetKinds) {
+  const label = document.querySelector('[data-add="'+kind+'"]').textContent;
+  $('#ep-widget-kind').add(new Option(label, kind));
+}
+$('#ep-widget-kind').add(new Option('Multimedia Presenter','presenter'));
+function editExtras(scene,item) {
+  const panel = $('#ep-overlays'), music = $('#ep-music');
+  panel.replaceChildren();
+  $('#ep-widget-add').disabled = !scene;
+  music.replaceChildren(new Option('Mantener música',''),new Option('Pausar música','pause'),
+    ...[...library.values()].filter(a => a.type.startsWith('audio/')).map(a => new Option(a.name,a.id)));
+  music.value = item.music ?? '';
+  music.onchange = () => { item.music = music.value; queueSave(); };
+  $('#ep-upload').onclick = () => $('#ep-audio').click();
+  $('#ep-audio').onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file?.type.startsWith('audio/')) return;
+    try {
+      const asset = await addMedia(file);
+      library.set(asset.id,asset);
+      item.music = asset.id;
+      episodes.refreshWidgets();
+      queueSave();
+    } catch { alert('No se pudo guardar la pista.'); }
+  };
+  if (!scene) return;
+  const layers = episodeLayers(scene);
+  $('#ep-widget-add').onclick = () => {
+    const menu = $('#ep-widget-kind'), kind = menu.value;
+    if (kind === 'presenter') return multimedia.addPresenter(scene,item);
+    const source = { id:crypto.randomUUID(), kind, name:menu.selectedOptions[0].text, text:'' };
+    const formats = [...layouts.keys()].filter(k => scene.outputs[k].enabled);
+    setupSource(source,formats);
+    for (const [format,box] of Object.entries(source.boxes)) {
+      box.order = Math.max(-1,...layers.map(layer => layer.boxes[format].order))+1;
+      box.visible = false;
+    }
+    layers.push(source);
+    (item.overlays ??= {})[source.id] = { mode:'show', text:'' };
+    if (scene === currentScene()) { liveSources.set(source.id,source); renderSources(); }
+    else episodes.refreshWidgets();
+    queueSave();
+    panel.lastElementChild.open = true;
+  };
+  for (const source of layers.filter(s => widgetKinds.includes(s.kind))) {
+    const details = document.createElement('details');
+    const heading = document.createElement('summary');
+    const cue = item.overlays?.[source.id] ?? {};
+    const update = () => {
+      heading.textContent = source.name + ' · ' + ({show:'Mostrar',hide:'Ocultar'}[cue.mode] ?? 'Mantener');
+    };
+    update();
+    details.append(heading);
+    const field = (title,key,input,value) => {
+      const label = document.createElement('label');
+      label.append(title,input);
+      input.value = cue[key] ?? value;
+      input.oninput = () => {
+        if (input.type === 'number' && input.value === '') delete cue[key];
+        else cue[key] = input.type === 'number' ? Math.max(key==='w'||key==='h'?1:0,Math.min(100,input.valueAsNumber || 0)) : input.value;
+        if (key !== 'mode' && !cue.mode) cue.mode = mode.value = 'show';
+        if (cue.mode) (item.overlays ??= {})[source.id] = cue;
+        else if (item.overlays) delete item.overlays[source.id];
+        update(); queueSave();
+      };
+      details.append(label);
+    };
+    const mode = document.createElement('select');
+    mode.append(new Option('Mantener',''),new Option('Mostrar','show'),new Option('Ocultar','hide'));
+    field('Al dar paso','mode',mode,'');
+    if (['text','ticker','social'].includes(source.kind)) {
+      const text = document.createElement('textarea');
+      text.maxLength = 2000;
+      field(source.kind==='ticker' ? 'Mensajes · uno por línea' : 'Texto','text',text,source.text ?? '');
+    }
+    if (source.kind === 'ticker') for (const [key,name] of [['direction','Dirección'],['speed','Velocidad'],['theme','Estilo']]) {
+      const menu = $('#ticker-'+key).cloneNode(true);
+      menu.removeAttribute('id');
+      const prop = 'ticker'+key[0].toUpperCase()+key.slice(1);
+      field(name,prop,menu,source.boxes.horizontal[prop] ?? menu.options[key==='speed'?1:0].value);
+    }
+    const group = document.createElement('div');
+    group.className = 'actions';
+    for (const [key,title] of [['x','X %'],['y','Y %'],['w','Ancho %'],['h','Alto %']]) {
+      const input = document.createElement('input');
+      input.type='number'; input.min='0'; input.max='100'; input.style.width='70px';
+      field(title,key,input,'');
+      input.placeholder='Escena';
+      group.append(input.parentElement);
+    }
+    details.append(group);
+    panel.append(details);
+  }
+}
 const episodes = createEpisodes({ scenes, currentScene, switchScene, request, widgets: [multimedia], save: queueSave,
+  layers:episodeLayers, editExtras,
   introFor, previewIntro, rehearse: (entry, canvas) => direction.rehearseEntry(entry, canvas),
   locked: () => switchingScene || outputsStarting(),
-  onTake(item, episode) {
-    segmentIntro = item.news ? { start: performance.now(), scene:currentScene(), subtitle: introFor(currentScene(), episode).subtitle } : null;
+  onTake(item, episode, starting) {
+    segmentIntro = item.news ? { start: performance.now(), scene:currentScene(), subtitle: item.caption?.trim() || introFor(currentScene(), episode).subtitle } : null;
+    for (const source of sources) {
+      const cue = item.overlays?.[source.id];
+      if (!cue) continue;
+      if (cue.text != null) {
+        clearTimeout(publishTimers.get(source.id));
+        publishTimers.delete(source.id);
+        tickerDrafts.get(currentScene())?.delete(source.id);
+        source.text = cue.text;
+      }
+      for (const box of Object.values(source.boxes)) {
+        box.visible = cue.mode === 'show';
+        for (const key of ['x','y','w','h','tickerSpeed','tickerTheme','tickerDirection']) {
+          if (cue[key] != null) box[key] = key === 'tickerSpeed' ? Number(cue[key]) : cue[key];
+        }
+      }
+    }
+    if (starting) ticker.reset(currentScene());
+    if (starting || item.overlays) renderSources();
+    if (item.music) backgroundMusic.take(item.music);
+    if (item.voice) {
+      $('#voice-effect').value = item.voice;
+      $('#voice-effect').dispatchEvent(new Event('change'));
+    }
     avatarControls.take(item.character, currentScene(), () => currentScene(), feedback);
   }
 });
@@ -1125,7 +1247,7 @@ function routeAudio(source) {
   applyVolume();
 }
 
-function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
+function setupSource(source, formats) {
   source.id ??= crypto.randomUUID();
   source.level ??= 100;
   source.audible ??= source.kind === 'device' || source.kind === 'audioinput' || source.kind === 'audio';
@@ -1143,6 +1265,9 @@ function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
     return [key, { ...box, visible: true, fit: 'contain', crop: emptyCrop(), order: (ordered(key).at(-1)?.boxes[key].order ?? -1) + 1 }];
   }));
   for (const format of layouts.keys()) source.boxes[format].included = formats.includes(format);
+}
+function addSource(source, formats = [...layouts.keys()].filter(isPresent)) {
+  setupSource(source,formats);
   sources.push(source);
   liveSources.set(source.id, source);
   selected = source;
@@ -1285,8 +1410,28 @@ function reusableSources() {
   return catalog;
 }
 
+const sourceSearch = $('#source-search');
+const searchable = text => text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+sourceSearch.oninput = () => {
+  let count = 0;
+  const query = searchable(sourceSearch.value.trim());
+  for (const button of document.querySelectorAll('#source-dialog [data-add]')) {
+    button.hidden = !searchable(button.textContent+' '+button.dataset.add).includes(query);
+    if (!button.hidden) count++;
+  }
+  for (const menu of [$('#media-library'),$('#source-library')]) {
+    for (const option of menu.options) {
+      option.hidden = !!option.value && !searchable(option.text).includes(query);
+      if (option.value && !option.hidden) count++;
+    }
+    if (menu.selectedOptions[0]?.hidden) menu.selectedIndex = 0;
+  }
+  $('#source-empty').hidden = !!count;
+};
 $('#open-sources').addEventListener('click', () => {
+  sourceSearch.value = '';
   showLibrary();
+  sourceSearch.oninput();
   const present = [...layouts.keys()].filter(isPresent);
   const scope = $('#source-scope');
   for (const option of scope.options) option.disabled = option.value === 'both' ? present.length < 2 : !present.includes(option.value);
@@ -2334,8 +2479,23 @@ $('#social-apply').onclick = () => {
 };
 
 const tickerDrafts = new WeakMap();
+const publishTimers = new Map();
 $('#ticker-text').oninput = event => {
   const scene = currentScene();
+  const id = selected.id;
+  clearTimeout(publishTimers.get(id));
+  publishTimers.set(id,setTimeout(() => {
+    publishTimers.delete(id);
+    const drafts = tickerDrafts.get(scene);
+    if (!drafts?.has(id)) return;
+    const layers = episodeLayers(scene);
+    const source = layers.find(s => s.id === id);
+    if (!source) return;
+    const apply = () => { source.text = drafts.get(id).trim(); drafts.delete(id); };
+    if (scene === currentScene()) editLayout(apply);
+    else { apply(); queueSave(); }
+    ticker.sync(scene,layers,streamTools.clock);
+  },400));
   if (!tickerDrafts.has(scene)) tickerDrafts.set(scene, new Map());
   tickerDrafts.get(scene).set(selected.id, event.target.value);
 };
@@ -2564,7 +2724,11 @@ function draw(layout, context = layout.context, showOverflow = true, programCanv
       overflow.push({ source, box, text: layer.text });
     }
   }
-  if (!programCanvas) layout.alertRect = (editing || layout.program) && streamTools.drawGoal(chat.scene, context, format);
+  if (!programCanvas) {
+    const title = layout.program ? layout.program.title : editing && episodes.title(chat.scene);
+    if (title) drawSegmentTitle(context,title);
+    layout.alertRect = (editing || layout.program) && streamTools.drawGoal(chat.scene, context, format);
+  }
   if (!programCanvas && editing && segmentIntro) drawNews(context, (streamTools.clock - segmentIntro.start)/1000, segmentIntro.subtitle);
   if (overflow) drawPasteboard(layout, overflow, chat);
 }

@@ -58,6 +58,9 @@ try {
   await p.click('[aria-controls=episodes]');
   await p.click('#ep-new');
   await p.click('#ep-add');
+  await p.fill('#ep-create-name','Nuevo segmento');
+  await p.fill('#ep-create-detail','Descripción privada');
+  await p.click('#ep-confirm');
   await p.click('#ep-widgets button:text("+ Widget")');
   await p.click('#ep-widgets button:text("Ventana")');
   await p.click('#ep-widgets button:text("Vincular pestaña")');

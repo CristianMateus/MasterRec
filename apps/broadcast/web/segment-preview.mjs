@@ -44,8 +44,9 @@ export function segmentPreview({ parent, scene, source, layers, history, liveSou
       <button type="button" data-mini="crop" aria-pressed="false">Recortar</button>
       <button type="button" data-mini="reset">Quitar recorte</button>
       <button type="button" data-mini="center">Centrar vista</button>
+      <button type="button" data-mini="expand">Ampliar vista</button>
     </div>
-    <small>Arrastra para mover. Alt para recortar, Mayús para estirar y Ctrl + rueda para ampliar.</small>
+    <small>Arrastra o usa las flechas para mover. Alt recorta, Mayús estira y Ctrl + rueda amplía.</small>
     <details><summary>Posición, tamaño y recorte (%)</summary><div></div></details>
     <div class="mini-bar"><label>Ajuste<select><option value="contain">Encajar</option><option value="cover">Rellenar</option><option value="stretch">Estirar</option></select></label>
       <button type="button" data-mini="undo" aria-label="Deshacer ajuste" title="Deshacer (Ctrl+Z)">↶</button>
@@ -95,7 +96,8 @@ export function segmentPreview({ parent, scene, source, layers, history, liveSou
     if (closed) return;
     updateView();
     const wide = format === 'horizontal';
-    const w = wide ? 640 : 360, h = wide ? 360 : 640;
+    const scale = panel.classList.contains('expanded') ? 2 : 1;
+    const w = (wide ? 640 : 360)*scale, h = (wide ? 360 : 640)*scale;
     if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
     ctx.fillStyle = '#0b1010';
     ctx.fillRect(0, 0, w, h);
@@ -153,7 +155,22 @@ export function segmentPreview({ parent, scene, source, layers, history, liveSou
   }
   button('undo').onclick = () => replay(false);
   button('redo').onclick = () => replay(true);
+  button('expand').onclick = () => {
+    const expanded = panel.classList.toggle('expanded');
+    button('expand').textContent = expanded ? 'Reducir vista' : 'Ampliar vista';
+    paint();
+    if (expanded) stage.focus({preventScroll:true});
+  };
   panel.onkeydown = e => {
+    if (e.key === 'Escape' && panel.classList.contains('expanded')) button('expand').click();
+    if (e.target === stage && !drag && e.key.startsWith('Arrow')) {
+      e.preventDefault();
+      e.stopPropagation();
+      const axis = ['ArrowLeft','ArrowRight'].includes(e.key) ? 'x' : 'y';
+      const delta = ['ArrowLeft','ArrowUp'].includes(e.key) ? -1 : 1;
+      edit(box => { box[axis] += delta * (e.shiftKey ? 1 : .1); });
+      return;
+    }
     if (e.target.matches('input,select') || !e.ctrlKey) return;
     const key = e.key.toLowerCase();
     if (!['z','y'].includes(key)) return;
@@ -252,6 +269,9 @@ export function segmentPreview({ parent, scene, source, layers, history, liveSou
       guides.hidden = false;
     }
     paint();
+    const current = placement()?.visible ?? selected();
+    status.textContent = 'X ' + current.x.toFixed(1) + '% · Y ' + current.y.toFixed(1) +
+      '% · ' + current.w.toFixed(1) + ' × ' + current.h.toFixed(1) + '%';
   };
   function finish() {
     if (!drag) return;

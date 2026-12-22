@@ -918,12 +918,21 @@ const broadcastPublisher = publishAvatar(() => {
   drawPreviewAndCapture(performance.now());
   return broadcastCanvas;
 }, {
-  state: () => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
+  state: (withBackgrounds) => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
     base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
     keepScene: keepScene.checked, sceneOwner,
+    backgrounds: withBackgrounds ? activePlaylist?.items.map(({id,name}) => [id,name.slice(0,72)]) ?? [] : undefined,
+    background: activePlaylist?.selectedId ?? '',
     characters: Array.from(character.options, option => option.value),
     continuous: !!reaction?.continuous, kinds: [...reactionDurations.keys()] }),
   run(command) {
+    if (command.startsWith("background:")) {
+      const key = command.slice(11);
+      if (key && !activePlaylist.items.some(item => item.id === key)) return;
+      backgroundChoice.value = key;
+      backgroundChoice.dispatchEvent(new Event("change"));
+      return;
+    }
     if (command === "center" && !centerButton.disabled) return centerFace();
     if (command === "stop") return stopReaction();
     if (command.startsWith("base:")) {
@@ -1190,6 +1199,7 @@ function selectBackground(next, now = performance.now(), fade = true) {
   }
   syncBackgroundControls();
   scheduleBackground(now);
+  broadcastPublisher.refresh?.();
 }
 
 function pauseBackgroundSlideshow() {

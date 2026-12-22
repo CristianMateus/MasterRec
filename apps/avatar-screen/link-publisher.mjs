@@ -8,7 +8,10 @@ export function publishAvatar(canvasForBroadcast, controls) {
   function notify(item) {
     const channel = item.channel;
     if (!item.ready || channel?.readyState !== 'open' || item.peer.connectionState !== 'connected') return;
-    try { channel.send(JSON.stringify(controls.state())); }
+    try {
+      const data = JSON.stringify(controls.state(item.withBackgrounds));
+      channel.send(data.length <= 16000 ? data : JSON.stringify(controls.state(false)));
+    }
     catch { channel.close(); }
   }
 
@@ -38,7 +41,8 @@ export function publishAvatar(canvasForBroadcast, controls) {
           item.ready = true;
           notify(item);
         } else if (item.ready && peer.connectionState === 'connected') {
-          if (data === 'music:1' || data === 'music:0') item.music = data === 'music:1';
+          if (data === 'backgrounds') { item.withBackgrounds = true; notify(item); }
+          else if (data === 'music:1' || data === 'music:0') item.music = data === 'music:1';
           else controls.run(data);
         }
       };

@@ -75,6 +75,8 @@ Añade **News ticker** desde su tarjeta y usa el lápiz para escribir un mensaje
 
 ## Usar en MasterRec Broadcast
 
+Con Avatar Capture por enlace directo, **Avatar Control Center → Fondo de Avatar Studio** permite elegir el fondo independiente del personaje. El canal de control comparte los nombres y los identificadores de la lista activa. Los archivos permanecen en Avatar Studio. Elegir un fondo desde Broadcast pausa el carrusel igual que hacerlo en el estudio.
+
 Inicia Avatar Studio desde **Abrir Avatar Studio** en Broadcast. El lanzador usa `-Broadcast` para enviar el video directamente a la fuente **Avatar Capture** sin abrir ventanas auxiliares. La cámara y el micrófono siguen en Avatar Studio. Las reacciones están en **Avatar Control Center**, debajo de **Fuentes** en Broadcast. Puedes abrir el panel flotante con **Open live controls** y la captura con **Open avatar window**. Si inicias Avatar Studio por separado, se mantienen las ventanas habituales para OBS.
 
 ### Saludar, asentir y negar

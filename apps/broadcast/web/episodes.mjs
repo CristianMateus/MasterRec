@@ -1,6 +1,55 @@
 import { transitions } from './motion.mjs';
 import { safeBase, recordingName } from './recording-name.mjs';
 
+// Measure once per orientation and reuse the layout for both preview and program.
+export function drawSegmentTitle(ctx, banner) {
+  const {width,height} = ctx.canvas;
+  const portrait = height > width;
+  const scale = width / (portrait ? 720 : 1280);
+  const maxWidth = portrait ? 610 : 1060;
+  const news = banner.kind === 'news';
+  ctx.save();
+  try {
+    ctx.scale(scale,scale);
+    const face = size => 'bold '+size+'px "Segoe UI", sans-serif';
+    const key = portrait ? 'portrait' : 'landscape';
+    if (!banner[key]) {
+      const lines = [];
+      const size = portrait ? 32 : 40;
+      ctx.font = face(size);
+      for (const word of banner.text.split(/\s+/)) {
+        const line = lines.at(-1);
+        if (line && ctx.measureText(line+' '+word).width <= maxWidth-44) lines[lines.length-1] += ' '+word;
+        else lines.push(word);
+      }
+      const widest = Math.max(...lines.map(line=>ctx.measureText(line).width));
+      banner[key] = {lines,size,width:Math.min(maxWidth,Math.max(220,widest+44))};
+    }
+    const layout = banner[key];
+    const lineHeight = layout.size*1.23;
+    const h = lineHeight*layout.lines.length + 24;
+    ctx.translate(portrait ? 36 : 58,height/scale*(portrait ? .75 : .86)-h);
+    ctx.fillStyle = 'rgba(9,18,24,.95)';
+    ctx.fillRect(0,0,layout.width,h);
+    ctx.fillStyle = news ? '#dc2545' : '#82e4bb';
+    ctx.fillRect(0,0,6,h);
+    ctx.fillRect(0,-34,news ? 125 : 151,34);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = news ? '#fff' : '#10241c';
+    ctx.font = face(19);
+    ctx.fillText(news ? 'NOTICIA' : 'SEGMENTO',17,-17);
+    ctx.fillStyle = '#fff';
+    ctx.font = face(layout.size);
+    layout.lines.forEach((line,i)=>ctx.fillText(line,22,11+(i+.5)*lineHeight,maxWidth-44));
+  } finally { ctx.restore(); }
+}
+
+function titleFor(item) {
+  const text = (item.headline?.trim() || item.name?.trim() || '').slice(0,120);
+  return text && ['news','segment'].includes(item.banner) ? {text,kind:item.banner} : null;
+}
+
 export function resolveEntry(global, scene, step) {
   const selected = step?.kind === 'global' ? global
     : Object.hasOwn(transitions, step?.kind) ? step
@@ -25,10 +74,40 @@ export function segmentEntry(episode, item) {
   return !item.entry || item.entry.kind === 'episode' ? episode.entry ?? {kind:'scene'} : item.entry;
 }
 
-export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [], onTake, introFor, previewIntro, rehearse }) {
+export function createEpisodes({ scenes, currentScene, switchScene, save, request, locked, widgets = [], onTake, introFor, previewIntro, rehearse, layers, editExtras }) {
   const $ = key => document.getElementById(key);
   const el = key => $('ep-' + key);
   let list = [], book, step, run, busy = false;
+  let liveTitle, verticalTitle = false;
+  function previewTitle() {
+    const panel = el('banner-preview');
+    const title = step && titleFor(step);
+    panel.hidden = !title;
+    if (!title) return;
+    const canvas = panel.querySelector('canvas');
+    canvas.width = verticalTitle ? 540 : 960;
+    canvas.height = verticalTitle ? 960 : 540;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#334744';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    drawSegmentTitle(ctx,title);
+  }
+  el('banner-format').onclick = () => {
+    verticalTitle = !verticalTitle;
+    el('banner-format').textContent = verticalTitle ? 'Ver horizontal' : 'Ver vertical';
+    previewTitle();
+  };
+  function updateTitleButton() {
+    const toggle = el('banner-toggle');
+    toggle.hidden = !liveTitle || liveTitle.scene !== currentScene();
+    toggle.disabled = busy;
+    toggle.textContent = liveTitle?.visible ? 'Ocultar rótulo' : 'Mostrar rótulo';
+    toggle.setAttribute('aria-pressed',!!liveTitle?.visible);
+  }
+  el('banner-toggle').onclick = () => {
+    if (liveTitle) liveTitle.visible = !liveTitle.visible;
+    updateTitleButton();
+  };
 
   function entryControls(prefix, target, inherit) {
     const kind = $(prefix + '-kind'), ms = $(prefix + '-ms');
@@ -59,10 +138,22 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   const sceneEntry = entryControls('entry', currentScene, false);
   const bookEntry = entryControls('ep-default', () => book, true);
   const stepEntry = entryControls('ep', () => step, true);
-  const destination = () => {
-    const previous = book?.steps.slice(0, book.steps.indexOf(step)+1).findLast(part => part.scene);
-    return previous ? scenes.get(previous.scene) : currentScene();
+  const sceneFor = (episode, item) => {
+    let target = currentScene();
+    for (const part of episode.steps) {
+      if (part.scene) target = scenes.get(part.scene);
+      else {
+        const refs = [...Object.keys(part.multimedia ?? {}), ...Object.keys(part.overlays ?? {})];
+        const owns = scene => scene && refs.every(key => layers(scene).some(layer => layer.id === key));
+        if (refs.length && !owns(target)) target = [...scenes.values()].find(owns) ?? target;
+      }
+      if (part === item) break;
+    }
+    return target;
   };
+  const destination = () => sceneFor(book, step);
+  const subtitle = () => step.caption?.trim() || introFor(destination(),book).subtitle;
+  for (const option of $('voice-effect').options) el('voice').add(option.cloneNode(true));
   const effective = item => resolveEntry({kind: $('transition').value || 'cut', ms: $('duration').value},
     scenes.get(item.scene)?.entry, segmentEntry(book,item));
   const transitionLabel = item => {
@@ -75,12 +166,12 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     el('rehearse').disabled = !step.scene || !scenes.has(step.scene);
     el('entry-info').textContent = step.scene ? transitionLabel(step) + ' al entrar desde otra escena.' :
       'Elige una escena distinta para aplicar una transición.';
-    const intro = introFor(destination(), book);
+    const intro = { subtitle: subtitle() };
     el('intro-info').textContent = (step.news ? 'Intro al dar paso' : 'Sin intro al dar paso') +
       (intro.subtitle ? ' · «' + intro.subtitle + '»' : ' · Sin subtítulo');
   }
   el('rehearse').onclick = () => rehearse(effective(step), el('rehearsal'));
-  el('preview').onclick = () => previewIntro(introFor(destination(),book).subtitle);
+  el('preview').onclick = () => previewIntro(subtitle());
   el('intro').onchange = () => { book.intro = el('intro').value; describe(); save(); };
   el('subtitle').oninput = () => { book.subtitle = el('subtitle').value; describe(); save(); };
   $('news-subtitle').addEventListener('input', describe);
@@ -88,13 +179,14 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   function refreshWidgets() {
     for (const widget of widgets) widget.closeEditor?.();
     if (!step || !currentScene()) return;
-    const target = book.steps.slice(0, book.steps.indexOf(step) + 1).findLast(s => s.scene);
-    const scene = target ? scenes.get(target.scene) : currentScene();
+    const scene = destination();
+    if ($('episodes').open) editExtras(scene, step);
     el('widgets').replaceChildren();
     if (scene) for (const widget of widgets) widget.editor(el('widgets'), scene, step, book.steps.slice(0, book.steps.indexOf(step) + 1));
   }
   $('episodes').addEventListener('toggle', () => { refreshWidgets(); if ($('episodes').open) summary(); });
   function refresh() {
+    updateTitleButton();
     refreshWidgets();
     sceneEntry();
     $('entry-label').textContent = 'Entrada · ' + currentScene().name;
@@ -131,6 +223,17 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   }
   function segmentRow(item, index) {
     const button = row((index+1) + '. ' + (item.name || 'Sin nombre'), stepDetail(item), item === step, () => select(book,item));
+    if (multi) {
+      button.setAttribute('role','checkbox');
+      button.removeAttribute('aria-pressed');
+      button.setAttribute('aria-checked', marked.has(item));
+      button.onclick = () => {
+        if (marked.has(item)) marked.delete(item); else marked.add(item);
+        button.setAttribute('aria-checked', marked.has(item));
+        updateMarked();
+      };
+      return button;
+    }
     button.draggable = true;
     button.ondragstart = event => {
       dragging = item;
@@ -160,6 +263,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     return button;
   }
   function updateTotal() {
+    for (const key of ['less','more','minute']) el(key).disabled = !!step?.untimed;
     el('free').checked = el('target').disabled = !!book.free;
     el('untimed').checked = el('time').disabled = el('warning').disabled = !!step?.untimed;
     if (book.free || book.steps.some(s => s.untimed)) {
@@ -195,8 +299,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   el('export').onclick = () => {
     const { title, description, target, free, steps } = book;
     const data = { version: 1, title, description, target, free, intro:book.intro, subtitle:book.subtitle, entry:book.entry,
-      steps: steps.map(({ name, time, warning, priority, script, untimed, character, news, entry }) =>
-        ({ name, time, warning, priority, script, untimed, character, news, entry })) };
+      steps: steps.map(({ name, headline, banner, detail, caption, voice, time, warning, priority, script, untimed, character, news, entry }) =>
+        ({ name, headline, banner, detail, caption, voice, time, warning, priority, script, untimed, character, news, entry })) };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = safeBase(title) + '.masterrec-episode.json';
@@ -217,16 +321,63 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
         kind: Object.hasOwn(transitions,value?.kind) || ['scene','global'].includes(value?.kind) ? value.kind : fallback,
         ms: Math.max(100,Math.min(5000, Number(value?.ms) || 600))
       });
-      const parts = steps.map(({ name, time, warning, priority, script, untimed, character, news, entry }) => {
+      const parts = steps.map(({ name, headline, banner, detail, caption, voice, time, warning, priority, script, untimed, character, news, entry }) => {
         if (typeof name !== 'string' || typeof script !== 'string' || !Number.isInteger(time) || time < 1 || time > 86400 ||
             !Number.isFinite(warning) || warning < 0 || !['Normal','Esencial','Opcional'].includes(priority)) throw Error();
         return { ...segment(name, time), warning, priority, script, untimed: !!untimed, news: news === true,
+          headline: typeof headline === 'string' ? headline.slice(0,120) : '',
+          banner: ['news','segment'].includes(banner) ? banner : '',
+          detail: typeof detail === 'string' ? detail : '', caption: typeof caption === 'string' ? caption.slice(0,48) : '',
+          voice: [...el('voice').options].some(option => option.value === voice) ? voice : '',
           entry:readEntry(entry,'episode'),
           character: [...el('character').options].some(o => o.value === character) ? character : '' };
       });
       insert({ id: id(), title, description, target, free: !!free, steps: parts, entry:readEntry(entry,'scene'),
         intro: ['on','off'].includes(intro) ? intro : 'scene', subtitle: typeof subtitle === 'string' ? subtitle.slice(0,48) : '' });
     } catch { alert('Selecciona un guion de MasterRec válido de hasta 5 MB.'); }
+  };
+  let multi = false;
+  const marked = new Set();
+  function updateMarked() {
+    el('selected').textContent = marked.size + ' seleccionados';
+    for (const key of ['set-time','bulk-copy','move','bulk-delete']) el(key).disabled =
+      !marked.size || (key === 'move' && book.id === el('destination').value);
+  }
+  function setMulti(enabled) {
+    multi = enabled;
+    marked.clear();
+    el('multi').setAttribute('aria-pressed', enabled);
+    el('bulk').hidden = !enabled;
+    el('destination').replaceChildren(...list.map(b => new Option(b.title,b.id)));
+    if (enabled) updateMarked();
+  }
+  el('multi').onclick = () => { setMulti(!multi); summary(); };
+  el('destination').onchange = updateMarked;
+  el('all').onclick = () => {
+    if (marked.size === book.steps.length) marked.clear();
+    else book.steps.forEach(item => marked.add(item));
+    updateMarked(); summary();
+  };
+  for (const action of ['set-time','bulk-copy','move','bulk-delete']) el(action).onclick = () => {
+    const parts = book.steps.filter(item => marked.has(item));
+    if (!parts.length) return;
+    const target = list.find(item => item.id === el('destination').value);
+    if (action === 'set-time') {
+      const time = seconds(el('bulk-time').value);
+      if (!time) return alert('Usa un tiempo como 02:30.');
+      for (const item of parts) Object.assign(item,{ time, untimed:false, warning: Math.min(item.warning,time-1) });
+    } else {
+      if (action === 'bulk-delete' && !confirm('¿Eliminar ' + parts.length + ' segmentos de ' + book.title + '?')) return;
+      if (action !== 'bulk-delete') {
+        if (!target || (action === 'move' && target === book)) return;
+        for (const item of parts) target.steps.push({ ...structuredClone(item), id:id(), scene:sceneFor(book,item)?.id ?? item.scene });
+      }
+      if (action !== 'bulk-copy') {
+        book.steps = book.steps.filter(item => !marked.has(item));
+        if (parts.some(item => item.id === book.cursor)) book.cursor = null;
+      }
+    }
+    select(book, book.steps.includes(step) ? step : book.steps[0]); save();
   };
   function summary() {
     el('count').textContent = list.length ? '· ' + list.length : '· Planifica tu programa';
@@ -245,6 +396,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     el('resume').disabled = busy;
   }
   function select(item, part = item?.steps[0]) {
+    setMulti(false);
     book = item;
     step = part;
     if (book) {
@@ -255,6 +407,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       el('step').hidden = !part;
       if (part) {
         for (const k of ['name', 'script', 'priority', 'warning']) el(k).value = part[k];
+        for (const k of ['headline','banner','detail','caption','voice']) el(k).value = part[k] ?? '';
+        previewTitle();
         el('time').value = clock(part.time);
         el('up').disabled = part === book.steps[0];
         el('down').disabled = part === book.steps.at(-1);
@@ -291,9 +445,9 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       if (!confirm('¿Quitar este segmento?')) return;
       steps.splice(index, 1);
       next = steps[index] ?? steps.at(-1);
-    } else if (action === 'add' || action === 'clone') {
-      next = action === 'add' ? { ...segment('Nuevo segmento'), untimed: !!book.free } : { ...structuredClone(step), id: id() };
-      steps.splice(action === 'add' ? steps.length : index + 1, 0, next);
+    } else if (action === 'clone') {
+      next = { ...structuredClone(step), id: id() };
+      steps.splice(index + 1, 0, next);
     } else {
       steps.splice(index, 1);
       steps.splice(index + (action === 'up' ? -1 : 1), 0, step);
@@ -301,12 +455,29 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     select(book, next);
     save();
   }
-  for (const action of ['delete','add','clone','up','down']) el(action).onclick = () => edit(action);
+  for (const action of ['delete','clone','up','down']) el(action).onclick = () => edit(action);
+  el('add').onclick = () => { el('create-form').reset(); el('create').showModal(); };
+  el('cancel').onclick = () => el('create').close();
+  el('create-form').onsubmit = event => {
+    event.preventDefault();
+    const detail = el('create-detail').value.trim();
+    if (!detail) return el('create-detail').focus();
+    const item = { ...segment(el('create-name').value.trim()), detail, news:el('create-news').checked, untimed:!!book.free };
+    el('create').close();
+    book.steps.push(item);
+    select(book,item); save();
+    el('list').lastElementChild.scrollIntoView({block:'nearest'});
+  };
+  for (const [key,delta] of [['less',-15],['more',15],['minute',60]]) el(key).onclick = () => {
+    el('time').value = clock(Math.min(86400,Math.max(1,step.time+delta)));
+    el('time').onchange();
+  };
   el('news').onchange = () => { if (step) { step.news = el('news').checked; summary(); save(); } };
-  for (const k of ['title','description','name','script','priority','scene','character']) {
+  for (const k of ['title','description','name','script','priority','scene','character','headline','banner','detail','caption','voice']) {
     el(k).oninput = () => {
       const item = ['title','description'].includes(k) ? book : step;
       item[k] = el(k).value;
+      if (['name','headline','banner'].includes(k)) previewTitle();
       if (k !== 'script' && k !== 'description') summary();
       if (k === 'scene') {
         el('kind').disabled = el('ms').disabled = !step.scene;
@@ -331,7 +502,8 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       step.warning = Math.max(0, Math.min(step.time - 1, Math.round(+el('warning').value)));
       el('warning').value = step.warning;
       el('time').value = clock(step.time);
-      el('list').querySelector('[aria-pressed=true] small').textContent = stepDetail(step);
+      const row = el('list').querySelector('[aria-pressed=true] small');
+      if (row) row.textContent = stepDetail(step);
       const detail = el('library').querySelector('[aria-pressed=true] small');
       if (detail) detail.textContent = bookDetail(book);
     }
@@ -342,22 +514,130 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   // A prepared copy isolates the running script from library edits.
   function prepare(resume) {
     if (busy || !book?.steps.length) return;
+    scroll(false);
     clearRecovery();
     const index = resume ? book.steps.findIndex(s => s.id === book.cursor) : 0;
-    run = { ...structuredClone(book), index: Math.max(0, index), started: null, elapsed: 0, ready: true };
+    run = { ...structuredClone(book), index: Math.max(0, index), started: null, elapsed: 0, ready: true, decks:[] };
     $('episodes').open = false;
     $('presenter').hidden = false;
     display();
   }
+  let scrolling = false, lastScroll, position = 0, displayed, frame;
+  function scrollFrame(now) {
+    if (!scrolling) return;
+    const notes = el('notes');
+    if (run?.started != null && !busy) {
+      position += Math.min(100,now-lastScroll) * Number(el('speed').value)/1000;
+      notes.scrollTop = position;
+      if (position >= notes.scrollHeight-notes.clientHeight) return scroll(false);
+    }
+    lastScroll = now;
+    frame = requestAnimationFrame(scrollFrame);
+  }
+  function scroll(enabled) {
+    cancelAnimationFrame(frame);
+    scrolling = enabled;
+    el('scroll').setAttribute('aria-pressed',enabled);
+    el('scroll').textContent = enabled ? 'Ⅱ Detener lectura' : '▶ Teleprompter';
+    if (enabled) {
+      const notes = el('notes');
+      position = notes.scrollTop + notes.clientHeight >= notes.scrollHeight ? 0 : notes.scrollTop;
+      lastScroll = performance.now();
+      frame = requestAnimationFrame(scrollFrame);
+    }
+  }
+  el('scroll').onclick = () => scroll(!scrolling);
+  el('notes').onwheel = () => scroll(false);
+  el('font').onclick = () => el('font').setAttribute('aria-pressed',el('notes').classList.toggle('large'));
+  // Keep playback cursors out of the saved episode. Each widget follows its own interval.
+  function startDecks(item,scene) {
+    run.decks = [];
+    for (const [key,cue] of Object.entries(item.multimedia ?? {})) {
+      if (!cue.steps?.length) continue;
+      const source = layers(scene).find(layer => layer.id === key);
+      if (!source) continue;
+      const interval = 1000 * Math.min(3600,Math.max(1,Number(cue.seconds) || 5));
+      run.decks.push({source,scene,cue,keys:[cue.key,...cue.steps],index:0,
+        interval, due:interval, paused:cue.mode !== 'auto'});
+    }
+    run.activeDeck = run.decks[0];
+  }
+  function showDecks() {
+    const panel = el('decks');
+    panel.replaceChildren();
+    for (const deck of run.decks) {
+      const row = document.createElement('div');
+      row.className = 'deck-live';
+      row.dataset.active = deck === run.activeDeck;
+      const name = document.createElement('strong');
+      name.textContent = deck.source.name;
+      const count = document.createElement('span');
+      count.textContent = (deck.index+1) + ' / ' + deck.keys.length;
+      row.append(name,count);
+      const control = (text,title,action,disabled) => {
+        const button = document.createElement('button');
+        button.textContent = text;
+        button.title = title;
+        button.setAttribute('aria-label',title+' · '+deck.source.name);
+        button.disabled = !!disabled;
+        button.onclick = () => { run.activeDeck = deck; action(); };
+        row.append(button);
+      };
+      control('←','Recurso anterior',()=>moveDeck(deck,-1), !deck.index);
+      control('→','Recurso siguiente',()=>moveDeck(deck,1), deck.index === deck.keys.length-1);
+      if (deck.cue.mode === 'auto') control(deck.paused ? 'Reanudar' : 'Pausar','Alternar avance automático',()=>{
+        deck.paused = !deck.paused;
+        deck.due = elapsed()+deck.interval;
+        showDecks();
+      },deck.index === deck.keys.length-1);
+      panel.append(row);
+    }
+  }
+  function moveDeck(deck,delta) {
+    const index = deck.index+delta;
+    if (!deck.keys[index] || busy || !run?.decks.includes(deck)) return;
+    if (currentScene() !== deck.scene || !layers(deck.scene).includes(deck.source)) {
+      deck.paused = true;
+      showDecks();
+      el('status').textContent = 'Vuelve a la escena del segmento para continuar la presentación.';
+      return;
+    }
+    return advance(run.index,{deck,index,previousKey:deck.source.currentKey});
+  }
+  document.addEventListener('keydown',event => {
+    if (!run?.activeDeck || event.defaultPrevented || event.repeat || event.altKey || event.metaKey ||
+        event.shiftKey || event.ctrlKey || !['ArrowLeft','ArrowRight'].includes(event.key) ||
+        document.querySelector('dialog[open]') || event.target.isContentEditable ||
+        event.target.closest('input,textarea,select,[contenteditable],.mini-stage,#episodes,.screen')) return;
+    event.preventDefault();
+    moveDeck(run.activeDeck,event.key === 'ArrowLeft' ? -1 : 1);
+  });
+  setInterval(() => {
+    if (!run || run.ready || busy || locked() || run.started === null || !el('recover').hidden) return;
+    for (const deck of run.decks) {
+      if (!deck.paused && deck.source.currentKey !== deck.keys[deck.index]) {
+        deck.paused = true;
+        showDecks();
+      }
+    }
+    const due = run.decks.find(d => !d.paused && d.index+1 < d.keys.length && elapsed() >= d.due);
+    if (due) void moveDeck(due,1);
+  },100);
   function display() {
+    updateTitleButton();
     const item = run.steps[run.index], next = run.steps[run.index + 1];
-    el('now').textContent = run.title + ' · ' + (run.index + 1) + '/' + run.steps.length + ' · ' + item.name + ' · ' + sceneName(item);
-    el('notes').textContent = item.script || 'Sin guion';
-    el('notes').scrollTop = 0;
+    el('now').textContent = run.title + ' · ' + (run.index + 1) + '/' + run.steps.length + ' · ' + (item.headline || item.name) + ' · ' + sceneName(item);
+    if (displayed !== item) {
+      displayed = item;
+      el('notes').textContent = [item.detail,item.script].filter(Boolean).join('\n\n') || 'Sin guion';
+      el('notes').scrollTop = position = 0;
+    }
+    for (const k of ['restart','scroll','font']) el(k).disabled = busy || (k === 'restart' && run.ready);
     el('next-label').textContent = next ? 'Después · ' + next.name + ' · ' + sceneName(next) + ' · ' + duration(next) : 'Último segmento';
     el('playback').replaceChildren();
     if (!run.ready) for (const widget of widgets) widget.playback(el('playback'));
     el('next').textContent = run.ready ? 'Comenzar' : next ? 'Siguiente' : 'Finalizar episodio';
+    showDecks();
     el('back').disabled = run.ready || !run.index || busy;
     el('pause').disabled = run.ready || busy;
     el('pause').textContent = run.started === null && !run.ready ? 'Reanudar tiempo' : 'Pausar tiempo';
@@ -389,12 +669,15 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     el('recover').hidden = true;
   }
   function close() {
+    liveTitle = null;
+    scroll(false);
+    displayed = null;
     clearRecovery();
     run = null;
     $('presenter').hidden = true;
     summary();
   }
-  async function advance(index) {
+  async function advance(index, slide = null, restart = false) {
     if (!run || busy) return;
     clearRecovery();
     const item = run.steps[index];
@@ -415,29 +698,45 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
     }
     busy = true;
     for (const b of $('presenter').querySelectorAll('button')) b.disabled = true;
-    summary();
+    if (!slide) summary();
     let error;
     const pending = [];
     try {
       const origin = currentScene();
-      const destination = scenes.get(item.scene) ?? origin;
-      for (const widget of widgets) pending.push(await widget.prepare(destination, item));
+      const destination = slide ? origin : sceneFor(run,item) ?? origin;
+      const cue = slide ? { multimedia:{ [slide.deck.source.id]: {
+        ...slide.deck.cue,key:slide.deck.keys[slide.index]
+      } } } : item;
+      for (const widget of widgets) pending.push(await widget.prepare(destination, cue));
       if (origin !== currentScene() || locked()) throw new Error('La escena cambió. Intenta de nuevo.');
+      if (slide && slide.deck.source.currentKey !== slide.previousKey) throw new Error('Cambió el recurso en pantalla. Reintenta el paso.');
       const applyWidgets = () => {
         for (const task of pending) task.commit();
-        onTake?.(item, run);
+        if (!slide) {
+          const title = titleFor(item);
+          liveTitle = title ? {title,scene:destination,visible:true} : null;
+          onTake?.(item, run, run.ready || restart);
+        }
       };
-      if (destination !== origin) await switchScene(item.scene, false, segmentEntry(run,item), applyWidgets);
+      if (destination !== origin) await switchScene(destination.id, false, segmentEntry(run,item), applyWidgets);
       else applyWidgets();
-      if (item.scene && currentScene().id !== item.scene) throw new Error('No se pudo cambiar de escena.');
-      Object.assign(run, { index, ready: false, started: performance.now(), elapsed: 0 });
-      if (original) original.cursor = item.id;
-      save();
+      if (currentScene() !== destination) throw new Error('No se pudo cambiar de escena.');
+      if (slide) {
+        slide.deck.index = slide.index;
+        slide.deck.due = elapsed()+slide.deck.interval;
+      } else {
+        displayed = null;
+        Object.assign(run, { index, ready: false, started: performance.now(), elapsed: 0 });
+        startDecks(item,destination);
+        if (original) original.cursor = item.id;
+        save();
+      }
     } catch (e) {
+      if (slide) slide.deck.paused = true;
       error = e.message;
       if (e.recover) {
         el('recover').hidden = false;
-        e.recover(el('recover'), () => advance(index), () => { el('status').textContent = ''; });
+        e.recover(el('recover'), () => advance(index,slide,restart), () => { el('status').textContent = ''; });
       }
     }
     finally {
@@ -446,13 +745,16 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
       el('next').disabled = el('close').disabled = false;
       display();
       if (error) el('status').textContent = error;
-      summary();
+      if (!slide) summary();
     }
   }
   el('prepare').onclick = () => prepare(false);
   el('resume').onclick = () => prepare(true);
   el('next').onclick = () => advance(run.index + (run.ready ? 0 : 1));
-  el('back').onclick = () => advance(run.index - 1);
+  el('back').onclick = () => advance(run.index-1);
+  el('restart').onclick = () => {
+    if (confirm('¿Volver al primer segmento y reiniciar el reloj y la cinta al aire?')) void advance(0,null,true);
+  };
   el('close').onclick = close;
   el('pause').onclick = () => {
     run.elapsed = elapsed();
@@ -462,6 +764,7 @@ export function createEpisodes({ scenes, currentScene, switchScene, save, reques
   return {
     refresh, refreshWidgets, serialize: () => list,
     prepared: () => run,
+    title: scene => liveTitle?.scene === scene && liveTitle?.visible ? liveTitle.title : null,
     recording: () => run ? recording(list.find(item => item.id === run.id) ?? run) : undefined,
     widgetReferences(id) {
       const segmentRefs = list.flatMap(item => item.steps).filter(part => part.multimedia?.[id]);
