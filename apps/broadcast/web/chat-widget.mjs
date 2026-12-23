@@ -240,7 +240,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   dialog.addEventListener('close', () => { input.value = ''; });
   report('Sin sesión conectada.');
 
-  let pendingList;
+  let pendingList, rehearsal;
   function receive(item) {
     if (!item) return;
     if (item.follower) followerReceived(item);
@@ -259,6 +259,11 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     return item;
   }
   return {
+    rehearse(items) {
+      rehearsal = items;
+      revision++;
+      if (!items) cache.clear();
+    },
     live({name, message, follow}) {
       return receive(readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,
         textonly:true,event:follow ? 'follow' : undefined})));
@@ -279,7 +284,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     draw(context, x, y, w, h, { preview, twitchOnly }, compact = false) {
       if (!(w >= 48 && h >= 20)) return;
       const now = Date.now();
-      const source = preview && demo ? examples : messages;
+      const source = rehearsal ?? (preview && demo ? examples : messages);
       if (!source.length) return;
       const width = Math.min(1920, Math.round(w));
       const height = Math.min(1920, Math.round(h));

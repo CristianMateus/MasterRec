@@ -1,3 +1,12 @@
+#diagnostics { width:min(710px,94vw); max-height:90vh; overflow:auto }
+#diagnostics p { line-height:1.45; margin:10px 0 }
+#diag-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(174px,1fr)); gap:8px }
+#diag-grid div { padding:12px; background:#101a19; border:1px solid #344641; border-radius:8px }
+#diag-grid strong { display:block; font-size:1.16rem; margin-top:6px; color:var(--accent); font-variant-numeric:tabular-nums }
+#diagnostics details { margin:14px 0; padding:10px; border:1px solid #344641; border-radius:8px }
+#diagnostics details label { display:block; margin-top:10px }
+#diagnostics input[type=checkbox] { width:auto }
+#diag-result { color:var(--accent) }
 :root {
   color-scheme: dark;
   font-family: "Segoe UI", system-ui, sans-serif;

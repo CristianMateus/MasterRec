@@ -20,6 +20,7 @@ import { classifyOutputError, createBroadcastLog, streamPlatform } from './broad
 import { detectVirtualCamera, hasVirtualCamera, openVirtualCamera } from './virtual-camera.mjs';
 import { closeTts, prepareTts, synthesize, ttsInfo } from './tts.mjs';
 import { fetchFollowerPhoto } from './follower-photo.mjs';
+import { analyzeFile, gpuSample, stopGpu, measureWindow } from './stream-diagnostics.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -64,6 +65,9 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/recording-name.mjs': ['recording-name.mjs', 'text/javascript'],
   '/local-video.mjs': ['local-video.mjs', 'text/javascript'],
   '/video-profile.mjs': ['video-profile.mjs', 'text/javascript'],
+  '/diagnostics.mjs': ['diagnostics.mjs', 'text/javascript'],
+  '/device-frames.mjs': ['device-frames.mjs', 'text/javascript'],
+  '/local-recorder.mjs': ['local-recorder.mjs', 'text/javascript'],
   '/voice.mjs': ['voice.mjs', 'text/javascript'],
   '/voice-processor.mjs': ['voice-processor.mjs', 'text/javascript'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
@@ -202,7 +206,8 @@ async function start(req) {
     ![720, 1080].includes(streamQuality) || streamQuality > quality || typeof record !== 'boolean' ||
     (streamBitrate !== undefined && !bitrates.includes(streamBitrate)) ||
     typeof camera !== 'boolean' || typeof cameraH264 !== 'boolean' || (cameraH264 && !camera) ||
-    !['webm', 'mp4'].includes(input) || (cameraH264 && input !== 'webm')) {
+    !['webm', 'mp4', 'avc-pcm'].includes(input) || (cameraH264 && input !== 'webm') ||
+    (input==='avc-pcm' && (!record || camera || targets?.length))) {
     throw new RequestError(400, 'Formato de salida inválido.');
   }
   if (!available) throw new RequestError(503, 'No encontré FFmpeg. Instálalo o configura MASTERREC_FFMPEG.');
@@ -226,7 +231,7 @@ async function start(req) {
     throw new RequestError(409, 'La otra salida ya usa esa URL y clave. Guarda otra clave para transmitir ambos formatos a esa plataforma.');
   }
   const [width, height] = sizes[format][camera ? 720 : quality];
-  const copyRecording = record && input === 'mp4';
+  const copyRecording = record && (input === 'mp4' || input==='avc-pcm');
   const separateRecording = copyRecording || (record && destinations.length > 0);
   const kick = providers.includes('kick');
   const videoKbps = videoRateKbps(streamQuality, kick, streamBitrate);
@@ -253,7 +258,7 @@ async function start(req) {
   if (record) args.push('-n');
   const paceVideo = earlyDecode && gpuDecode && streamQuality === 1080;
   const prepareGpu = paceVideo && !record;
-  const needsProbe = camera || input === 'mp4';
+  const needsProbe = camera || input === 'mp4' || input==='avc-pcm';
   const probe = ['-probesize', '32768', '-analyzeduration', '0'];
   // Let the paced reader see beyond the first one-second MP4 fragment.
   // This is an analysis budget, not a fixed delay for the recording writer.
@@ -275,7 +280,8 @@ async function start(req) {
     if (gpuDecode) streamArgs.splice(inputArgument, 0, ...(prepareGpu ? earlyCuda : cudaDecode), '-threads', '2');
   }
   if (copyRecording) {
-    args.push('-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
+    args.push('-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'copy',
+      ...(input==='avc-pcm' ? ['-c:a','aac','-b:a','192k'] : ['-c:a','copy']),
       '-cluster_time_limit', '1000', '-flush_packets', '1', '-f', 'matroska', path);
   } else if (separateRecording) {
     args.push('-map', '0:v:0', '-map', '0:a:0?', '-vf', `scale=${width}:${height}:flags=fast_bilinear,setsar=1`,
@@ -586,7 +592,8 @@ function openProjectorHost({ id, width, inset, border }) {
     let message = '';
     child.stdout.on('data', chunk => {
       message += chunk;
-      if (message.includes('READY')) { clearTimeout(timeout); resolve(child.pid); }
+      const ready=message.match(/READY ([1-9]\d*)\r?\n/);
+      if (ready) { child.hwnd=ready[1]; clearTimeout(timeout); resolve(child.pid); }
     });
     child.once('error', fail);
     child.once('close', () => { projectorHost = null; clearTimeout(timeout); fail(); });
@@ -616,6 +623,16 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
+    if (route === '/api/diagnostics/gpu' && req.method === 'GET') return json(res,200,{load:gpuSample()});
+    if (route === '/api/diagnostics/window' && req.method === 'POST') {
+      if (!projectorHost?.pid || !available) throw new RequestError(409,'Abre TikTok sin bordes en esta sesión.');
+      try { return json(res,200,await measureWindow(projectorHost,ffmpeg,res)); }
+      catch { throw new RequestError(409,'No se pudo medir la ventana. Comprueba que siga abierta y que FFmpeg admita gfxcapture.'); }
+    }
+    if (route === '/api/diagnostics/file' && req.method === 'POST') {
+      try { return json(res,200,await analyzeFile(req,res,ffmpeg)); }
+      catch { throw new RequestError(400,'No se pudo analizar. Usa un MP4, MKV, MOV o WebM local de hasta 2 GB y espera a que termine el análisis anterior.'); }
+    }
     if (route === '/api/vertical-window' && req.method === 'POST') {
       const pid = await openProjectorHost(JSON.parse((await body(req, 1024)).toString()));
       return json(res, 200, { pid });
@@ -859,6 +876,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopGpu();
   closeTts();
   server.close();
   for (const session of sessions.values()) {

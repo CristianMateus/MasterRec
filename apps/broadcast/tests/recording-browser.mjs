@@ -125,7 +125,9 @@ try {
   for (const file of await readdir(dest)) {
     const { streams:[video], format, packets } = JSON.parse(execFileSync(process.env.FFPROBE || join(bin,'ffprobe.exe'),
       ['-v','error','-select_streams','v:0','-count_packets','-show_streams','-show_format','-show_packets','-show_entries','packet=pts_time','-of','json',join(dest,file)], { windowsHide:true }));
-    console.log('Mayor intervalo', Math.max(...packets.slice(1).map((p,i) => p.pts_time - packets[i].pts_time)));
+    const gaps=packets.slice(1).map((p,i) => p.pts_time - packets[i].pts_time);
+    console.log('Mayor intervalo', Math.max(...gaps));
+    assert.ok(Math.max(...gaps.slice(0,60))<.15,'Pausa en el arranque de la grabación dual');
     assert.equal(Math.min(video.width,video.height), 1080);
     console.log(file, 'fps FFprobe', (video.nb_read_packets / format.duration).toFixed(2));
     assert.equal(video.codec_name, 'h264');

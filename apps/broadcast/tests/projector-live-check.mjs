@@ -16,13 +16,18 @@ if (!/^[1-9]\d*$/.test(hwnd)) throw Error('Se necesita exactamente una ventana a
 const encode=mode!=='baseline';
 const rate=mode==='nvenc60'?60:30;
 const capture=mode==='direct'?30:60;
-const src='gfxcapture=hwnd='+hwnd+':capture_cursor=0:max_framerate='+capture+',trim=duration='+seconds+',hwdownload,format=bgra';
+const hardware='gfxcapture=hwnd='+hwnd+':capture_cursor=0:max_framerate='+capture+',trim=duration='+seconds;
+const src=hardware+',hwdownload,format=bgra';
 const sample='scale=90:160:flags=fast_bilinear,format=gray,showinfo@';
-const graph=encode?src+',fps='+rate+',format=nv12,showinfo@paced[out]':
+const small=encode && process.argv.includes('--sample');
+const graph=small ?
+  src+',fps='+rate+',split[out][small];[small]'+sample+'paced[analysis]':
+  encode?src+',fps='+rate+',format=nv12,showinfo@paced[out]':
   src+','+sample+'raw[out]';
-const encoder=encode?['-c:v','h264_nvenc','-preset','p3','-rc','cbr','-b:v','6000k','-g',String(rate*2)]:[];
+const encoder=encode?['-c:v','h264_nvenc','-preset','p3','-rc','cbr','-b:v',process.argv.includes('--7700')?'7700k':'6000k','-g',String(rate*2)]:[];
 const start=Date.now();
-const proc=spawn(ffmpeg,['-hide_banner','-nostdin','-nostats','-filter_complex',graph,'-map','[out]','-t',String(seconds),'-an',...encoder,'-f','null','-'],
+const proc=spawn(ffmpeg,['-hide_banner','-nostdin','-nostats','-filter_complex',graph,'-map','[out]','-t',String(seconds),'-an',...encoder,'-f','null','-',
+  ...(small?['-map','[analysis]','-t',String(seconds),'-f','null','-']:[])],
   {windowsHide:true,stdio:['ignore','ignore','pipe']});
 const timer=setTimeout(()=>proc.kill(),(seconds+15)*1000);
 const stats={raw:{},paced:{}};

@@ -174,7 +174,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
     }
   }
 
-  function enqueue(value, privatePlayback = false, automatic = false) {
+  function enqueue(value, privatePlayback = false, automatic = false, rehearsal = false) {
     if (!available) { readStatus('La voz local no está disponible.'); return; }
     const message = value.trim();
     if (!message) return;
@@ -187,7 +187,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
       queue.splice(oldest,1)[0].cancelled = true;
     }
     // A second preview can be requested while the first voice is still loading.
-    const job = { text: message, private: privatePlayback, automatic, style: settings.style, rate: settings.rate };
+    const job = { text: message, private: privatePlayback, automatic, rehearsal, style: settings.style, rate: settings.rate };
     job.received = performance.now();
     const firstAutomatic = queue.findIndex(j=>j.automatic);
     if (!automatic && firstAutomatic >= 0) queue.splice(firstAutomatic,0,job);
@@ -287,6 +287,15 @@ export function createTextToSpeech({ request, getAudio, save }) {
 
   return {
     stopAutomatic,
+    rehearse() {
+      if (!available || run || queue.length) return false;
+      enqueue('Prueba local de sonido. Uno, dos, tres.', true, false, true);
+      return true;
+    },
+    stopRehearsal() {
+      if (activeJob?.rehearsal) { activeJob.cancelled=true; current?.source.stop(); }
+      for (let i=queue.length-1;i>=0;i--) if (queue[i].rehearsal) queue.splice(i,1);
+    },
     announce(text) {
       if (!available || queue.length >= maxQueue) return false;
       enqueue(text);

@@ -46,6 +46,7 @@
       <button type="button" id="delete-scene" title="Eliminar una o varias escenas y recuperar escenas">Eliminar escenas…</button>
       <button type="button" id="stream-destinations">Destinos de transmisión</button>
       <button type="button" id="broadcast-log">Ver registro</button>
+      <button type="button" id="diag-open">Diagnóstico</button>
       <button type="button" id="undo-layout" title="Ctrl+Z" disabled>Deshacer</button>
       <button type="button" id="redo-layout" title="Ctrl+Y o Ctrl+Shift+Z" disabled>Rehacer</button>
     </section>
@@ -856,6 +857,23 @@
       <div class="actions"><button type="button" id="cancel-destination">Cancelar</button><button type="submit" class="primary">Guardar destino</button></div>
     </form>
     <p id="destination-status" role="status"></p>
+  </dialog>
+  <dialog id="diagnostics" aria-labelledby="diag-title">
+    <form method="dialog" class="row"><h2 id="diag-title">Diagnóstico de streaming</h2><button>Cerrar</button></form>
+    <p id="diag-scene"></p>
+    <section id="diag-grid"></section>
+    <p id="diag-advice" role="status">Inicia la medición y mueve la cámara del juego.</p>
+    <div class="actions"><button id="diag-start" class="primary">Medir 30 s</button>
+      <button id="diag-stop" disabled>Terminar</button><button id="diag-save" disabled>Guardar informe</button></div>
+    <details><summary>Ensayo de chat y voz</summary>
+      <label><input type="checkbox" id="diag-chat"> Simular mensajes en el widget de chat durante la medición</label>
+      <label><input type="checkbox" id="diag-voice"> Escuchar frases de prueba en el monitor</label>
+      <p>Solo para ensayos. Los mensajes se verán en las salidas y una captura de escritorio puede incluir la voz. Cierra el diálogo para cancelar.</p>
+    </details>
+    <h3>Revisar una grabación de LIVE Studio</h3>
+    <p>Analiza localmente los primeros 120 s. Usa vídeo con movimiento continuo. Una imagen quieta también genera repeticiones.</p>
+    <input type="file" id="diag-file" accept=".mp4,.mkv,.mov,.webm" aria-label="Grabación local de hasta 2 GB">
+    <p id="diag-result" role="status"></p>
   </dialog>
   <dialog id="broadcast-log-dialog" aria-labelledby="broadcast-log-title">
     <form method="dialog" class="row"><h2 id="broadcast-log-title">Registro de Broadcast</h2><button value="close">Cerrar</button></form>

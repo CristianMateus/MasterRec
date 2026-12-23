@@ -45,7 +45,8 @@ public static class VerticalWindow {
             return false;
         }, IntPtr.Zero);
         if (child == IntPtr.Zero) throw new Exception();
-        using (var form = new CaptureForm { Text = "MasterRec - TikTok 9x16", FormBorderStyle = FormBorderStyle.None,
+        var nameTag = Environment.GetEnvironmentVariable("MASTERREC_TEST_PROJECTOR") == "1" ? "MasterRec - Ensayo aislado" : "MasterRec - TikTok 9x16";
+        using (var form = new CaptureForm { Text = nameTag, FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual, Location = new Point(0,0), ClientSize = new Size(width,width*16/9) })
         using (var timer = new Timer { Interval = 250 }) {
             // WS_CHILD without the resizable caption. Chromium still paints its toolbar.
@@ -80,7 +81,7 @@ public static class VerticalWindow {
             form.Shown += delegate {
                 SetWindowLong(form.Handle,-16,GetWindowLong(form.Handle,-16) | int.MinValue);
                 SetWindowPos(form.Handle,IntPtr.Zero,0,0,width,height,0x14);
-                Console.WriteLine("READY");
+                Console.WriteLine("READY " + form.Handle.ToInt64());
             };
             timer.Start();
             Application.Run(form);

@@ -17,6 +17,9 @@ import { createEpisodeEditor } from './episode-editor.mjs';
 import { introPreview, introSettings } from './potaje-news.mjs';
 import { createIntros, introEditor } from './intro-playback.mjs';
 import { liveMonitor } from './live-monitor.mjs';
+import { diagnostics } from './diagnostics.mjs';
+import { deviceFrames } from './device-frames.mjs';
+import { localRecorder } from './local-recorder.mjs';
 import { createVoice } from './voice.mjs';
 import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
 import { createMultimedia } from './multimedia.mjs';
@@ -54,6 +57,7 @@ if (new URLSearchParams(location.search).get('desktop') === '1') {
   window.addEventListener('pageshow', event => { if (event.persisted) register(); });
 }
 const layouts = new Map();
+const devicesInProgram = deviceFrames();
 const sources = [];
 const appButtons = document.querySelectorAll('[data-launch]');
 const captureNames = { screen: 'Pantalla o ventana', avatar: 'Avatar Capture', broll: 'Salida B-roll', device: 'Dispositivo de video', audioinput: 'Entrada de audio' };
@@ -113,7 +117,7 @@ async function request(path, method = 'GET', body, signal) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
-  const timeout = AbortSignal.timeout(path === 'recording-folder' ? 125000 : path === 'video-compatible' ? 1800000 :
+  const timeout = AbortSignal.timeout(path.startsWith('diagnostics/') ? 210000 : path === 'recording-folder' ? 125000 : path === 'video-compatible' ? 1800000 :
     path === 'tts' && method === 'POST' ? 35000 : 20000);
   const response = await fetch(`/api/${path}`, { method, headers, body, keepalive, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   if (response.status === 204) return;
@@ -2685,12 +2689,13 @@ function paintLayer(context, canvas, source, box, text, chat) {
   const effects = box.effects;
   const decorated = effects?.circle || effects?.frameId;
   const spot = pointerSpot?.media === media ? pointerSpot : null;
+  const image = source.kind==='device' ? devicesInProgram.get(media) : media;
   if (!spot && !decorated && dw>0 && dh>0) {
     // Crop a wide console feed in source pixels before scaling to portrait.
     // Preserve the canvas transform for animated layers and the editor pasteboard.
     const left=Math.max(dx,x), top=Math.max(dy,y);
     const width=Math.min(dx+dw,x+w)-left, height=Math.min(dy+dh,y+h)-top;
-    if (width>0 && height>0) context.drawImage(media,
+    if (width>0 && height>0) context.drawImage(image,
       sx+(left-dx)*sw/dw,sy+(top-dy)*sh/dh,width*sw/dw,height*sh/dh,left,top,width,height);
     return;
   }
@@ -2700,11 +2705,11 @@ function paintLayer(context, canvas, source, box, text, chat) {
     context.rect(x, y, w, h);
     context.clip();
     if (decorated) {
-      drawMediaEffects(context, media, [sx, sy, sw, sh], [dx, dy, dw, dh], {
+      drawMediaEffects(context, image, [sx, sy, sw, sh], [dx, dy, dw, dh], {
         x: visible.x * canvas.width / 100, y: visible.y * canvas.height / 100,
         w: visible.w * canvas.width / 100, h: visible.h * canvas.height / 100
       }, effects, frameImage(effects.frameId));
-    } else context.drawImage(media, sx, sy, sw, sh, dx, dy, dw, dh);
+    } else context.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
     if (spot) {
       const { raw } = placement;
       const px = raw.x + raw.w * spot.x, py = raw.y + raw.h * spot.y;
@@ -2988,6 +2993,7 @@ $('#scene-form').addEventListener('submit', async event => {
 
 // Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
 const isStreaming = layout => layout.session?.mode === 'stream' || layout.session?.mode === 'both';
+const checks = diagnostics({request, layouts, isStreaming, chatWidget, tts, currentScene});
 let nextFrame = performance.now() + framePeriod;
 let previewTick = 0;
 let previewPaint = 0;
@@ -3120,6 +3126,7 @@ function paintVerticalWindow(layout, program) {
     const fps = count => Math.round(count * 1000 / (now - projector.since));
     const deviceRates=[];
     const inputs = displayRates(layout, projector,deviceRates);
+    checks.sample(projector,deviceRates,now);
     projector.logGap=Math.max(projector.logGap??0,projector.recentFrameGap??0);
     // Persist short dips immediately, including stalls masked by catch-up frames.
     if (now-(projector.loggedAt??-Infinity)>=10000 || projector.logGap>=67 ||
@@ -3232,6 +3239,7 @@ function drawFrame() {
   const horizontal = layouts.get('horizontal');
   const cameraActive = Boolean(vertical.cameraSession && !vertical.cameraSession.stopping);
   const programActive = hasProgramOutput(vertical) || hasProgramOutput(horizontal);
+  devicesInProgram.advance(verticalWindowOpen(vertical));
   for (const layout of cameraActive || verticalWindowOpen(vertical) ? [vertical, horizontal] : [horizontal, vertical]) {
     const output = layout.session;
     const camera = layout.cameraSession;
@@ -3455,12 +3463,17 @@ async function beginOutput(layout, starting, camera = false) {
     const captureOptions = camera ? {} : { audioBitsPerSecond:192000 };
     const videoBitsPerSecond = captureBitrate(videoQuality, records(mode));
     const useMp4 = cameraMp4 || (!camera && MediaRecorder.isTypeSupported(avcCaptureMime));
-    if (useMp4) {
+    if (mode==='record' && !camera && (starting.dual || verticalWindowOpen(layouts.get('vertical')))) {
+      recorder=await localRecorder(canvas,stream.getAudioTracks()[0],videoBitsPerSecond);
+      if (recorder) videoTrack.stop();
+      if (starting.cancelled) throw new Error('Inicio cancelado.');
+    }
+    if (!recorder && useMp4) {
       try {
         recorder = new MediaRecorder(stream, { ...captureOptions, mimeType: camera ? cameraMime : avcCaptureMime, videoBitsPerSecond, videoKeyFrameIntervalDuration: 1000 });
       } catch {}
     }
-    const input = recorder ? 'mp4' : 'webm';
+    const input = recorder?.requestFrame ? 'avc-pcm' : recorder ? 'mp4' : 'webm';
     recorder ??= new MediaRecorder(stream, { ...captureOptions, mimeType: camera ? 'video/webm;codecs=vp8' : mimeType, videoBitsPerSecond });
     output = await request('output', 'POST', { format: layout.format, quality: videoQuality, record: ['record', 'both'].includes(mode), camera,
       episode: ['record', 'both'].includes(mode) ? starting.episode : undefined,
@@ -3473,7 +3486,7 @@ async function beginOutput(layout, starting, camera = false) {
     // recorder or send a first fragment after the operator cancelled.
     if (starting.cancelled) throw new Error('Inicio cancelado.');
     if (output.state === 'failed') throw new Error(output.message || 'No se pudo iniciar el codificador.');
-    const session = { ...output, mode, clip, recorder, stream, context, requestFrame: videoTrack.requestFrame?.bind(videoTrack),
+    const session = { ...output, mode, clip, recorder, stream, context, requestFrame: recorder.requestFrame ?? videoTrack.requestFrame?.bind(videoTrack),
       twitchChat: starting.twitchChat,
       names: destinations.map(destination => destination.name), queued: 0, sequence: 0, sending: Promise.resolve() };
     layout[slot] = session;
@@ -3493,6 +3506,7 @@ async function beginOutput(layout, starting, camera = false) {
     programFeed?.disconnect();
     fastCamera?.close();
     if (recorder && recorder.state !== 'inactive') recorder.stop();
+    recorder?.close?.();
     stream?.getTracks().forEach(track => track.stop());
     if (output) await request(`output/${output.id}/stop`, 'POST', { reason: starting.cancelled ? 'cancel' : 'startup' }).catch(() => {});
     layout[slot] = null;
@@ -3530,6 +3544,7 @@ async function endOutput(layout, slot, reason) {
   } finally {
     session.stream?.getTracks().forEach(track => track.stop());
     session.fastCamera?.close();
+    session.recorder?.close?.();
     layout[slot] = null;
     if (!hasProgramOutput(layout)) { layout.program = null; programContent.sweep(); }
     if (!camera && !clip) {
@@ -3654,7 +3669,7 @@ function startOutputs(outputs) {
   const delayed = recDelay.checked && outputs.some(layout => records(layout.mode.value));
   const deadline = performance.now() + 5000;
   for (const layout of outputs) {
-    layout.starting = { cancelled: false, episode: episodes.recording(), countdown: delayed };
+    layout.starting = { cancelled: false, episode: episodes.recording(), countdown: delayed, dual:outputs.length===2 };
     syncOutput(layout, true);
     outputStatus(layout, 'Iniciando…');
   }
@@ -3756,6 +3771,7 @@ function pollOutput(layout, slot = 'session') {
   void request(`output/${session.id}`).then(result => {
     if (layout[slot] !== session || session.stopping) return;
     if (result.state === 'active') {
+      session.measuredFps = result.fps;
       if (session.clip) return;
       const failed = result.failedTargets?.map(index => session.names[index]).filter(Boolean) ?? [];
       const active = failed.length === session.names.length && session.mode === 'both' ? 'Grabando' :

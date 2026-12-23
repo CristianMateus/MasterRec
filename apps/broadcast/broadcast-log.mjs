@@ -92,7 +92,7 @@ export function createBroadcastLog(directory) {
       [720, 1080].includes(quality) ? `${quality}p30` : null,
       [720, 1080].includes(streamQuality) ? `directo ${streamQuality}p30` : null,
       [2500, 3000, 3500, 4500, 5000, 5500, 6000].includes(bitrate) ? `${bitrate} kb/s de video por destino` : null,
-      transport === 'mp4' ? 'captura H.264/AAC' : transport === 'webm' ? 'captura VP8/Opus' : null,
+      transport === 'mp4' ? 'captura H.264/AAC' : transport === 'avc-pcm' ? 'captura directa H.264/PCM' : transport === 'webm' ? 'captura VP8/Opus' : null,
       Number.isSafeInteger(frames) && frames >= 0 ? `${frames} fotogramas` : null,
       Number.isFinite(fps) && fps >= 0 && fps <= 1000 ? `${fps.toFixed(2)} fps` : null,
       Number.isSafeInteger(pauses) && pauses >= 0 ? `${pauses} pausas de 50 ms o más` : null,

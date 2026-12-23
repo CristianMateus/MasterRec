@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { samples } from '../stream-diagnostics.mjs';
+import { advice } from '../web/diagnostics.mjs';
+import { deviceFrames } from '../web/device-frames.mjs';
+
+test('detect repeated pictures and a timestamp gap independently',()=>{
+  const s=samples();
+  for (const [t,key] of [[0,'a'],[33,'a'],[66,'a'],[100,'b'],[301,'c']]) s.frame(t,key);
+  const r=s.finish();
+  assert.equal(r.repeated,2);
+  assert.equal(r.maxGap,201);
+  assert.equal(r.gapAt,.1);
+  assert.equal(r.laterGap,0);
+  assert.equal(r.holds,2);
+  assert.throws(()=>samples().finish());
+});
+test('30 fps gameplay sampled at 60 Hz is not a stall',()=>{
+  const s=samples();
+  for(let i=0;i<=120;i++) s.frame(i*1000/60,String(i>>1));
+  const window=s.finish();
+  assert.equal(window.holds,0);
+  const r={frames:[30],input:[30],paint:[30],max:36,h:[30],v:[],gpu:[],enc:[],window};
+  assert.match(advice(r),/estable/);
+  assert.match(advice({...r,input:[19]}),/capturadora/);
+  assert.match(advice({...r,frames:[26]}),/composición/);
+  assert.match(advice({...r,v:[24]}),/grabación/);
+  assert.match(advice({...r,gpu:[96]}),/GPU/);
+});
+test('a camera burst is shared across both renders and released when closing',async t=>{
+  const closed=[];
+  let controller;
+  const stream=new ReadableStream({start(c){controller=c;}});
+  const previous=globalThis.MediaStreamTrackProcessor;
+  globalThis.MediaStreamTrackProcessor=class {readable=stream;};
+  t.after(()=>{globalThis.MediaStreamTrackProcessor=previous;});
+  const input={readyState:'live',clone:()=>({stop:()=>closed.push('stop')})};
+  const media={videoWidth:100,videoHeight:50,srcObject:{getVideoTracks:()=>[input]}};
+  const frames=deviceFrames();
+  frames.advance(true);
+  assert.equal(frames.get(media),media);
+  for(const n of [1,2,3]) controller.enqueue({n,displayWidth:100,displayHeight:50,close:()=>closed.push(n)});
+  await new Promise(done=>setImmediate(done));
+  frames.advance(true);
+  assert.equal(frames.get(media).n,2);
+  assert.equal(frames.get(media).n,2);
+  frames.advance(true);
+  assert.equal(frames.get(media).n,3);
+  frames.advance(false);
+  assert.deepEqual(closed,[1,2,'stop',3]);
+  assert.equal(frames.get(media),media);
+});
