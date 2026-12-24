@@ -67,8 +67,12 @@ export async function measureWindow(host,ffmpeg,res) {
     '-filter_complex','gfxcapture=hwnd='+host.hwnd+':capture_cursor=0:max_framerate=30:width=180:height=320:resize_mode=scale,trim=duration=21,hwdownload,format=bgra,showinfo[out]',
     '-map','[out]','-t','21','-an','-fps_mode','passthrough','-f','null','-'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
   const abort=()=>child.kill();
-  let timedOut=false;
-  const deadline=setTimeout(()=>{timedOut=true;abort();},25000);
+  // A Windows capture process may hang while releasing the GPU. Return the
+  // samples already read even if its stderr pipe takes longer to close.
+  let deadline;
+  const timeout=new Promise(resolve=>{
+    deadline=setTimeout(()=>{ resolve([null,true]); abort(); },27000);
+  });
   res.once('close',abort);
   host.once('exit',abort);
   try {
@@ -77,7 +81,7 @@ export async function measureWindow(host,ffmpeg,res) {
       const m=line.match(/showinfo.*pts_time:([\d.e+-]+).* checksum:([A-F0-9]+)/);
       if (m && Number(m[1])>=1) stats.frame(Number(m[1])*1000,m[2]);
     });
-    const [code]=await once(child,'close');
+    const [code,timedOut]=await Promise.race([once(child,'close').then(([status])=>[status,false]),timeout]);
     if (code!==0 && !timedOut) throw Error('Medición interrumpida');
     const result=stats.finish();
     return {...result,partial:timedOut || result.seconds<19};

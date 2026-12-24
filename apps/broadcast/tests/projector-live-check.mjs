@@ -9,10 +9,11 @@ const seconds=Number(process.argv[2]??30);
 const mode=process.argv[3]??'nvenc';
 if (process.platform!=='win32' || !Number.isInteger(seconds) || seconds<5 || seconds>120 || !['nvenc','baseline','direct','nvenc60'].includes(mode))
   throw Error('Uso en Windows: node tests/projector-live-check.mjs 30 baseline|nvenc|direct|nvenc60');
+const title=process.argv.includes('--gpu-direct')?'MasterRec - TikTok GPU Directo':'MasterRec - TikTok 9x16';
 const hwnd=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-  "$w=@(Get-Process -Name powershell | Where-Object MainWindowTitle -eq 'MasterRec - TikTok 9x16'); if ($w.Count -eq 1) {$w[0].MainWindowHandle.ToInt64()}"],
+  `$w=@(Get-Process -Name powershell | Where-Object MainWindowTitle -eq '${title}'); if ($w.Count -eq 1) {$w[0].MainWindowHandle.ToInt64()}`],
   {windowsHide:true,encoding:'utf8'}).trim();
-if (!/^[1-9]\d*$/.test(hwnd)) throw Error('Se necesita exactamente una ventana abierta de MasterRec - TikTok 9x16.');
+if (!/^[1-9]\d*$/.test(hwnd)) throw Error('Se necesita exactamente una ventana abierta de '+title+'.');
 const encode=mode!=='baseline';
 const rate=mode==='nvenc60'?60:30;
 const capture=mode==='direct'?30:60;

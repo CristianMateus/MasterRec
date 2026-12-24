@@ -21,6 +21,7 @@ import { detectVirtualCamera, hasVirtualCamera, openVirtualCamera } from './virt
 import { closeTts, prepareTts, synthesize, ttsInfo } from './tts.mjs';
 import { fetchFollowerPhoto } from './follower-photo.mjs';
 import { analyzeFile, gpuSample, stopGpu, measureWindow } from './stream-diagnostics.mjs';
+import { openGpuProjector } from './gpu-projector.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
@@ -68,6 +69,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/diagnostics.mjs': ['diagnostics.mjs', 'text/javascript'],
   '/device-frames.mjs': ['device-frames.mjs', 'text/javascript'],
   '/local-recorder.mjs': ['local-recorder.mjs', 'text/javascript'],
+  '/clip-watch.mjs': ['clip-watch.mjs', 'text/javascript'],
   '/voice.mjs': ['voice.mjs', 'text/javascript'],
   '/voice-processor.mjs': ['voice-processor.mjs', 'text/javascript'],
   '/project-store.mjs': ['project-store.mjs', 'text/javascript'], '/soundboard.mjs': ['soundboard.mjs', 'text/javascript'],
@@ -113,6 +115,7 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/stream-tools-state.mjs': ['stream-tools-state.mjs', 'text/javascript'],
   '/text-to-speech.mjs': ['text-to-speech.mjs', 'text/javascript'],
   '/camera-frames.mjs': ['camera-frames.mjs', 'text/javascript'],
+  '/gpu-window.mjs': ['gpu-window.mjs', 'text/javascript'],
   '/background-music.mjs': ['background-music.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
@@ -578,7 +581,7 @@ async function stop(session) {
 }
 
 let projectorHost;
-function openProjectorHost({ id, width, inset, border }) {
+function openProjectorHost({ id, width, inset, border, direct }) {
   if (process.platform !== 'win32' || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) ||
       ![720, 1080].includes(width) || !Number.isInteger(inset) || inset < 0 || inset > 512 ||
       !Number.isInteger(border) || border < 0 || border > 64) throw new RequestError(400, 'Ventana incompatible.');
@@ -586,7 +589,8 @@ function openProjectorHost({ id, width, inset, border }) {
   return new Promise((resolve, reject) => {
     const child = projectorHost = spawn(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'vertical-window.ps1'),
-        id, String(width), String(inset), String(border)], { windowsHide: true, stdio: ['ignore','pipe','ignore'] });
+        id, String(width), String(inset), String(border)], { windowsHide: true, stdio: ['ignore','pipe','ignore'],
+          env:{...process.env,MASTERREC_DIRECT:direct===true?'1':'0'} });
     const fail = () => reject(new RequestError(503, 'Windows no pudo preparar la ventana sin bordes.'));
     const timeout = setTimeout(() => { fail(); child.kill(); }, 12000);
     let message = '';
@@ -624,6 +628,42 @@ const server = createServer(async (req, res) => {
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
     if (route === '/api/diagnostics/gpu' && req.method === 'GET') return json(res,200,{load:gpuSample()});
+    if (route === '/api/gpu-window' && req.method === 'POST') {
+      const {width,id} = JSON.parse((await body(req,256)).toString());
+      if (process.platform !== 'win32' || ![720,1080].includes(width) || typeof id !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(id)) throw new RequestError(400,'Ventana GPU incompatible.');
+      if (projectorHost) throw new RequestError(409,'Cierra la ventana anterior y vuelve a intentar.');
+      if (!existsSync(join(dirname(bundled),'ffplay.exe'))) throw new RequestError(503,'Falta FFplay. Usa TikTok sin bordes.');
+      const child = projectorHost = openGpuProjector(dirname(bundled),id,width);
+      child.once('close',()=>{ if (projectorHost===child) projectorHost=null; });
+      return json(res,200,{ok:true});
+    }
+    if (route === '/api/gpu-frame' && req.method === 'POST') {
+      const child = projectorHost, params = new URLSearchParams(query);
+      if (!child?.nativeId || child.nativeId!==params.get('id') || child.killed || child.exitCode!==null)
+        throw new RequestError(409,'Se cerró TikTok GPU. Puedes volver a abrirlo o usar TikTok sin bordes.');
+      if (params.get('stop')==='1') {
+        child.kill();
+        return res.writeHead(204).end();
+      }
+      if (params.get('seq')!==String(child.sequence) || child.writing)
+        throw new RequestError(409,'Secuencia GPU interrumpida.');
+      child.writing=true;
+      try {
+        const packet = await body(req,4*1024*1024);
+        // Prime once with three frames so the player can keep time across small
+        // fluctuations in the encoder and local HTTP transfer.
+        if (child.sequence < 2) (child.prefill ??= []).push(packet);
+        else {
+          const block = child.prefill ? Buffer.concat([...child.prefill,packet]) : packet;
+          child.prefill=null;
+          await new Promise((resolve,reject)=>child.stdin.write(block,error=>error?reject(error):resolve()));
+        }
+        child.sequence++;
+        child.lastWrite=Date.now();
+        return json(res,200,{ready:!!child.gpu,measurable:!!child.hwnd});
+      } finally { child.writing=false; }
+    }
     if (route === '/api/diagnostics/window' && req.method === 'POST') {
       if (!projectorHost?.pid || !available) throw new RequestError(409,'Abre TikTok sin bordes en esta sesión.');
       try { return json(res,200,await measureWindow(projectorHost,ffmpeg,res)); }
@@ -646,11 +686,13 @@ const server = createServer(async (req, res) => {
     if (route==='/api/projector-sample' && req.method==='POST') {
       const sample=JSON.parse((await body(req,512)).toString());
       const tag={format:'vertical'};
-      if (['scene','missing','blocked'].includes(sample.event)) log.record('projector_'+sample.event,tag);
+      if (['clip_before','clip_after','clip_ready','clip_cold','clip_stop','clip_failed'].includes(sample.event)) {
+        log.record(sample.event,{...tag,frames:sample.frames, fps:sample.fps, gap:sample.gap,pauses:sample.pauses});
+      } else if (['scene','missing','blocked'].includes(sample.event)) log.record('projector_'+sample.event,tag);
       else if (Number.isFinite(sample.fps)) {
         log.record('projector_rate',{...tag,fps:sample.fps,gap:sample.gap,pauses:sample.pauses});
         if (Number.isSafeInteger(sample.dropped) && sample.dropped>0) log.record('projector_drops',{...tag,dropped:sample.dropped});
-        log.record('projector_paint',{...tag,fps:sample.paints});
+        log.record(sample.native===true?'projector_gpu':'projector_paint',{...tag,fps:sample.paints});
         for (const fps of (Array.isArray(sample.inputs)?sample.inputs:[]).filter(Number.isFinite).slice(0,4))
           log.record('projector_input',{...tag,fps});
       }
@@ -877,6 +919,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   stopGpu();
+  if (projectorHost?.nativeId) projectorHost.kill();
   closeTts();
   server.close();
   for (const session of sessions.values()) {

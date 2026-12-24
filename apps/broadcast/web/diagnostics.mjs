@@ -9,7 +9,8 @@ export function advice(run) {
   const low = series => mean(series)<29;
   if (low(run.input)) notes.push('Revisa la capturadora y su frecuencia de entrada.');
   if (low(run.frames) || run.max>=100) notes.push('La composición tuvo bajones. Revisa las fuentes y las vistas previas.');
-  if (low(run.paint)) notes.push('La ventana se repinta lentamente. Comprueba que esté visible.');
+  if (low(run.paint)) notes.push(run.host?.native ? 'La entrega al reproductor GPU perdió ritmo.' :
+    'La ventana se repinta lentamente. Comprueba que esté visible.');
   if (low(run.h) || low(run.v)) notes.push('La grabación perdió ritmo. Compara con una sola salida y revisa el codificador.');
   if (run.gpu.some(n=>n>=90) || run.enc.some(n=>n>=90)) notes.push('Poco margen en la GPU. Cierra cargas gráficas innecesarias.');
   if (run.window && (run.window.holds || changes(run.window)<28)) notes.push('La captura de Windows detectó imágenes repetidas. Repite con movimiento continuo.');
@@ -24,6 +25,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
   const el=id=>document.querySelector('#diag-'+id);
   const dialog=document.querySelector('#diagnostics');
   const names=['Entrada USB','Composición','Repintados estimados','Mayor intervalo','Archivo horizontal','Archivo vertical','Pico GPU NVIDIA','Pico codificador','Cambios en Windows'];
+  names.push('Cámara virtual · 720p');
   const cells=names.map(name=>{
     const div=document.createElement('div'), value=document.createElement('strong');
     div.append(name,value);
@@ -31,7 +33,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     el('grid').append(div);
     return value;
   });
-  let run, clock, simulation, fileCheck, report='', fileReport='';
+  let run, clock, simulation, fileCheck, report='', fileReport='', clipReport='';
   const active=()=>!!clock;
   const streaming=()=>[...layouts.values()].some(isStreaming);
   const vertical=()=>layouts.get('vertical');
@@ -39,7 +41,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
   function render() {
     const r=run;
     const values=[rate(mean(r.input)), rate(mean(r.frames)),rate(mean(r.paint)),r.frames.length?r.max+' ms':'—',
-      rate(mean(r.h)),rate(mean(r.v)),peak(r.gpu),peak(r.enc),rate(changes(r.window))];
+      rate(mean(r.h)),rate(mean(r.v)),peak(r.gpu),peak(r.enc),rate(changes(r.window)),rate(mean(r.camera))];
     values.forEach((value,i)=>cells[i].textContent=value);
     el('scene').textContent=r.scene+' · '+Math.min(30,Math.floor((performance.now()-r.start)/1000))+' s · '+r.frames.length+' muestras de composición';
     return names.map((name,i)=>name+' · '+values[i]).join('\n');
@@ -47,7 +49,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
   function controls() {
     el('start').disabled=el('file').disabled=active() || !!fileCheck;
     el('stop').disabled=!active();
-    el('save').disabled=active() || !(report || fileReport);
+    el('save').disabled=active() || !(report || fileReport || clipReport);
     el('chat').disabled=el('voice').disabled=active();
   }
   function stop(reason='') {
@@ -62,16 +64,29 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     const stats=run.window;
     const message=[reason,advice(run),stats && ('Windows · '+stats.seconds+' s · pausas ≥ 100 ms, '+stats.holds+' · máximo '+stats.maxStill+' ms')].filter(Boolean).join(' ');
     el('advice').textContent=message;
-    report=[new Date().toLocaleString(),el('scene').textContent,summary,message].join('\n');
+    let comparison=run.camera.length?'Falta la medición de Windows para comparar.':'Para comparar, activa la cámara virtual antes de medir.';
+    if (stats && run.camera.length) {
+      comparison='Ventana a '+rate(changes(stats))+' con cambios y cámara a '+rate(mean(run.camera))+' sin repetir. '+
+        (stats.partial || run.camera.length<5 ? 'Muestra incompleta. Repite la comparación.' :
+        mean(run.camera)<28 ? 'La cámara no sostuvo 28 fps. Conserva la ventana si es estable.' :
+        stats.holds || changes(stats)<28 ? 'Prueba la cámara como fuente con el mismo movimiento.' :
+        'Ambas rutas mantienen el ritmo local. La ventana conserva la resolución elegida.');
+    }
+    el('compare').textContent=comparison;
+    report=[new Date().toLocaleString(),el('scene').textContent,summary,message,comparison].join('\n');
     controls();
   }
   function start() {
     const host=vertical()?.projector;
-    if (!host || host.window.closed) { el('advice').textContent='Abre TikTok sin bordes para medir la salida vertical.'; return; }
+    if (!host || host.window?.closed) { el('advice').textContent='Abre TikTok sin bordes o TikTok GPU para medir la salida vertical.'; return; }
+    if (host.native && !host.measurable) { el('advice').textContent='Espera a que TikTok GPU indique «Medición lista». Si tarda más de 30 s, vuelve a abrir la ventana.'; return; }
+    names[2]=host.native?'Entrega a TikTok GPU':'Repintados estimados';
+    cells[2].previousSibling.textContent=names[2];
     const simulate=el('chat').checked, voice=el('voice').checked;
     if ((simulate || voice) && streaming()) { el('advice').textContent='Desactiva el ensayo durante una transmisión.'; return; }
     const r=run={scene:scene()?.name,host,start:performance.now(),controller:new AbortController(),simulate,
-      input:[],frames:[],paint:[],h:[],v:[],gpu:[],enc:[],max:0};
+      input:[],frames:[],paint:[],h:[],v:[],gpu:[],enc:[],camera:[],max:0};
+    el('compare').textContent=vertical().cameraSession?'Comparando ambas salidas…':'Para comparar, activa la cámara virtual antes de medir.';
     const signal=r.controller.signal;
     if (host.ready) request('diagnostics/window','POST',{},signal).then(value=>r.window=value)
       .catch(()=>{r.error='No se pudo medir la captura de Windows.';});
@@ -81,10 +96,19 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
       chatWidget.rehearse(Array.from({length:5},(_,i)=>({name:'Prueba '+(i+1),message:'Ensayo local '+(++count),type:'tiktok',time:Date.now()})));
     },250);
     function tick() {
-      if (vertical()?.projector!==host || host.window.closed) return stop('Se cerró la ventana.');
+      if (vertical()?.projector!==host || host.window?.closed) return stop('Se cerró la ventana.');
       if ((simulate || voice) && streaming()) return stop('Ensayo detenido al transmitir.');
       const elapsed=performance.now()-r.start;
-      if (elapsed>=30000) return stop();
+      const cam=vertical()?.cameraSession;
+      if (elapsed>=1000 && elapsed<=21000 && !cam?.stopping && Number.isFinite(cam?.measuredFps)) r.camera.push(cam.measuredFps);
+      if (elapsed>=30000) {
+        if (host.ready && !r.window && !r.error && elapsed<38000) {
+          clearInterval(simulation);
+          el('advice').textContent='Esperando el resultado de Windows…';
+          return;
+        }
+        return stop();
+      }
       if (voice && elapsed>=(r.nextVoice??0)) {
         if (!tts.rehearse()) r.voiceSkipped=true;
         r.nextVoice=elapsed+6500;
@@ -137,13 +161,20 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
   };
   el('save').onclick=()=>{
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([[report,fileReport].filter(Boolean).join('\n\n')],{type:'text/plain'}));
+    a.href=URL.createObjectURL(new Blob([[report,clipReport,fileReport].filter(Boolean).join('\n\n')],{type:'text/plain'}));
     a.download='diagnostico-masterrec.txt';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   };
-  return {sample(host,inputs,now) {
-    if (!active() || host!==run.host || host.since<run.start) return;
+  return {clip({before,after,delay,ready,failed,stopping}) {
+    const describe=s=>rate(s.fps)+' · máximo '+s.gap+' ms';
+    const line=(stopping?'Detener clip':failed?'REC falló':'REC · '+(ready?'preparado':'sin preparar')+' · '+(delay??'>3000')+' ms')+
+      ' · antes '+describe(before)+' · después '+describe(after);
+    clipReport=stopping?[clipReport,line].filter(Boolean).join('\n'):line;
+    el('clip').textContent=clipReport;
+    controls();
+  },sample(host,inputs,now) {
+    if (!active() || host!==run.host || host.since<run.start || now-run.start>30000) return;
     run.frames.push(host.frames*1000/(now-host.since));
     run.paint.push(host.paints*1000/(now-host.since));
     if (inputs.length) run.input.push(Math.min(...inputs));

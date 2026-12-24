@@ -554,7 +554,8 @@
             </button>
             <span class="camera-status" role="status"></span>
             <button class="vertical-window" type="button" aria-pressed="false" title="Abrir la composición limpia para capturarla en TikTok LIVE Studio">Ventana vertical</button>
-            <button class="clean-window" type="button" hidden>TikTok sin bordes</button>
+            <button class="clean-window" type="button" hidden title="Salida recomendada para PS5 a 1080p y 30 fps">TikTok sin bordes</button>
+            <button class="gpu-window" type="button" hidden title="Presentación directa sin recompresión. Mayús + clic para usar FFplay con Direct3D 11.">TikTok GPU · Beta</button>
             <button class="close-window" type="button" hidden>Cerrar ventana</button>
             <button class="camera-check" type="button">Comprobar OBS</button>
           </div>
@@ -863,6 +864,8 @@
     <p id="diag-scene"></p>
     <section id="diag-grid"></section>
     <p id="diag-advice" role="status">Inicia la medición y mueve la cámara del juego.</p>
+    <p id="diag-clip">Al grabar un clip vertical, aquí se comparan los 3 segundos anteriores y posteriores al clic.</p>
+    <small id="diag-compare">Para comparar salidas, activa también la cámara virtual antes de medir. Se compara el movimiento de la ventana con la entrega al dispositivo de cámara.</small>
     <div class="actions"><button id="diag-start" class="primary">Medir 30 s</button>
       <button id="diag-stop" disabled>Terminar</button><button id="diag-save" disabled>Guardar informe</button></div>
     <details><summary>Ensayo de chat y voz</summary>

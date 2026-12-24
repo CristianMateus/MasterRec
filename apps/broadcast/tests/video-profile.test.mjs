@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureBitrate, displayVideo, framePeriod, keyframeFrames, previewStride, previewDue, programFps } from '../web/video-profile.mjs';
+import { captureBitrate, displayVideo, framePeriod, keyframeFrames, previewStride, previewDue, programFps, projectorDeadline } from '../web/video-profile.mjs';
+
+test('vertical projector tracks display refresh without periodic stalls or bursts', () => {
+  for (const hz of [59.94, 60, 75, 120, 144]) {
+    let due = framePeriod;
+    const times = [];
+    for (let i = 0; i < hz * 60; i++) {
+      const refresh = i * 1000 / hz;
+      const deadline = projectorDeadline(due, refresh, !times.length);
+      if (deadline === null) continue;
+      times.push(refresh);
+      due = deadline + framePeriod;
+    }
+    assert.ok(Math.abs(times.length - 1800) <= 4, hz + ' Hz: ' + times.length);
+    assert.ok(times.slice(1).every((t,i) => t - times[i] < 42 && t - times[i] > 20));
+  }
+  assert.equal(projectorDeadline(100, 180, false), 180);
+  assert.equal(projectorDeadline(100, 96, true), 96);
+  assert.equal(projectorDeadline(100, 80, true), null);
+});
 
 test('display capture, production clock and FFmpeg share the 30 fps profile', () => {
   assert.equal(programFps, 30);

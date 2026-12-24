@@ -1,10 +1,14 @@
-export async function createCameraEncoder() {
+export async function createCameraEncoder(projectorWidth) {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
   const config = {
     codec: 'avc1.420020', width: 720, height: 1280, framerate: 30, bitrate: 6500000,
     bitrateMode: 'constant', latencyMode: 'realtime', hardwareAcceleration: 'prefer-hardware',
     avc: { format: 'annexb' }
   };
+  if (projectorWidth) Object.assign(config, {
+    codec: 'avc1.4d0028', width: projectorWidth, height: projectorWidth*16/9,
+    bitrate: projectorWidth===1080 ? 24000000 : 12000000, avc:{format:'avc'}
+  });
   try {
     const support = await VideoEncoder.isConfigSupported(config);
     if (!support.supported) return null;

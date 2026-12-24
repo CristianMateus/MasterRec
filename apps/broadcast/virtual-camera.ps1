@@ -113,8 +113,10 @@ public static class MasterRecCamera
     private static void PublishFrames(Stream input, MemoryMappedViewAccessor queue, int frameLength, int slotSize, bool buffered)
     {
         // Fragmented MP4 can deliver several captured frames together.
-        int bufferDepth = buffered ? 18 : 5;
-        int prefill = buffered ? 11 : 3;
+        // Leave room for bursts from the decoder on both sides of the target.
+        // Two more frames of startup reserve at 30 Hz cost about 67 ms.
+        int bufferDepth = buffered ? 18 : 10;
+        int prefill = buffered ? 11 : 5;
         // The view stays open for this loop. Copy each frame in bulk to avoid marshalling every byte.
         IntPtr view = IntPtr.Add(queue.SafeMemoryMappedViewHandle.DangerousGetHandle(), checked((int)queue.PointerOffset));
         var sync = new object();

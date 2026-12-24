@@ -46,6 +46,8 @@ public static class VerticalWindow {
         }, IntPtr.Zero);
         if (child == IntPtr.Zero) throw new Exception();
         var nameTag = Environment.GetEnvironmentVariable("MASTERREC_TEST_PROJECTOR") == "1" ? "MasterRec - Ensayo aislado" : "MasterRec - TikTok 9x16";
+        if (Environment.GetEnvironmentVariable("MASTERREC_DIRECT") == "1" && nameTag == "MasterRec - TikTok 9x16")
+            nameTag = "MasterRec - TikTok GPU Directo";
         using (var form = new CaptureForm { Text = nameTag, FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual, Location = new Point(0,0), ClientSize = new Size(width,width*16/9) })
         using (var timer = new Timer { Interval = 250 }) {

@@ -63,6 +63,44 @@ try {
   await quick.locator('button').first().click();
   assert.deepEqual(await levels(), [79,0,0]);
   await waitForWaves([false,true]);
+  // Simulate losing just the HDMI audio while both video and local monitoring remain enabled.
+  await p.evaluate(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = descriptor => descriptor.name === 'microphone' ?
+      Promise.resolve({ state: 'granted' }) : query(descriptor);
+    window.cardVideo = captureCalls[0].getVideoTracks()[0];
+    window.reopened = [];
+    navigator.mediaDevices.getUserMedia = async options => {
+      if (options.video !== false) return open(options);
+      if (window.inputBusy) throw new DOMException('Entrada ocupada', 'NotReadableError');
+      if (options.audio.deviceId.exact !== 'card-audio') throw Error('Unexpected audio device');
+      const ctx = new AudioContext();
+      const tone = ctx.createOscillator();
+      const dest = ctx.createMediaStreamDestination();
+      tone.connect(dest);
+      tone.start();
+      reopened.push(dest.stream.getAudioTracks()[0]);
+      return dest.stream;
+    };
+    const track = captureCalls[0].getAudioTracks()[0];
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+  });
+  await p.waitForFunction(() => reopened.length === 1 && captureCalls[0].getAudioTracks()[0] === reopened[0]);
+  await quick.scrollIntoViewIfNeeded();
+  await waitForWaves([false,true]);
+  await p.locator('.repair-audio').click();
+  await p.waitForFunction(() => reopened.length === 2 && reopened[0].readyState === 'ended');
+  assert.ok(await p.evaluate(() => cardVideo.readyState === 'live' && captureCalls[0].getVideoTracks()[0] === cardVideo &&
+    captureCalls[0].getAudioTracks().length === 1 && captureCalls[0].getAudioTracks()[0] === reopened[1]));
+  await p.evaluate(() => { window.inputBusy = true; });
+  await p.locator('.repair-audio').click();
+  await p.locator('.restart-control').filter({hasText:'Entrada ocupada'}).waitFor();
+  assert.ok(await p.evaluate(() => reopened[1].readyState === 'live' && cardVideo.readyState === 'live'));
+  assert.deepEqual(await levels(), [79,0,0]);
+  await quick.scrollIntoViewIfNeeded();
+  await waitForWaves([false,true]);
   assert.equal(await p.locator('.screen .audio-wave').count(), 0);
   for (const id of ['#music-volume', '#wheel-volume', '[data-tts-setting=volume]']) {
     assert.ok(await p.locator(id).evaluate(input => input.previousElementSibling.matches('canvas.audio-wave')));

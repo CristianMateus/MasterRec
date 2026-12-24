@@ -412,3 +412,81 @@ node apps/broadcast/tests/projector-live-check.mjs 30 nvenc60
 La prueba usa el identificador de la ventana de MasterRec. No captura el escritorio completo ni el audio. Descarta la salida localmente. El primer modo mide la captura de Windows con muestras reducidas a 90 × 160. Los demás codifican a 6 Mb/s en H.264 con NVENC a la resolución original. En orden, limitan captura y salida a 30, limitan captura a 60 y salida a 30, o limitan ambas a 60.
 
 Se excluye el primer segundo del análisis. Los modos con codificación comparan imágenes justo antes del codificador. `changesPerSecond` mide cambios visibles por segundo y `maxMs` el mayor tiempo sin cambio. Una imagen quieta, un rótulo animado o una repetición del juego afectan al resultado. Repite los modos en distinto orden con el mismo recorrido. Para comprobar la aplicación de TikTok hay que comparar con una grabación local de LIVE Studio. Aquí no se mide la subida ni el reproductor del espectador.
+
+## Inicio del clip vertical
+
+Al abrir TikTok sin bordes se prepara un codificador H.264 con un cuadro negro. Se conecta el audio solo al iniciar la grabación. Si WebCodecs no está disponible se conserva la alternativa MediaRecorder. Para evitar otra copia, el clip WebCodecs de igual resolución consume directamente el lienzo limpio mientras no tenga intro propia. Al cerrar la ventana continúa con su propio lienzo.
+
+Diagnóstico muestra los tres segundos anteriores y posteriores al clic, el tiempo hasta iniciar el grabador y una muestra al detenerlo. El tiempo de inicio no mide la llegada del primer cuadro a TikTok. La comparación local cuenta cambios visibles en la ventana y cuadros publicados sin duplicar en la cámara virtual de 720p. No equivale a medir lo que recibe LIVE Studio.
+
+Desde la raíz, con Node 24, Edge, Playwright y las herramientas FFmpeg del proyecto, ejecutar por separado
+
+```powershell
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/diagnostics-browser.mjs --clip
+node apps/broadcast/tests/diagnostics-browser.mjs --clip --camera
+node apps/broadcast/tests/diagnostics-browser.mjs --clip --native
+node apps/broadcast/tests/diagnostics-browser.mjs --clip --probe-existing
+node apps/broadcast/tests/recording-browser.mjs
+node apps/broadcast/tests/direction-browser.mjs
+```
+
+El ensayo PS5 usa movimiento sintético a 30 Hz, chat y voz en un perfil temporal. La cámara requiere el puente virtual disponible. La referencia nativa reproduce el archivo sintético con FFplay sin bordes al terminar. No compone en directo. La última variante de diagnóstico añade una segunda captura con NVENC de una ventana ya abierta, sin guardar esa señal. Es una prueba de carga adicional.
+
+En el ensayo con dos capturas se midieron 29,91 fps de composición y 29,89 fps de archivo, pero solo 24,91 cambios por segundo en la muestra parcial de Windows. No superó el umbral de 27. En dos ensayos con cámara faltó la medida concurrente de Windows. Queda pendiente validar la captura con movimiento continuo de la consola y el receptor de LIVE Studio.
+
+### Segunda verificación de ventana y cámara
+
+La cámara intenta entregar H.264 cuadro a cuadro con WebCodecs antes de recurrir a MP4. El puente guarda cinco cuadros iniciales en lugar de tres en el camino sin fragmentos MP4. La reserva adicional introduce unos 67 ms de latencia. El diagnóstico pone un límite de 27 segundos a la espera de FFmpeg y conserva las muestras parciales si se agota.
+
+Al repetir `--clip --camera` con movimiento sintético, la cámara pasó de 27,60 a 29,05 fps sin repetir entre ensayos. Windows midió 29,03 cambios por segundo y tres pausas de al menos 100 ms en el segundo. Con `--clip` solo, Windows midió 29,93 cambios por segundo y una pausa de 100 ms. El clip arrancó en 60 ms y su archivo mantuvo 30,00 fps. Son muestras individuales sometidas a carga variable.
+
+La prueba independiente `node apps/broadcast/tests/projector-live-check.mjs 30 direct --7700 --sample` midió 29,76 cambios por segundo en la ventana ya abierta sin clip. Para validar con la consola, mantener movimiento, pulsar Grabar clip en el formato vertical y comparar la sección de diagnóstico con el clip local. Repetir con la cámara virtual encendida antes de iniciar la medición. Los FPS de cámara cuentan publicaciones del puente. Los cambios de Windows dependen también del contenido.
+
+## Recuperar el audio de la capturadora
+
+En Fuentes, **Recuperar audio** abre solo la entrada configurada y conserva el vídeo y los niveles de Yo y Público. Si Windows rechaza la solicitud se mantiene la conexión anterior. Si falta el audio al restaurar la escena o termina la pista, Broadcast reintenta con permiso concedido y una entrada específica. También revisa entradas ausentes al cambiar los dispositivos. Una pista activa que recibe silencio requiere intervención manual para evitar reinicios durante pausas del juego.
+
+Desde la raíz ejecutar `node apps/broadcast/tests/quick-audio-browser.mjs` y `node --test apps/broadcast/tests/*.test.mjs`. El ensayo de Edge usa un tono sintético, verifica que no cambie la pista de vídeo y comprueba el monitor local con el público silenciado y la entrada ocupada. No comprueba la salida física de los audífonos.
+
+## Sincronización de TikTok sin bordes
+
+El reloj de salida apunta a 30 fps. La ventana elige el refresco cercano al plazo de cada cuadro y corrige gradualmente la diferencia con paneles de 59,94 Hz. Si falta un repintado, el temporizador de respaldo cubre ese cuadro y se vuelve a solicitar el siguiente repintado de inmediato. Con la ventana sin bordes lista se reduce a cinco por segundo la frecuencia de actualización de las previsualizaciones del editor. La resolución del programa se conserva.
+
+Verificar con `node --test apps/broadcast/tests/video-profile.test.mjs` y `node --test apps/broadcast/tests/*.test.mjs`. En Windows se puede medir la ventana con `node apps/broadcast/tests/projector-live-check.mjs 60 direct --7700 --sample`. Para contrastar el envío local se usó una prueba aparte de 60 segundos a 1080 × 1920 con gfxcapture, NVIDIA H.264, 7700 kb/s, GOP 60 y RTMP a 127.0.0.1. Se contaron cambios en el área del juego de ambas ventanas durante los últimos 59 segundos. Una zona inmóvil puede contar como pausa aunque se sigan presentando cuadros.
+
+Con la PS5 real y entrega directa de texturas a NVIDIA se recibieron 1800 cuadros. Hubo dos intervalos de al menos 100 ms sin cambios en MasterRec y nueve en la vista previa de LIVE Studio. El receptor FFmpeg informó un error de lectura al terminar la conexión. El envío local no mide la codificación interna de TikTok ni el servicio remoto. La comparación entre partidas con distinto movimiento no permite atribuir una mejora al cambio de reloj.
+
+## Pausas en la vista previa de LIVE Studio
+
+Con la ventana vertical abierta y ambas salidas en modo de grabación local, Broadcast prepara el codificador horizontal con un cuadro negro antes de arrancar los dos relojes de grabación. Si hay cuenta atrás, aprovecha ese intervalo. El audio se conecta al empezar. Las salidas de transmisión mantienen el arranque independiente.
+
+Para repetir el ensayo sintético en Windows con Edge y Playwright, ejecutar `node apps/broadcast/tests/diagnostics-browser.mjs` y repetir con `--instant` para omitir la cuenta atrás. Revisar los primeros 2,2 segundos de cada archivo además de la captura de Windows. El movimiento sintético no mide la entrada USB.
+
+Para localizar pausas periódicas en PS5 a 1080p30, comparar por separado la zona del juego en la ventana 9x16 y la vista previa de LIVE Studio. Mantener movimiento continuo y excluir el avatar y las alertas. Medir primero sin grabar. Después, con el LIVE apagado, comprobar una grabación local hecha por LIVE Studio. Una grabación de Broadcast solo permite verificar la señal anterior a la captura de TikTok. Un archivo con 30 marcas de tiempo por segundo puede contener imágenes repetidas.
+
+## TikTok GPU · Beta en Windows
+
+En vertical, cerrar la ventana anterior y elegir **TikTok GPU · Beta**. En LIVE Studio seleccionar **powershell.exe — MasterRec - TikTok GPU Directo** y pulsar **Aplicar**. Comprobar la parte inferior de la escena y el avatar antes de emitir. La ventana solo lleva vídeo. El audio se configura aparte.
+
+Broadcast conserva el lienzo limpio para grabar clips y transfiere la imagen completa a un lienzo de presentación en el siguiente refresco. Si el refresco se retrasa, conserva solo la última imagen disponible. Evita la codificación H.264 intermedia y su posterior decodificación. La aceleración efectiva depende de Edge, Windows y el controlador. El contador de presentación mide las transferencias al lienzo. Para medir lo que captura Windows, usar el diagnóstico con movimiento continuo. Comparar también con la vista previa de LIVE Studio bajo la misma carga.
+
+**Mayús + clic** en **TikTok GPU · Beta** conserva el reproductor anterior **ffplay.exe — MasterRec - TikTok GPU** con H.264 local y Direct3D 11. Para volver a la opción clásica cerrar la ventana GPU, abrir **TikTok sin bordes** y seleccionar **powershell.exe — MasterRec - TikTok 9x16**.
+
+La entrega al reproductor cuenta cuadros aceptados por la tubería. La medición de Windows cuenta cambios visibles y puede ser menor. Medir con movimiento continuo y mantener visible el programa. Hasta verificar el rendimiento del equipo se recomienda la ventana clásica. El modo nativo requiere capacidad para una codificación adicional y una presentación Direct3D 11.
+
+La captura de la ventana OpenGL en un monitor de 1080 píxeles de alto devolvía negro desde la fila 1080 hasta el final del lienzo vertical. Reiniciar Broadcast por completo para cargar el nuevo reproductor. Verificar con `node apps/broadcast/tests/gpu-bounds.mjs`. La prueba crea un patrón de dos colores y verifica mediante Windows Graphics Capture las dimensiones y el color a diez píxeles del borde inferior de ambas resoluciones.
+
+Desde la raíz, con Node 24, Edge, Playwright y FFmpeg del proyecto, ejecutar por separado:
+
+```powershell
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/diagnostics-browser.mjs --window-only
+node apps/broadcast/tests/diagnostics-browser.mjs --gpu --window-only
+node apps/broadcast/tests/diagnostics-browser.mjs --direct --window-only
+node apps/broadcast/tests/diagnostics-browser.mjs --direct --clip
+node apps/broadcast/tests/projector-live-check.mjs 60 direct --gpu-direct --7700 --sample
+node apps/broadcast/tests/diagnostics-browser.mjs --gpu --clip
+```
+
+La opción adicional `--hold` en modo `--window-only` deja la ventana de ensayo abierta 80 segundos antes de medir. La barra sintética sale del centro de la imagen una vez por recorrido. Para una comparación externa medir el cuadro completo y descartar pruebas con recorte central de esa barra. La simulación RTMP se limita a un receptor en la dirección de bucle local, sin iniciar un LIVE.

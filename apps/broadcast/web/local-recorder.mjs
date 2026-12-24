@@ -13,7 +13,7 @@ function element(id,...parts) {
   return new Blob([number(id),number(2**(7*width)+payload.size,width),payload]);
 }
 const uint=(id,value)=>element(id,number(value));
-export function header(width,height,description) {
+export function header(width,height,description,withAudio=true) {
   const rate=new DataView(new ArrayBuffer(8));
   rate.setFloat64(0,48000);
   const ebml=element(0x1a45dfa3,uint(0x4286,1),uint(0x42f7,1),uint(0x42f2,4),uint(0x42f3,8),
@@ -23,7 +23,7 @@ export function header(width,height,description) {
     element(0x63a2,description),uint(0x23e383,33333333),element(0xe0,uint(0xb0,width),uint(0xba,height)));
   const audio=element(0xae,uint(0xd7,2),uint(0x73c5,2),uint(0x83,2),element(0x86,'A_PCM/INT/LIT'),
     element(0xe1,element(0xb5,rate),uint(0x9f,2),uint(0x6264,16)));
-  return new Blob([ebml,bytes(0x18,0x53,0x80,0x67,0xff),info,element(0x1654ae6b,video,audio)]);
+  return new Blob([ebml,bytes(0x18,0x53,0x80,0x67,0xff),info,element(0x1654ae6b,video,withAudio?audio:'')]);
 }
 
 export function cluster(packets) {
@@ -46,15 +46,26 @@ export function cluster(packets) {
 }
 
 export async function localRecorder(canvas,audioTrack,bitrate) {
+  if (!stereo(audioTrack)) return null;
+  const recorder=await prepareRecorder(canvas,bitrate);
+  return recorder?.bindAudio(audioTrack) ?? null;
+}
+
+function stereo(track) {
+  const settings=track?.getSettings();
+  return settings?.sampleRate===48000 && settings.channelCount===2;
+}
+
+// The standby encoder only sees a black frame. Audio is attached after REC.
+export async function prepareRecorder(canvas,bitrate) {
   if (typeof VideoEncoder==='undefined' || typeof MediaStreamTrackProcessor==='undefined' ||
-      typeof AudioData==='undefined' || !audioTrack || audioTrack.getSettings().sampleRate!==48000 ||
-      audioTrack.getSettings().channelCount!==2) return null;
+      typeof AudioData==='undefined') return null;
   const {width,height}=canvas;
   const config={codec:'avc1.4d0028',width,height,bitrate,framerate:30,latencyMode:'realtime',
     hardwareAcceleration:'prefer-hardware',avc:{format:'avc'}};
   const recorder=new EventTarget();
   recorder.state='inactive';
-  let encoder, reader, description, start, failure, firstAudio, timer, audioLoop;
+  let encoder, reader, description, start, failure, firstAudio, timer, audioLoop, audioTrack;
   let lastKey=-Infinity, lastVideo=-1, packets=[], sentHeader=false, closed=false;
   const fail=error=>{
     failure??=error;
@@ -77,6 +88,11 @@ export async function localRecorder(canvas,audioTrack,bitrate) {
     if (encoder && encoder.state!=='closed') encoder.close();
   }
   recorder.close=close;
+  recorder.bindAudio=track=>{
+    if (closed || failure || !stereo(track)) { close(); return null; }
+    audioTrack=track;
+    return recorder;
+  };
   try {
     if (!(await VideoEncoder.isConfigSupported(config)).supported) return null;
     encoder=new VideoEncoder({error:fail,output(chunk,meta){
@@ -101,13 +117,13 @@ export async function localRecorder(canvas,audioTrack,bitrate) {
     } finally { clearTimeout(timeout); }
     if (!description || failure) throw Error('Sin configuración H.264');
   } catch { close(); return null; }
-  recorder.requestFrame=()=>{
+  recorder.requestFrame=(source=canvas)=>{
     if (recorder.state!=='recording' || failure) return;
     try {
       if (encoder.encodeQueueSize>8) throw Error('El codificador local se saturó.');
       const timestamp=Math.round((performance.now()-start)*1000);
       const keyFrame=timestamp-lastKey>=1000000;
-      const frame=new VideoFrame(canvas,{timestamp});
+      const frame=new VideoFrame(source,{timestamp});
       try { encoder.encode(frame,{keyFrame}); } finally { frame.close(); }
       if (keyFrame) lastKey=timestamp;
     } catch (error) { fail(error); }
