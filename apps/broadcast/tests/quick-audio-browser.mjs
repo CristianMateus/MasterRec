@@ -63,6 +63,13 @@ try {
   await quick.locator('button').first().click();
   assert.deepEqual(await levels(), [79,0,0]);
   await waitForWaves([false,true]);
+  await quick.locator('.card-public').click();
+  assert.deepEqual(await levels(), [79,33,33]);
+  await quick.locator('input').first().fill('0');
+  await quick.locator('.card-public').click();
+  assert.deepEqual(await levels(), [79,79,79]);
+  await quick.locator('input').first().fill('33');
+  await quick.locator('button').first().click();
   // Simulate losing just the HDMI audio while both video and local monitoring remain enabled.
   await p.evaluate(() => {
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

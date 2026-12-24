@@ -225,6 +225,19 @@ En **Fuentes → Añadir fuente**, busca un tipo, archivo o fuente de otra escen
 
 La cinta separa los mensajes con puntos y los repite de forma continua. Cambia entre horizontal y vertical en **Composición de fuentes** para elegir dirección, velocidad y estilo, o para pausar y reanudar cada formato. Arrastra la cinta para moverla y ajusta su altura para cambiar el tamaño de letra. El texto publicado se comparte entre los dos formatos de la escena. Los borradores se descartan al cerrar.
 
+## Sonido de PS5 y chat de Kick
+
+En **Audio · Yo y público**, la fila **Yo** controla los audífonos. **Público** envía la entrada a las mezclas donde participa la fuente. Si está en Mudo o al 0 %, **Conectar sonido al público** conserva la escucha local y reactiva el envío. Si el nivel público estaba al 0 %, toma el nivel local o el 70 % si ambos estaban a cero. Comprueba el medidor y que la capturadora esté incluida en el formato que emites. Si también falta audio en tus audífonos, usa **Recuperar audio** en la fuente para volver a abrir su entrada configurada.
+
+### Vincular Kick directamente
+
+1. En Chrome o Edge abre la página de extensiones. Recarga la extensión local de la carpeta `apps/broadcast/tab-extension` o usa **Cargar descomprimida** si es la primera vez. La versión 1.5.0 añade permiso para el chat emergente de Kick. Recarga las pestañas y vuelve a vincular otros lectores si hace falta.
+2. Abre el chat emergente de tu canal en `https://kick.com/popout/canal/chat` y espera a que cargue. En **Stream Tools → Encuesta por chat → Vincular Kick** o **Sonidos y música → Texto a voz → Kick** pulsa **Copiar nuevo código**. Pégalo en la extensión en la pestaña de Kick antes de 90 s.
+3. Mantén la pestaña abierta al final del chat. Comprueba que un comentario nuevo aparezca en **Kick · Chat y encuestas** y en **Texto a voz**. Activa la lectura automática solo si quieres que los mensajes aptos suenen al aire. Evita duplicar Kick en Social Stream Ninja.
+4. Abre una encuesta con dos a seis opciones. Cada usuario puede votar una vez por plataforma escribiendo el número o `!voto 2`. Los votos se reciben con la voz desactivada y sin mostrar el widget de chat. Añade el widget de encuesta para mostrar los resultados en pantalla.
+
+La extensión lee nombres y texto visibles y los entrega a Broadcast local. El identificador del votante directo es el nombre visible. No verifica cuentas ni publica en Kick. Cambios de página, desplazamiento por el historial y ráfagas pueden causar omisiones o repeticiones. El enlace de TikTok funciona aparte. Para usar Social Stream Ninja como alternativa, deja la aplicación abierta, activa **Send chat messages to API server** y vincula el ID del Dock. La conexión al servidor por sí sola no confirma que llegue Kick.
+
 ## Texto a voz
 
 El widget **Chat combinado** solo hace falta si quieres mostrar mensajes en pantalla. Puedes usar la voz sin añadirlo. En **Sonidos y música → Texto a voz → Voz**, elige **Clásica** o **Clara** (voces robóticas de eSpeak NG en español latino) o **Ald** (español de México). Prueba **Escuchar en privado** con «Sí», «Hi» y «Host prueba». La selección queda en el perfil. La voz Clásica se selecciona inicialmente si está disponible. Las palabras cortas aisladas se articulan más despacio. Un diccionario adapta términos del chat como «hi», «host», «stream» y «raid» al habla en español sin cambiar el texto en pantalla. Otros anglicismos pueden requerir escribir su pronunciación.

@@ -12,19 +12,20 @@ export function createTabFocus() {
     entry?.finish?.(false);
     entry?.wake?.();
   }
-  function studio({ action, id, music = false, tiktok = false }) {
+  function studio({ action, id, music = false, tiktok = false, kick = false }) {
     expire();
     if (action === 'pair' && entries.size < 128) {
       const code = randomUUID(), id = randomUUID();
-      if (music && tiktok) return {};
-      entries.set(id, { code, music: music === true, tiktok: tiktok === true, until: Date.now() + 90000 });
+      if ([music,tiktok,kick].filter(Boolean).length>1) return {};
+      entries.set(id, { code, music: music === true, tiktok: tiktok === true, kick: kick === true, until: Date.now() + 90000 });
       return { id, code };
     }
     const entry = entries.get(id);
     if (action === 'release') remove(id);
     if (!entry?.key || action === 'release') return { ready: false };
-    if (['focus','song','chat'].includes(action)) {
-      if (entry.music !== (action === 'song') || entry.tiktok !== (action === 'chat')) return { ready: false };
+    if (['focus','song','chat','kick-chat'].includes(action)) {
+      if (entry.music !== (action === 'song') || entry.tiktok !== (action === 'chat') ||
+          entry.kick !== (action === 'kick-chat')) return { ready: false };
       entry.finish?.(false);
       return new Promise(resolve => {
         const serial = entry.serial = randomUUID();
@@ -34,7 +35,7 @@ export function createTabFocus() {
           clearTimeout(timeout);
           delete entry.serial;
           delete entry.finish;
-          if (entry.tiktok) resolve({ ready: true, ok, events: payload ?? [], ...(stats && { stats }) });
+          if (entry.tiktok || entry.kick) resolve({ ready: true, ok, events: payload ?? [], ...(stats && { stats }) });
           else resolve(entry.music ? { ready: true, ok, song: payload ?? null } : { ready: true, ok });
         }
         entry.finish = finish;
@@ -43,11 +44,11 @@ export function createTabFocus() {
     }
     return { ready: true };
   }
-  function extension({ action, code, keys, key, serial, ok, music, song, tiktok, events, stats }, origin, res) {
+  function extension({ action, code, keys, key, serial, ok, music, song, tiktok, kick, events, stats }, origin, res) {
     expire();
     if (action === 'claim' && typeof code === 'string') {
       const entry = [...entries.values()].find(item => item.code === code);
-      if (!entry || entry.music !== (music === true) || entry.tiktok !== (tiktok === true)) return {};
+      if (!entry || entry.music !== (music === true) || entry.tiktok !== (tiktok === true) || entry.kick !== (kick === true)) return {};
       delete entry.code;
       entry.key = randomUUID();
       entry.origin = origin;
@@ -57,7 +58,7 @@ export function createTabFocus() {
     const owned = [...entries.values()].filter(item => item.origin === origin && item.key);
     if (action === 'ack') {
       const entry = owned.find(item => item.key === key && item.serial === serial);
-      if (entry?.tiktok) {
+      if (entry?.tiktok || entry?.kick) {
         const counters = {};
         for (const field of ['viewers','likes']) {
           const n = stats?.[field];
@@ -65,8 +66,8 @@ export function createTabFocus() {
         }
         const clean = (str, n) => typeof str === 'string' ? str.slice(0,n) : '';
         entry.finish?.(ok === true, ok === true && Array.isArray(events) ? events.slice(0,12).map(e => ({
-          name: clean(e?.name,48), message: clean(e?.message,250), follow: e?.follow === true
-        })) : [], ok === true && stats ? counters : undefined);
+          name: clean(e?.name,48), message: clean(e?.message,250), follow: entry.tiktok && e?.follow === true
+        })) : [], entry.tiktok && ok === true && stats ? counters : undefined);
       } else if (entry?.music) {
         const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0,120) : '';
         const title = clean(song?.title);

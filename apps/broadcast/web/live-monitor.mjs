@@ -1,9 +1,11 @@
-export function liveMonitor(request, receive, report) {
-  const el = id => document.querySelector('#live-' + id);
+export function liveMonitor(request, receive, report, platform='tiktok') {
+  const kick=platform==='kick';
+  const el = id => document.querySelector((kick?'#kick-':'#live-') + id);
   const status = el('info'), code = el('code'), recent = el('recent');
-  const send = (action, id) => request('tab-focus','POST',{action,id,tiktok:true});
+  const send = (action, id) => request('tab-focus','POST',{action:kick && action==='chat'?'kick-chat':action,id,[platform]:true});
   let link, timer;
   function counters(data = {}) {
+    if (kick) return;
     report(data);
     const text = 'Espectadores · ' + (data.viewers ?? 'sin dato') + '   |   Likes · ' + (data.likes ?? 'sin dato');
     if (el('stats').textContent !== text) el('stats').textContent = text;
@@ -68,7 +70,7 @@ export function liveMonitor(request, receive, report) {
       if (!token) throw Error();
       link = {id,expires:Date.now()+90000,count:0,failures:0};
       code.hidden = el('unlink').disabled = false;
-      code.value = 'MR-LIVE-' + location.port + '-' + token;
+      code.value = (kick?'MR-KICK-':'MR-LIVE-') + location.port + '-' + token;
       code.select();
       status.textContent = 'Pega el código en la extensión antes de 90 s.';
       void navigator.clipboard?.writeText(code.value).catch(() => {});
@@ -77,7 +79,7 @@ export function liveMonitor(request, receive, report) {
     finally { el('pair').disabled = false; }
   };
   el('unlink').onclick = () => disconnect();
-  el('test').onclick = () => show('Ensayo local · ¡Hola, chat! (solo monitor)');
+  if (!kick) el('test').onclick = () => show('Ensayo local · ¡Hola, chat! (solo monitor)');
   window.addEventListener('pagehide', () => disconnect());
   return () => !!link?.connected;
 }

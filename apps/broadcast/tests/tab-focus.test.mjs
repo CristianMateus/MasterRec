@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createTabFocus } from '../tab-focus.mjs';
 
+test('Kick tiene enlace propio y no acepta seguidores ni estadísticas de TikTok',async()=>{
+  const {studio,extension}=createTabFocus();
+  const {id,code}=studio({action:'pair',kick:true});
+  assert.deepEqual(extension({action:'claim',code,tiktok:true},'ext'),{});
+  const {key}=extension({action:'claim',code,kick:true},'ext');
+  assert.ok(key);
+  assert.equal(studio({action:'chat',id}).ready,false);
+  const result=studio({action:'kick-chat',id});
+  const {requests}=await extension({action:'wait',keys:[key]},'ext',new EventEmitter());
+  extension({action:'ack',...requests[0],ok:true,events:[{name:'Demo',message:'!voto 2',follow:true}],stats:{likes:10}},'ext');
+  assert.deepEqual(await result,{ready:true,ok:true,events:[{name:'Demo',message:'!voto 2',follow:false}]});
+  studio({action:'release',id});
+});
+
 test('music pairing is opt-in and isolated from focus, limits metadata and rejects other origins', async () => {
   const { studio, extension } = createTabFocus();
   const { code, id } = studio({ action: 'pair', music: true });

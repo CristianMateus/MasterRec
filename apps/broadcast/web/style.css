@@ -667,6 +667,12 @@ input[type="range"] { padding: 0; accent-color: var(--accent); }
 .mix-pair { display: grid; gap: 5px; min-width: 0; padding-block: 8px; border-bottom: 1px solid var(--line); }
 .mixer-row .mix-pair { grid-column: 1 / -1; border: 0; }
 .mix-pair strong { overflow-wrap: anywhere; }
+.mix-pair small { color: #ffd29a; }
+#kick-monitor { margin-block: 8px; padding-block: 5px; border-bottom: 1px solid var(--line); }
+#kick-monitor summary { cursor:pointer; color:var(--accent); font-weight:700; }
+#kick-monitor p, #kick-recent { font-size:.85rem; margin-block:8px; }
+#kick-recent { max-height:10rem; overflow:auto; overflow-wrap:anywhere; }
+#kick-code { width:100%; }
 .mix-line { display: grid; grid-template-columns: 47px minmax(40px,1fr) 38px 72px; align-items: center; gap: 5px; font-size: .79rem; }
 .mixer-row .mix-line span { grid-column: auto; }
 .mix-line input { min-width: 0; width: 100%; padding: 0; margin: 0; accent-color: var(--accent); }

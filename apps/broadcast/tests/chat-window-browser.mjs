@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const folder = await mkdtemp(join(tmpdir(), 'masterrec-chat-'));
@@ -103,7 +104,72 @@ try {
     })));
     assert.equal((await response).status(),200);
     assert.deepEqual(errors,[]);
-  } else assert.equal(voice.length,0);
+  } else {
+    assert.equal(voice.length,0);
+    const pop=await browser.newPage();
+    await pop.route('https://kick.com/**',route=>route.fulfill({contentType:'text/html',
+      body:'<div id="chatroom-messages"><div data-index="0"><button title="Antes">Antes</button><span class="chat-entry-content">2</span></div></div>'}));
+    await pop.goto('https://kick.com/popout/ensayo/chat');
+    await pop.evaluate(()=>{
+      window.chrome.runtime={id:'test',onMessage:{addListener(fn){window.reader=fn;}}};
+    });
+    await pop.addScriptTag({path:fileURLToPath(new URL('../tab-extension/kick.js',import.meta.url))});
+    const read=()=>pop.evaluate(()=>{let result; reader({readKick:'test'},{id:'test'},data=>result=data);return result.events;});
+    assert.deepEqual(await read(),[]);
+    await p.route('**/api/tab-focus',async(route)=>{
+      const {action,kick}=route.request().postDataJSON();
+      if (!kick) return route.fallback();
+      return route.fulfill({json:action==='pair'?{id:'kick',code:'abc'}:
+        {ready:true,ok:true,events:action==='kick-chat'?await read():[]}});
+    });
+    await p.evaluate(()=>{
+      document.querySelector('#poll-question').value='Juego';
+      document.querySelector('#poll-options').value='Uno\nDos';
+      document.querySelector('#poll-toggle').click();
+      document.querySelector('#tools-kick').click();
+      document.querySelector('#kick-pair').click();
+    });
+    await p.waitForFunction(()=>document.querySelector('#kick-info').textContent.includes('Pestaña conectada'));
+    await pop.evaluate(()=>{
+      document.querySelector('.chat-entry-content').textContent='1';
+      document.querySelector('#chatroom-messages').insertAdjacentHTML('beforeend',
+        '<div data-chat-entry><button class="inline font-bold">Antes</button><span class="font-normal">!voto 2</span></div>'+
+        '<div data-index="2"><button title="Otra">Otra</button><span class="break-all">Mensaje de Kick</span></div>');
+    });
+    await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Mensaje de Kick'));
+    assert.match(await p.textContent('#poll-status'),/1 voto/);
+    assert.equal(await p.locator('#kick-recent li').count(),3);
+    assert.match(await p.textContent('#live-info'),/Pestaña conectada/);
+    await p.evaluate(()=>document.querySelector('#kick-unlink').click());
+    await p.route('**/api/chat/protect',route=>route.fulfill({json:{value:'test'}}));
+    await p.evaluate(()=>{
+      window.WebSocket=class extends EventTarget {
+        constructor(url) {
+          super();
+          window.relay=this;
+          this.url=url;
+          queueMicrotask(()=>this.dispatchEvent(new Event('open')));
+        }
+        close() {}
+      };
+      document.querySelector('#chat-session').value='https://socialstream.ninja/dock.html?session=localtest&server2';
+      document.querySelector('#chat-form').requestSubmit();
+    });
+    await p.waitForFunction(()=>window.relay);
+    assert.equal(await p.evaluate(()=>window.relay.url),'wss://io.socialstream.ninja/join/localtest/4');
+    const status=()=>p.textContent('#chat-status');
+    const deliver=data=>p.evaluate(data=>window.relay.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)})),data);
+    assert.match(await status(),/sin datos/);
+    await deliver({action:'ping'});
+    assert.match(await status(),/Llegan datos/);
+    await deliver({type:'youtube',chatname:'Test',chatmessage:'Otro canal'});
+    assert.match(await status(),/otras fuentes/);
+    const kick={type:'kickapi',chatname:'Demo',chatmessage:'Prueba de Kick'};
+    await deliver({action:'content',value:JSON.stringify({overlayNinja:JSON.stringify(kick)})});
+    assert.match(await status(),/se recibieron mensajes de Kick/);
+    await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Prueba de Kick'));
+    assert.deepEqual(errors,[]);
+  }
 } finally {
   await browser?.close();
   server.kill();

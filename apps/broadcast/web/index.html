@@ -405,8 +405,9 @@
             <button type="button" class="primary" id="poll-toggle" disabled>Abrir votación</button>
             <button type="button" id="poll-clear" disabled>Quitar de pantalla</button>
             <button type="button" id="tools-chat">Configurar chat</button>
+            <button type="button" id="tools-kick">Vincular Kick</button>
           </div>
-          <p>Para votar, escribe el número de la opción o <code>!voto 1</code>.</p>
+          <p>Kick y los demás chats conectados votan con el número de la opción o <code>!voto 1</code>. Un voto por usuario y plataforma.</p>
           <p id="poll-status" role="status"></p>
         </section>
         <section>
@@ -476,6 +477,7 @@
       <h3>Chat combinado</h3>
       <div class="actions">
         <button type="button" id="tts-tiktok">TikTok LIVE · extensión MasterRec</button>
+        <button type="button" id="tts-kick">Kick · extensión MasterRec</button>
         <button type="button" id="tts-chat-configure">Social Stream Ninja · opcional</button>
       </div>
       <small>Si ya vinculaste TikTok con la extensión, sus mensajes llegan aquí. Usa una sola conexión por plataforma.</small>
@@ -646,6 +648,15 @@
         <button type="button" id="surprise-fire">Lanzar ahora</button>
         <button type="button" id="surprise-end" hidden>Terminar reto</button>
         <p id="surprise-info"></p>
+      </details>
+      <details id="kick-monitor"><summary>Kick · Chat y encuestas</summary>
+        <p>Abre el chat emergente de tu canal en kick.com/popout/canal/chat y pega el código en la extensión MasterRec 1.5. Recarga la pestaña si acabas de actualizar la extensión.</p>
+        <p>Los comentarios nuevos llegan a Texto a voz y a la encuesta abierta. Desactiva Kick en Social Stream Ninja para evitar duplicados.</p>
+        <button type="button" id="kick-pair">Copiar nuevo código</button>
+        <button type="button" id="kick-unlink" disabled>Desconectar</button>
+        <input id="kick-code" aria-label="Código de Kick" readonly hidden>
+        <p id="kick-info" role="status">Desconectado</p>
+        <ol id="kick-recent"></ol>
       </details>
       <details id="live-monitor"><summary>TikTok LIVE · experimental</summary>
         <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia la pestaña y pega el código en MasterRec 1.4. Lee comentarios, avisos de seguidores y contadores compatibles. Evita duplicar TikTok en Social Stream Ninja. Si falta un dato, ajusta la meta a mano.</p>
@@ -891,8 +902,8 @@
       <label>Enlace del Dock o ID de sesión de Social Stream Ninja
         <input id="chat-session" type="password" maxlength="2048" spellcheck="false" autocomplete="off" required>
       </label>
-      <p>En Social Stream Ninja, activa el acceso del Dock y el envío de mensajes mediante el servidor API. Abre allí los chats de tus plataformas.</p>
-      <p><a href="https://socialstream.ninja/docs/local-websocket-server-guide" target="_blank" rel="noopener noreferrer">Guía de conexión de Social Stream Ninja</a></p>
+      <p>Deja Social Stream Ninja abierto y con Service Active en ON. En Settings busca «Send chat messages to API server» y actívalo. Copia el ID del Dock de esa sesión y pulsa Guardar y conectar.</p>
+      <p>Para probar Kick, escribe un mensaje nuevo en su chat. Vista de prueba solo muestra ejemplos locales. <a href="https://socialstream.ninja/docs/sessions-passwords-relay-modes" target="_blank" rel="noopener noreferrer">Guía de conexión</a></p>
       <div class="actions">
         <button id="chat-disconnect" type="button">Desconectar</button>
         <button id="chat-demo" type="button" aria-pressed="false">Vista de prueba</button>

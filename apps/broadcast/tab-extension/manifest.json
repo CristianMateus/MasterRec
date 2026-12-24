@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "MasterRec · Enfocar pestaña",
-  "description": "Multimedia, Ahora suena y comentarios visibles de TikTok LIVE para Broadcast.",
-  "version": "1.4.1",
+  "description": "Multimedia, Ahora suena y comentarios visibles de Kick y TikTok LIVE para Broadcast.",
+  "version": "1.5.0",
   "minimum_chrome_version": "110",
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1/*"],
   "content_scripts": [
+    { "matches": ["https://kick.com/popout/*/chat*", "https://kick.com/*/popout/*/chat*"], "js": ["kick.js"] },
     { "matches": ["https://www.tiktok.com/@*/live*"], "js": ["tiktok.js"] },
     { "matches": ["https://music.youtube.com/*"], "js": ["music.js"], "run_at": "document_start" }
   ],

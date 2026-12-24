@@ -1,7 +1,7 @@
 // Store only the link, tab ID and mode. Song metadata is never persisted.
 const links = new Map();
 const listeners = new Map();
-const channel = item => item.tiktok ? 'chat' : item.music ? 'music' : 'focus';
+const channel = item => item.kick ? 'kick' : item.tiktok ? 'chat' : item.music ? 'music' : 'focus';
 async function send(port, data, signal) {
   const response = await fetch('http://127.0.0.1:' + port + '/tab-link', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -56,8 +56,8 @@ async function listen(port, group, signal) {
       for (const { key, serial } of requests ?? []) {
         const item = links.get(key);
         if (!item || signal.aborted) continue;
-        if (item.tiktok) {
-          const data = await chrome.tabs.sendMessage(item.tabId, { readLive: key }, { frameId: 0 }).catch(() => null);
+        if (item.tiktok || item.kick) {
+          const data = await chrome.tabs.sendMessage(item.tabId, item.kick ? {readKick:key} : { readLive: key }, { frameId: 0 }).catch(() => null);
           await send(port, { action: 'ack', key, serial, ok: !!data, events: data?.events, stats: data?.stats }, signal);
         } else if (item.music) {
           const data = await chrome.tabs.sendMessage(item.tabId, 'song', { frameId: 0 }).catch(() => null);
@@ -71,7 +71,7 @@ async function listen(port, group, signal) {
       if (signal.aborted) return;
       // Keep the original tab and key through a transient local transport failure.
       retryUntil ||= Date.now() + 40000;
-      if (Date.now() < retryUntil && keys.some(key => links.get(key)?.music || links.get(key)?.tiktok)) {
+      if (Date.now() < retryUntil && keys.some(key => links.get(key)?.music || links.get(key)?.tiktok || links.get(key)?.kick)) {
         await new Promise(resolve => setTimeout(resolve, 400));
         continue;
       }
@@ -95,20 +95,21 @@ async function waitForReader(tabId) {
   return false;
 }
 chrome.runtime.onMessage.addListener(({ code, tabId }, sender, respond) => {
-  const match = /^MR-(MUSIC-|LIVE-)?(\d{1,5})-([a-f0-9-]{36})$/.exec(code);
+  const match = /^MR-(MUSIC-|LIVE-|KICK-)?(\d{1,5})-([a-f0-9-]{36})$/.exec(code);
   if (sender.id !== chrome.runtime.id || !Number.isInteger(tabId)) return;
   if (!match || !+match[2] || +match[2] > 65535) {
     respond('invalid');
     return;
   }
   const port = +match[2];
-  const music = match[1] === 'MUSIC-', tiktok = match[1] === 'LIVE-';
+  const music = match[1] === 'MUSIC-', tiktok = match[1] === 'LIVE-', kick = match[1] === 'KICK-';
   ready.then(async () => {
     if (music && !await waitForReader(tabId)) return respond('reader');
     if (tiktok && !await chrome.tabs.sendMessage(tabId, 'live-ready', { frameId: 0 }).catch(() => false)) return respond('live');
-    const { key } = await send(port, { action: 'claim', code: match[3], music, tiktok }, AbortSignal.timeout(6000));
+    if (kick && !await chrome.tabs.sendMessage(tabId, 'kick-ready', { frameId: 0 }).catch(() => false)) return respond('kick');
+    const { key } = await send(port, { action: 'claim', code: match[3], music, tiktok, kick }, AbortSignal.timeout(6000));
     if (!key) return respond('expired');
-    links.set(key, { port, tabId, music, tiktok });
+    links.set(key, { port, tabId, music, tiktok, kick });
     await chrome.storage.session.set({ links: [...links] });
     restart();
     respond(true);

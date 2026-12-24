@@ -19,6 +19,7 @@ form.onsubmit = async event => {
     const result = await chrome.runtime.sendMessage({ code, tabId: tab.id });
     if (result !== true) {
       const errors = {
+        kick: 'Abre el chat emergente en kick.com/popout/canal/chat. Recarga la extensión y la pestaña, y espera a que aparezca el chat.',
         live: 'Abre www.tiktok.com/@usuario/live y recarga la pestaña. Comprueba el permiso de la extensión.',
         invalid: 'El código está incompleto o tiene otro formato. Cópialo de nuevo desde Broadcast.',
         reader: 'El lector no responde. En music.youtube.com, permite que la extensión lea este sitio y recarga la pestaña. El código no se ha usado.',

@@ -36,6 +36,7 @@ export function createTextToSpeech({ request, getAudio, save }) {
     if (available) void request('tts/prepare','POST',{style:settings.style}).catch(()=>{});
   }
   document.querySelector('#live-pair').addEventListener('click',warm);
+  document.querySelector('#kick-pair').addEventListener('click',warm);
   panel.addEventListener('toggle',()=>{ if (panel.open) warm(); });
   voice.onchange = () => {
     settings.style = voice.value;

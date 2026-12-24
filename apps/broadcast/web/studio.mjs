@@ -525,6 +525,7 @@ const multimedia = createMultimedia({
   }
 });
 const liveConnected = liveMonitor(request, chatWidget.live, liveGoals.report);
+const kickConnected = liveMonitor(request, chatWidget.kick, null, 'kick');
 const newsSubtitle = $('#news-subtitle');
 newsSubtitle.addEventListener('input', queueSave);
 const previewIntro = introPreview();
@@ -724,6 +725,11 @@ const direction = createDirection({
 });
 $('#chat-configure').addEventListener('click', () => chatWidget.open());
 $('#tts-chat-configure').addEventListener('click', () => chatWidget.open());
+for (const button of [$('#tts-kick'),$('#tools-kick')]) button.onclick=()=>{
+  $('#kick-monitor').open=true;
+  $('[data-jump="preview-controls"]').click();
+  $('#kick-monitor summary').focus();
+};
 $('#tts-tiktok').addEventListener('click', () => {
   $('#live-monitor').open = true;
   $('[data-jump="preview-controls"]').click();
@@ -1519,7 +1525,7 @@ for (const button of document.querySelectorAll('[data-add]')) {
     }
     if (kind === 'chat') {
       addSource({ kind, name: 'Chat combinado' }, formats);
-      if (!chatWidget.serialize() && !liveConnected()) chatWidget.open();
+      if (!chatWidget.serialize() && !liveConnected() && !kickConnected()) chatWidget.open();
       return;
     }
     if (kind === 'avatar') {
@@ -2077,6 +2083,25 @@ function inputControls(source, change, controls, quick) {
     });
     line.append(label, slider, value, toggle);
     group.append(audioWave(() => source.meter, () => active() ? Number(slider.value) / 100 : 0), line);
+  }
+  if (source.kind==='device') {
+    const hint=document.createElement('small');
+    const send=document.createElement('button');
+    send.type='button';
+    send.className='card-public';
+    send.textContent='Conectar sonido al público';
+    send.onclick=()=>{
+      if (!source.level) change('level',Math.min(100,source.monitorLevel || 70));
+      change('audible',true);
+    };
+    controls.push(()=>{
+      const muted=!source.audible || !source.level;
+      const local=listening(source,source) && (source.monitorLevel ?? source.level)>0;
+      hint.textContent=local ? 'Solo tú escuchas esta entrada. El público no recibe su sonido.' :
+        'El sonido de esta entrada está silenciado para el público.';
+      hint.hidden=send.hidden=!muted;
+    });
+    group.append(hint,send);
   }
   return group;
 }

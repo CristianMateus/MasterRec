@@ -50,9 +50,14 @@ function getSession(value) {
 function readMessage(data) {
   if (typeof data !== 'string' || data.length > 64_000) return null;
   try {
-    const payload = JSON.parse(data);
-    const content = payload?.action === 'content' ? payload.value : payload;
-    const item = payload?.overlayNinja ?? (typeof content === 'string' ? JSON.parse(content) : content);
+    let item = JSON.parse(data);
+    // Relay payloads can wrap the original chat object as JSON text.
+    for (let depth=0; depth<4; depth++) {
+      if (typeof item==='string') item=JSON.parse(item);
+      else if (item?.overlayNinja!=null) item=item.overlayNinja;
+      else if (item?.action==='content') item=item.value;
+      else break;
+    }
     const incoming = typeof item?.type === 'string' ? item.type.toLowerCase() : '';
     if (!/^[a-z0-9_-]{1,32}$/.test(incoming) || item.hasDonation) return null;
     const type = Object.hasOwn(aliases, incoming) ? aliases[incoming] : incoming;
@@ -169,18 +174,30 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   function connect() {
     report('Conectando con Social Stream Ninja…');
     const client = new WebSocket(`${relay}/join/${session}/4`);
+    let received=false, kick=false;
     socket = client;
     connectionDeadline = setTimeout(() => client.close(), 12000);
     client.addEventListener('open', () => {
       if (socket !== client) return;
       clearTimeout(connectionDeadline);
       delay = 1000;
-      report('Conectado al servidor · esperando mensajes.');
+      report('Servidor conectado · aún sin datos del chat. Comprueba el envío al servidor API en Social Stream Ninja.');
     });
     client.addEventListener('message', event => {
       if (socket !== client) return;
       const item = receive(readMessage(event.data));
-      if (item) report(item.follower ? 'Recibiendo eventos de Social Stream Ninja.' : 'Recibiendo mensajes de Social Stream Ninja.');
+      if (!item) {
+        if (!received) report('Llegan datos del servidor, pero aún no se ha reconocido ningún mensaje de chat.');
+        return;
+      }
+      if (item.follower) {
+        if (!received) report('Llegan avisos de seguidores · esperando mensajes de chat.');
+        return;
+      }
+      received=true;
+      if (item.type==='kick') kick=true;
+      report(kick ? 'Chat conectado · se recibieron mensajes de Kick.' :
+        'Llegan mensajes de otras fuentes · aún sin mensajes de Kick.');
     });
     client.addEventListener('close', () => {
       if (socket !== client) return;
@@ -267,6 +284,9 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     live({name, message, follow}) {
       return receive(readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,
         textonly:true,event:follow ? 'follow' : undefined})));
+    },
+    kick({name,message}) {
+      return receive(readMessage(JSON.stringify({type:'kick',chatname:name,chatmessage:message,textonly:true})));
     },
     open() { if (!dialog.open) dialog.showModal(); },
     serialize: () => encrypted,
