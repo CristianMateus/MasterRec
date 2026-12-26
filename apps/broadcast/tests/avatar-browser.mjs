@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setEffects } from '../../avatar-screen/effects-benchmark.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const folder = await mkdtemp(join(tmpdir(), 'masterrec-avatar-'));
@@ -51,6 +52,14 @@ try {
   assert.equal(context.pages().length, 1);
   const page = await context.newPage();
   await page.addInitScript(() => {
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('track', ({ track }) => {
+          if (track.kind === 'video') window.avatarReceiver = this;
+        });
+      }
+    };
     const play = HTMLVideoElement.prototype.play;
     HTMLVideoElement.prototype.play = function (...args) {
       if (this.srcObject instanceof MediaStream) window.avatarVideo = this;
@@ -151,7 +160,14 @@ try {
     event: 'like', data: { totalLikeCount: ++total }
   })), 100);
   try {
-    await verifyCapture(avatar, page);
+    if (process.env.AVATAR_COMPARE === '1') {
+      for (const enabled of [false, true]) {
+        await setEffects(avatar, enabled);
+        await verifyCapture(avatar, page, enabled ? 'on' : 'off');
+      }
+    } else {
+      await verifyCapture(avatar, page);
+    }
     assert.ok(parseInt(await page.textContent('#avatar-likes')) > 1100);
     assert.equal(await avatar.textContent('#active-form'), 'Azul');
   } finally {
@@ -285,7 +301,7 @@ try {
   for (const child of children) child.kill();
 }
 
-async function verifyCapture(avatar, page) {
+async function verifyCapture(avatar, page, effects = 'default') {
   const opened = avatar.waitForEvent('popup');
   await avatar.click('#avatar-window');
   const capture = await opened;
@@ -310,6 +326,8 @@ async function verifyCapture(avatar, page) {
     const error = local.reduce((sum, value, i) => sum + Math.abs(value - remote[i]), 0) / local.length;
     assert.ok(local.filter((v, i) => i % 4 === 0 && v > 210).length > 100);
     assert.ok(error < 10, format + ' mismatch: ' + error);
+    const program = page.locator('[data-format="' + (width > height ? 'horizontal' : 'vertical') + '"] .program-canvas');
+    const firstProgram = await program.evaluate(sample);
     const counters = async () => {
       const stats = [...(await window.avatarPeer.getStats()).values()];
       const out = stats.find(s => s.type === 'outbound-rtp');
@@ -318,16 +336,26 @@ async function verifyCapture(avatar, page) {
     };
     const before = await avatar.evaluate(counters);
     const metrics = await video.evaluate(async v => {
-      const start = performance.now();
-      const frames = v.getVideoPlaybackQuality().totalVideoFrames;
+      // The video feeds a canvas, not the DOM. Edge can report all decoded
+      // frames as dropped by the video element even while drawImage works.
+      const inbound = async () => {
+        const stats = await window.avatarReceiver.getStats();
+        return [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'video');
+      };
+      const initial = await inbound();
       await new Promise(resolve => setTimeout(resolve, 20000));
-      return { width: v.videoWidth, height: v.videoHeight,
-        fps: (v.getVideoPlaybackQuality().totalVideoFrames - frames) * 1000 / (performance.now() - start) };
+      const final = await inbound();
+      const seconds = (final.timestamp - initial.timestamp) / 1000;
+      const decoded = final.framesDecoded - initial.framesDecoded;
+      return { width: v.videoWidth, height: v.videoHeight, decoded,
+        dropped: final.framesDropped - initial.framesDropped, decodedFps: decoded / seconds };
     });
     const after = await avatar.evaluate(counters);
-    console.log(format, { error, ...metrics, sent: after.sent - before.sent,
+    console.log(format, effects, { error, ...metrics, sent: after.sent - before.sent,
       source: after.source - before.source, limitation: after.limitation });
-    assert.ok(metrics.fps >= 28);
+    assert.ok(metrics.decodedFps >= 28, format + ' ' + effects + ' decoding');
+    assert.notDeepEqual(await video.evaluate(sample), remote, 'Frozen avatar input');
+    assert.notDeepEqual(await program.evaluate(sample), firstProgram, 'Frozen program in ' + format);
   }
   await capture.close();
   await avatar.selectOption('#capture-format', 'landscape');

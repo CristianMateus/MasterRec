@@ -198,3 +198,27 @@ Pasaron 9 pruebas de Avatar Studio, 107 de Broadcast y la integración en Edge. 
 Con Azul y seis piezas en vertical a 1080 × 1920 durante 60 s, A06 dio 30,00 cambios/s y p95 de 33,5 ms. A07 con lotes de 100 ms dio 29,97 cambios/s y GPU global media de 29,93 %. Con lotes de 250 ms y 2017 mensajes sintéticos en pares se midieron 1800 cambios, 29,99 cambios/s, p95 de 33,4 ms, máximo de 50,1 ms y cero pausas ≥100 ms. GPU global media de 28,21 % frente al 25,33 % de A06 en otra sesión. La carga global no permite aislar el coste de TikFinity.
 
 En Broadcast con tráfico sintético de 10 eventos/s y ventanas de 20 s, el receptor pasó de 29,64 a 30,00 FPS en horizontal y de 30,00 a 29,94 en vertical. La prueba mide el enlace directo local. Sigue pendiente S01 con hardware físico y gameplay.
+
+## A08 · Comparación de efectos y regresión
+
+A07 aprobada. Ejecutar desde la raíz en una sesión nueva de PowerShell con Edge, Node 24, Playwright disponible por módulo o PLAYWRIGHT_PATH y FFmpeg/FFprobe de Potaje Clipper. Usar los perfiles desechables de las pruebas y correr cada comando por separado para evitar interferencias.
+
+```powershell
+$env:AVATAR_COMPARE = '1'
+$env:AVATAR_BENCHMARK = 'bunuelo-celestial'
+$env:AVATAR_POWER = '5'
+$env:AVATAR_ACCESSORIES = '1'
+$env:AVATAR_TIKFINITY = '1'
+node --test apps/avatar-screen/*.test.mjs
+node apps/broadcast/tests/avatar-browser.mjs
+node --test apps/broadcast/tests/*.test.mjs
+node apps/broadcast/tests/direction-browser.mjs
+node apps/broadcast/tests/episodes-browser.mjs
+node apps/broadcast/tests/workspace-browser.mjs
+```
+
+El comparador fija Azul en manual y cambia aura, partículas y rayos desde el editor. Avatar Capture usa seis accesorios y demo. Por orientación se miden 60 s sin efectos y otros 60 s con ellos. Se cuentan cambios visibles en una muestra del lienzo a 1/12 de cada dimensión. La prueba informa las cuatro series antes de comprobar el umbral de regresión de 29,5 cambios/s y cero pausas de al menos 100 ms. Revisar también maxTickGap, el intervalo máximo entre muestras del navegador. Para GPU, ejecutar en paralelo `nvidia-smi --query-gpu=timestamp,utilization.gpu --format=csv,noheader,nounits -l 1` y cruzar la hora local con los límites UTC de cada tramo. La carga es global.
+
+El enlace directo mantiene sus propios accesorios y fondo de prueba. Tras 5 s de adaptación mide 20 s por combinación. El vídeo de entrada alimenta al compositor sin insertarse en la página. Edge puede marcar todos sus cuadros como descartados para presentación. Por eso se consulta framesDecoded y framesDropped del receptor WebRTC y se comprueban cambios de píxeles en la entrada y el programa correspondiente. La cadencia de decodificación no mide la presentación del monitor. El umbral histórico de 28 FPS del enlace detecta regresiones grandes. Revisar las cifras frente al objetivo de 30 FPS.
+
+Los resultados de A08 se conservan en el plan local. La integración de Realización comprueba ambos formatos, grabaciones sintéticas y continuidad del programa retenido. S01 sigue pendiente de validación física. El ensayo no utiliza PS5, TikFinity real ni una emisión pública.

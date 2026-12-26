@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { sceneLayerOrder } from "./scene.mjs";
+import { setEffects } from "./effects-benchmark.mjs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright");
 const order = sceneLayerOrder(["carpet", "avatar", "text"]);
@@ -251,7 +252,6 @@ async function benchmarkCapture(page, capture, canvas, character) {
     await page.selectOption("#power-mode", "form:" + process.env.AVATAR_POWER);
   }
   await page.click("#demo");
-  await capture.setViewportSize({ width: 405, height: 720 });
   let stream, events = 0;
   if (process.env.AVATAR_TIKFINITY === "1") {
     const [socket] = await mockTikfinity(page);
@@ -260,35 +260,27 @@ async function benchmarkCapture(page, capture, canvas, character) {
     })), 20);
     stream.unref();
   }
-  await capture.waitForTimeout(2000);
-  const metrics = await canvas.evaluate(async source => {
-    const sample = document.createElement("canvas");
-    sample.width = 90;
-    sample.height = 160;
-    const ctx = sample.getContext("2d", { willReadFrequently: true });
-    const changes = [];
-    let previous;
-    const start = performance.now();
-    while (performance.now() - start < 60000) {
-      const now = await new Promise(requestAnimationFrame);
-      ctx.drawImage(source, 0, 0, sample.width, sample.height);
-      const pixels = new Uint32Array(ctx.getImageData(0, 0, sample.width, sample.height).data.buffer);
-      if (!previous || pixels.some((pixel, i) => pixel !== previous[i])) changes.push(now);
-      previous = pixels;
+  try {
+    if (process.env.AVATAR_COMPARE === "1") {
+      const runs = [];
+      for (const format of ["landscape", "portrait"]) {
+        await page.selectOption("#capture-format", format);
+        for (const enabled of [false, true]) {
+          await setEffects(page, enabled);
+          runs.push(await measureMotion(capture, canvas, format, enabled ? "on" : "off"));
+        }
+      }
+      // Report every case before failing, including pauses in the sampling clock.
+      for (const run of runs) {
+        assert.ok(run.fps >= 29.5 && run.pauses === 0, run.format + " " + run.label + " cadence");
+      }
+    } else {
+      await measureMotion(capture, canvas, "portrait", character);
     }
-    const gaps = changes.slice(1).map((t, i) => t - changes[i]).sort((a, b) => a - b);
-    return {
-      width: source.width, height: source.height, changes: changes.length,
-      fps: gaps.length * 1000 / (changes.at(-1) - changes[0]),
-      p95: gaps[Math.ceil(gaps.length * .95) - 1], max: gaps.at(-1),
-      pauses: gaps.filter(gap => gap >= 100).length
-    };
-  }, undefined, { timeout: 70000 });
-  assert.deepEqual([metrics.width, metrics.height], [1080, 1920]);
-  assert.ok(metrics.changes > 1, "No visible motion in Avatar Capture");
-  console.log(character, metrics);
-  if (stream) {
+  } finally {
     clearInterval(stream);
+  }
+  if (stream) {
     await page.uncheck("#tikfinity");
     console.log("TikFinity messages", events);
     assert.ok(parseInt(await page.textContent("#like-count")) >= events / 2 - 10);
@@ -305,6 +297,42 @@ async function benchmarkCapture(page, capture, canvas, character) {
   await page.click("#demo");
   await page.uncheck("#keep-scene");
   await page.selectOption("#character", "route");
+}
+
+async function measureMotion(capture, canvas, format, label) {
+  const wide = format === "landscape";
+  await capture.setViewportSize(wide ? { width: 720, height: 405 } : { width: 405, height: 720 });
+  await capture.waitForTimeout(2000);
+  console.log("Start", format, label, new Date().toISOString());
+  const metrics = await canvas.evaluate(async source => {
+    const sample = document.createElement("canvas");
+    sample.width = source.width / 12;
+    sample.height = source.height / 12;
+    const ctx = sample.getContext("2d", { willReadFrequently: true });
+    const changes = [];
+    let previous, lastTick, maxTickGap = 0;
+    const start = performance.now();
+    while (performance.now() - start < 60000) {
+      const now = await new Promise(requestAnimationFrame);
+      if (lastTick !== undefined) maxTickGap = Math.max(maxTickGap, now - lastTick);
+      lastTick = now;
+      ctx.drawImage(source, 0, 0, sample.width, sample.height);
+      const pixels = new Uint32Array(ctx.getImageData(0, 0, sample.width, sample.height).data.buffer);
+      if (!previous || pixels.some((pixel, i) => pixel !== previous[i])) changes.push(now);
+      previous = pixels;
+    }
+    const gaps = changes.slice(1).map((t, i) => t - changes[i]).sort((a, b) => a - b);
+    return {
+      width: source.width, height: source.height, changes: changes.length,
+      fps: gaps.length * 1000 / (changes.at(-1) - changes[0]),
+      p95: gaps[Math.ceil(gaps.length * .95) - 1], max: gaps.at(-1),
+      pauses: gaps.filter(gap => gap >= 100).length, maxTickGap
+    };
+  }, undefined, { timeout: 70000 });
+  console.log("End", format, label, new Date().toISOString(), metrics);
+  assert.deepEqual([metrics.width, metrics.height], wide ? [1920, 1080] : [1080, 1920]);
+  assert.ok(metrics.changes > 1, "No visible motion in Avatar Capture");
+  return { format, label, ...metrics };
 }
 
 async function verifyForms(page) {
