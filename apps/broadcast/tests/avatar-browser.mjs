@@ -35,6 +35,12 @@ try {
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
   await context.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:2488') ? route.continue() : route.abort());
   await context.addInitScript(() => {
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(...args) {
+        super(...args);
+        window.avatarPeer = this;
+      }
+    };
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Test', 'NotAllowedError'); };
   });
   const avatar = await context.newPage();
@@ -42,6 +48,13 @@ try {
   await avatar.waitForTimeout(1000);
   assert.equal(context.pages().length, 1);
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    const play = HTMLVideoElement.prototype.play;
+    HTMLVideoElement.prototype.play = function (...args) {
+      if (this.srcObject instanceof MediaStream) window.avatarVideo = this;
+      return play.apply(this, args);
+    };
+  });
   await page.goto(broadcast);
   await page.waitForSelector('#scenes option', { state: 'attached' });
   await page.waitForSelector('#live-rail #avatar-controls[open]');
@@ -91,6 +104,44 @@ try {
   await page.waitForFunction(() => !document.querySelector('#avatar-keep').checked);
   await page.selectOption('#avatar-character','route');
   await avatar.waitForFunction(() => document.querySelector('#character').value === 'route');
+  const original = await avatar.inputValue('#background-choice');
+  await page.selectOption('#avatar-character', 'bunuelo-celestial');
+  await page.waitForSelector('#avatar-wings:checked');
+  await page.uncheck('#avatar-wings');
+  await avatar.waitForSelector('#celestial-wings:not(:checked)');
+  await avatar.uncheck('#celestial-halo');
+  await page.waitForSelector('#avatar-halo:not(:checked)');
+  await page.check('#avatar-halo');
+  await page.check('#avatar-wings');
+  await avatar.waitForSelector('#celestial-wings:checked');
+  await avatar.waitForSelector('#celestial-halo:checked');
+  await page.click('#avatar-power [data-power="99"]');
+  await avatar.waitForSelector('#like-count:text("99 / 100")');
+  await avatar.click('[data-power="1"]');
+  await page.waitForSelector('#avatar-likes:text("100 / 500 likes · Activo")');
+  await page.click('#avatar-power [data-power="1"]');
+  await avatar.waitForSelector('#like-count:text("101 / 500 likes · Active")');
+  await page.click('#avatar-power [data-power=reset]');
+  await avatar.waitForSelector('[data-power=transform]:enabled');
+  assert.equal(await avatar.textContent('#like-count'), '0 / 100 likes');
+  await page.click('#avatar-power [data-power=transform]');
+  await avatar.waitForSelector('#like-count:text("0 / 100 likes · Active")');
+  await page.selectOption('#avatar-mode', 'form:5');
+  await avatar.waitForFunction(() => document.querySelector('#power-mode').value === 'form:5');
+  await page.click('#avatar-power [data-power="1000"]');
+  await avatar.waitForSelector('#active-form:text("Azul")');
+  await avatar.selectOption('#power-mode', 'auto');
+  await page.waitForSelector('#avatar-form:text("Super Saiyajin Dios")');
+  await page.selectOption('#avatar-mode', 'form:5');
+  await avatar.waitForSelector('#active-form:text("Azul")');
+  await verifyCapture(avatar, page);
+  await avatar.click('[data-power=reset]');
+  await page.waitForSelector('#avatar-power [data-power=transform]:enabled');
+  await page.selectOption('#avatar-character', 'route');
+  await avatar.waitForFunction(id => document.querySelector('#background-choice').value === id, original);
+  assert.ok(original);
+  await avatar.waitForSelector('#scene-layer option[value=cheems]', { state: 'attached' });
+  await page.waitForSelector('#avatar-celestial', { state: 'hidden' });
   const loop = page.getByRole('button', { name: 'Celebrar en bucle' });
   await loop.click();
   await page.waitForSelector('#avatar-effects [aria-pressed=true]');
@@ -116,9 +167,13 @@ try {
   } else {
     assert.equal(await gaming.count(), 0);
   }
+  await avatar.selectOption('#character','bunuelo-celestial');
+  await page.waitForFunction(() => document.querySelector('#avatar-character').value === 'bunuelo-celestial');
   await page.getByRole('button', { name: 'Saludar una vez' }).click();
   await external.waitForSelector('[data-reaction=wave].is-playing');
   await page.waitForSelector('#avatar-stop:disabled');
+  await page.selectOption('#avatar-character','route');
+  await avatar.waitForFunction(() => document.querySelector('#character').value === 'route');
   for (const [name, kind] of [['Asentir', 'nod'], ['Negar', 'shake'], ['Saludar', 'wave']]) {
     await page.getByRole('button', { name: name + ' en bucle' }).click();
     await external.waitForSelector('[data-reaction=' + kind + '].is-playing');
@@ -173,12 +228,21 @@ try {
   await page.fill('#ep-create-name','Nuevo segmento');
   await page.fill('#ep-create-detail','Descripción privada');
   await page.click('#ep-confirm');
-  await page.selectOption('#ep-character','kilometro-12');
+  await page.selectOption('#ep-character','bunuelo-celestial');
   await page.uncheck('#ep-news');
+  await page.click('#ep-add');
+  await page.fill('#ep-create-name','Regreso');
+  await page.fill('#ep-create-detail','Volver a la calle');
+  await page.click('#ep-confirm');
+  await page.selectOption('#ep-character','kilometro-12');
   await page.click('#ep-prepare');
+  assert.equal(await avatar.inputValue('#character'), 'route');
   await page.click('#ep-next');
   await avatar.waitForFunction(() => document.querySelector('#character').value === 'potaje');
   assert.equal(await page.locator('#preview-controls #news-intro').count(), 0);
+  await page.click('#ep-next');
+  await avatar.waitForFunction(() => document.querySelector('#character').value === 'bunuelo-celestial');
+  await page.waitForFunction(() => document.querySelector('#avatar-character').value === 'bunuelo-celestial');
   await page.click('#ep-next');
   await avatar.waitForFunction(() => document.querySelector('#character').value === 'kilometro-12');
   await page.click('#ep-close');
@@ -196,4 +260,52 @@ try {
 } finally {
   await browser?.close();
   for (const child of children) child.kill();
+}
+
+async function verifyCapture(avatar, page) {
+  const opened = avatar.waitForEvent('popup');
+  await avatar.click('#avatar-window');
+  const capture = await opened;
+  const sample = source => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 96;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(source, 0, 0, 96, 96);
+    return Array.from(ctx.getImageData(0, 0, 96, 96).data);
+  };
+  const video = await page.evaluateHandle(() => window.avatarVideo);
+  for (const [format, width, height] of [['landscape', 1920, 1080], ['portrait', 1080, 1920]]) {
+    await avatar.selectOption('#capture-format', format);
+    const canvas = capture.locator('canvas').first();
+    assert.deepEqual(await canvas.evaluate(c => [c.width, c.height]), [width, height]);
+    await page.waitForFunction(wide => avatarVideo.readyState >= 2 &&
+      (avatarVideo.videoWidth > avatarVideo.videoHeight) === wide, width > height);
+    // Let the encoder adapt to the new aspect ratio before measuring steady state.
+    await page.waitForTimeout(5000);
+    const [local, remote] = await Promise.all([canvas.evaluate(sample), video.evaluate(sample)]);
+    const error = local.reduce((sum, value, i) => sum + Math.abs(value - remote[i]), 0) / local.length;
+    assert.ok(local.filter((v, i) => i % 4 === 0 && v > 210).length > 100);
+    assert.ok(error < 10, format + ' mismatch: ' + error);
+    const counters = async () => {
+      const stats = [...(await window.avatarPeer.getStats()).values()];
+      const out = stats.find(s => s.type === 'outbound-rtp');
+      return { sent: out.framesSent, source: stats.find(s => s.id === out.mediaSourceId)?.frames,
+        limitation: out.qualityLimitationReason };
+    };
+    const before = await avatar.evaluate(counters);
+    const metrics = await video.evaluate(async v => {
+      const start = performance.now();
+      const frames = v.getVideoPlaybackQuality().totalVideoFrames;
+      await new Promise(resolve => setTimeout(resolve, 20000));
+      return { width: v.videoWidth, height: v.videoHeight,
+        fps: (v.getVideoPlaybackQuality().totalVideoFrames - frames) * 1000 / (performance.now() - start) };
+    });
+    const after = await avatar.evaluate(counters);
+    console.log(format, { error, ...metrics, sent: after.sent - before.sent,
+      source: after.source - before.source, limitation: after.limitation });
+    assert.ok(metrics.fps >= 28);
+  }
+  await capture.close();
+  await avatar.selectOption('#capture-format', 'landscape');
 }

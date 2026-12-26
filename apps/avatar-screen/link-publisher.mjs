@@ -60,7 +60,9 @@ export function publishAvatar(canvasForBroadcast, controls) {
     });
     try {
       await peer.setRemoteDescription(offer);
-      item.stream = canvasForBroadcast().captureStream(30);
+      // Studio already paces this canvas at 30 Hz, including 60 Hz Capture.
+      // Sampling it with a second timer can miss adjacent late/on-time draws.
+      item.stream = canvasForBroadcast().captureStream();
       for (const track of item.stream.getVideoTracks()) peer.addTrack(track, item.stream);
       await peer.setLocalDescription(await peer.createAnswer());
       await waitForIce(peer);

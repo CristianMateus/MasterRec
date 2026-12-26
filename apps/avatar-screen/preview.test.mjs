@@ -52,7 +52,12 @@ try {
         queueMicrotask(() => this.onmessage({ data: { ...data, type } }));
       }
     };
-    window.sampleSecond = async () => {
+    window.sampleSecond = async character => {
+      if (character) {
+        const select = document.querySelector("#character");
+        select.value = character;
+        select.dispatchEvent(new Event("change"));
+      }
       counts = { renders: 0, faces: 0, hands: 0 };
       const classes = document.querySelector("#stage").classList;
       classes.toggle = (...args) => {
@@ -71,9 +76,10 @@ try {
   await probe.goto("http://127.0.0.1:24884/?broadcast=1", { waitUntil: "domcontentloaded", timeout: 30000 });
   await probe.waitForFunction(() => document.querySelector("#camera").textContent === "Disable camera", null, { polling: 50 });
   assert.deepEqual(await probe.evaluate(() => sampleSecond()), { renders: 30, faces: 20, hands: 10 });
+  assert.deepEqual(await probe.evaluate(() => sampleSecond("bunuelo-celestial")), { renders: 30, faces: 20, hands: 0 });
   assert.deepEqual(await probe.evaluate(() => {
     document.querySelector("#live-mode").click();
-    return sampleSecond();
+    return sampleSecond("route");
   }), { renders: 60, faces: 30, hands: 15 });
   await probe.close();
   const page = await context.newPage();
@@ -120,6 +126,9 @@ try {
   await page.click("#avatar-window");
   const capture = await opening;
   const canvas = capture.locator("canvas").first();
+  if (process.env.AVATAR_BENCHMARK) {
+    await benchmarkCapture(page, capture, canvas, process.env.AVATAR_BENCHMARK);
+  }
   await canvas.dblclick();
   await capture.waitForFunction(() => document.fullscreenElement);
   for (const [format, width, height] of [["landscape", 1280, 720], ["landscape", 1024, 768], ["portrait", 405, 720]]) {
@@ -140,6 +149,26 @@ try {
   await page.setViewportSize({ width: 375, height: 800 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await capture.close();
+  await page.selectOption("#character", "bunuelo-celestial");
+  await page.reload();
+  assert.equal(await page.inputValue("#character"), "bunuelo-celestial");
+  await page.selectOption("#capture-format", "portrait");
+  await verifyCelestial(page);
+  await page.uncheck("#celestial-wings");
+  await page.reload();
+  assert.equal(await page.isChecked("#celestial-wings"), false);
+  assert.equal(await page.isChecked("#celestial-halo"), true);
+  await page.check("#celestial-wings");
+  await page.uncheck("#celestial-halo");
+  await page.selectOption("#character", "route");
+  assert.ok(await page.isHidden("#celestial-controls"));
+  await page.selectOption("#character", "bunuelo-celestial");
+  assert.ok(await page.isChecked("#celestial-wings"));
+  assert.equal(await page.isChecked("#celestial-halo"), false);
+  await page.check("#celestial-halo");
+  await verifyForms(page);
+  await page.selectOption("#character", "route");
+  await verifyAccessories(page);
   const startup = page.waitForEvent('popup');
   await page.goto('http://127.0.0.1:24884/?pin-controls=1');
   const clean = await startup;
@@ -147,8 +176,218 @@ try {
   assert.equal(await clean.title(), 'Avatar Capture');
   assert.equal(await clean.locator('button,input,select').count(), 0);
   assert.equal(context.pages().length, 2);
+  await clean.close();
+  // Reproduce an old server that still passes /healthz but lacks a new module.
+  await page.route("**/likes.mjs", route => route.fulfill({ status: 404, body: "" }));
+  await page.goto("http://127.0.0.1:24884/?pin-controls=1&broadcast=1");
+  await page.waitForSelector("#startup-error");
+  await page.unroute("**/likes.mjs");
+  await page.reload();
+  await page.waitForSelector("#background-file:enabled", { state: "attached" });
+  assert.ok(await page.isHidden("#startup-error"));
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
   server.kill();
+}
+
+// Compare characters on the same plain scene. Sample canvas changes, not monitor presentation.
+async function benchmarkCapture(page, capture, canvas, character) {
+  await page.selectOption("#capture-format", "portrait");
+  await page.selectOption("#character", "robot");
+  await page.check("#keep-scene");
+  await page.selectOption("#character", character);
+  if (process.env.AVATAR_ACCESSORIES === "1") {
+    await page.click("#edit-accessories");
+    for (const key of ["glasses", "orbit", "angel", "devil"]) {
+      await page.selectOption("#piece", key);
+      await page.check("#piece-visible");
+    }
+    await page.click("#close-accessories");
+  }
+  if (/^[1-5]$/.test(process.env.AVATAR_POWER)) {
+    await page.selectOption("#power-mode", "form:" + process.env.AVATAR_POWER);
+  }
+  await page.click("#demo");
+  await capture.setViewportSize({ width: 405, height: 720 });
+  await capture.waitForTimeout(2000);
+  const metrics = await canvas.evaluate(async source => {
+    const sample = document.createElement("canvas");
+    sample.width = 90;
+    sample.height = 160;
+    const ctx = sample.getContext("2d", { willReadFrequently: true });
+    const changes = [];
+    let previous;
+    const start = performance.now();
+    while (performance.now() - start < 60000) {
+      const now = await new Promise(requestAnimationFrame);
+      ctx.drawImage(source, 0, 0, sample.width, sample.height);
+      const pixels = new Uint32Array(ctx.getImageData(0, 0, sample.width, sample.height).data.buffer);
+      if (!previous || pixels.some((pixel, i) => pixel !== previous[i])) changes.push(now);
+      previous = pixels;
+    }
+    const gaps = changes.slice(1).map((t, i) => t - changes[i]).sort((a, b) => a - b);
+    return {
+      width: source.width, height: source.height, changes: changes.length,
+      fps: gaps.length * 1000 / (changes.at(-1) - changes[0]),
+      p95: gaps[Math.ceil(gaps.length * .95) - 1], max: gaps.at(-1),
+      pauses: gaps.filter(gap => gap >= 100).length
+    };
+  }, undefined, { timeout: 70000 });
+  assert.deepEqual([metrics.width, metrics.height], [1080, 1920]);
+  assert.ok(metrics.changes > 1, "No visible motion in Avatar Capture");
+  console.log(character, metrics);
+  if (process.env.AVATAR_POWER) await page.click('[data-power="reset"]');
+  if (process.env.AVATAR_ACCESSORIES === "1") {
+    await page.click("#edit-accessories");
+    for (const key of ["glasses", "orbit", "angel", "devil"]) {
+      await page.selectOption("#piece", key);
+      await page.uncheck("#piece-visible");
+    }
+    await page.click("#close-accessories");
+  }
+  await page.click("#demo");
+  await page.uncheck("#keep-scene");
+  await page.selectOption("#character", "route");
+}
+
+async function verifyForms(page) {
+  await page.click("#power-settings summary");
+  await page.fill("#form-1-goal", "500");
+  await page.click("#power-save");
+  assert.match(await page.textContent("#power-status"), /increasing/);
+  for (let i = 1; i <= 5; i++) await page.fill("#form-" + i + "-goal", String(i * 25));
+  await page.uncheck("#form-4-aura");
+  await page.click("#power-save");
+  await page.click('[data-power="99"]');
+  assert.equal(await page.textContent("#active-form"), "Super Saiyajin Dios");
+  await page.uncheck("#celestial-wings");
+  await page.click('[data-power="1"]');
+  assert.equal(await page.textContent("#active-form"), "Super Saiyajin 4");
+  assert.ok(await page.isChecked("#celestial-wings"));
+  await page.uncheck("#celestial-halo");
+  await page.selectOption("#power-mode", "form:3");
+  await page.click('[data-power="1000"]');
+  assert.equal(await page.textContent("#active-form"), "Super Saiyajin Dios");
+  assert.ok(!await page.isChecked("#celestial-wings"));
+  await page.selectOption("#power-mode", "auto");
+  assert.equal(await page.textContent("#active-form"), "Azul");
+  await page.reload();
+  assert.equal(await page.inputValue("#power-mode"), "auto");
+  assert.equal(await page.inputValue("#form-1-goal"), "25");
+  assert.ok(!await page.isChecked("#form-4-aura"));
+  assert.ok(await page.isChecked("#form-3-aura"));
+  await page.selectOption("#power-mode", "form:4");
+  assert.ok(!await page.isChecked("#celestial-halo"));
+  await page.click('[data-power="reset"]');
+  assert.ok(await page.isChecked("#celestial-halo"));
+  assert.equal(await page.textContent("#like-count"), "0 / 25 likes");
+}
+
+async function verifyAccessories(page) {
+  await page.click("#edit-accessories");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.check("#keep-scene");
+  const ids = await page.locator("#character option").evaluateAll(options => options.map(o => o.value));
+  for (const [index, id] of ids.entries()) {
+    await page.selectOption("#character", id);
+    await page.selectOption("#piece", "glasses");
+    assert.equal(await page.isChecked("#piece-visible"), false);
+    await page.check("#piece-visible");
+    await page.uncheck("#piece-animated");
+    for (const [field, value] of Object.entries({ x: index + 3, y: -8, scale: 92, rotation: 12 })) {
+      await page.fill("#piece-" + field, String(value));
+    }
+    await page.fill("#preset-name", "Studio");
+    await page.click("#preset-save");
+    await page.click("#piece-reset");
+    assert.equal(await page.isChecked("#piece-visible"), false);
+    await page.click("#preset-load");
+    assert.equal(await page.inputValue("#piece-x"), String(index + 3));
+  }
+  await page.reload();
+  await page.click("#edit-accessories");
+  for (const [index, id] of ids.entries()) {
+    await page.selectOption("#character", id);
+    await page.selectOption("#piece", "glasses");
+    assert.equal(await page.inputValue("#preset"), "Studio");
+    assert.ok(await page.isChecked("#piece-visible"));
+    assert.equal(await page.isChecked("#piece-animated"), false);
+    assert.equal(await page.inputValue("#piece-x"), String(index + 3));
+    assert.equal(await page.inputValue("#piece-y"), "-8");
+    assert.equal(await page.inputValue("#piece-scale"), "92");
+    assert.equal(await page.inputValue("#piece-rotation"), "12");
+  }
+  await page.selectOption("#piece-layer", "back");
+  await page.click("#preset-load");
+  assert.equal(await page.inputValue("#piece-layer"), "front");
+  page.once("dialog", dialog => dialog.accept());
+  await page.click("#preset-delete");
+  assert.ok(await page.isDisabled("#preset-load"));
+  await page.uncheck("#keep-scene");
+  await page.selectOption("#character", "route");
+}
+
+async function verifyCelestial(page) {
+  assert.ok(await page.isDisabled("#track-hands"));
+  assert.equal(await page.inputValue("#background-choice"), "");
+  // On the plain scene a vertical line through the center crosses the gold ring,
+  // then the body. Their distances change independently as the character floats.
+  const { poses: [low, high], combinations } = await page.evaluate(async () => {
+    const { renderAvatarWindow } = await import("./scene.mjs");
+    const { neutral } = await import("./motion.mjs");
+    const canvas = document.createElement("canvas");
+    canvas.width = 432;
+    canvas.height = 768;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const poses = [1700, 5200].map(now => {
+      renderAvatarWindow(ctx, neutral, [], "bunuelo-celestial", now);
+      const column = ctx.getImageData(215, 0, 1, 768).data;
+      const edge = (start, step) => {
+        for (let y = start; y >= 0 && y < canvas.height; y += step) if (column[y * 4] > 200) return y;
+        return -1;
+      };
+      return { halo: edge(0, 1), body: edge(767, -1), sofa: ctx.getImageData(56, 563, 1, 1).data[0] };
+    });
+    const combinations = [];
+    const gaming = { kind: "gaming", startedAt: 0, duration: 6000, continuous: true };
+    const bright = (x, y, w, h) => ctx.getImageData(x, y, w, h).data.some((v, i) => i % 4 === 0 && v > 220);
+    for (const wings of [false, true]) for (const halo of [false, true]) {
+      renderAvatarWindow(ctx, neutral, [], "bunuelo-celestial", 1700, undefined, gaming, { celestial: { wings, halo } });
+      combinations.push([bright(40, 300, 40, 70), bright(160, 170, 100, 75)]);
+    }
+    return { poses, combinations };
+  });
+  assert.deepEqual(combinations, [[false, false], [false, true], [true, false], [true, true]]);
+  assert.ok(high.halo > 130 && low.halo < 230 && high.body > 450 && low.body < 530);
+  assert.ok(low.body - high.body > 8 && low.body - high.body < 20 && low.halo - high.halo > low.body - high.body, JSON.stringify({ low, high }));
+  assert.ok(low.sofa < 70 && high.sofa < 70);
+
+  // Use a real Web Audio stream without touching a device or playing sound.
+  await page.evaluate(() => {
+    const audio = new AudioContext();
+    const tone = audio.createOscillator();
+    const output = audio.createMediaStreamDestination();
+    tone.connect(output);
+    tone.start();
+    navigator.mediaDevices.getUserMedia = async ({ audio: enabled }) => {
+      if (!enabled) throw Error("Unexpected camera request");
+      await audio.resume();
+      return output.stream;
+    };
+    window.stopTone = () => audio.close();
+    window.tongueVisible = () => {
+      const ctx = document.querySelector("#stage").getContext("2d");
+      const pixels = ctx.getImageData(170, 340, 65, 100).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] === 226 && pixels[i + 1] === 117 && pixels[i + 2] === 112) return true;
+      }
+      return false;
+    };
+  });
+  await page.click("#mic-sync");
+  await page.waitForFunction(() => tongueVisible());
+  await page.click("#mic-sync");
+  await page.evaluate(() => stopTone());
+  await page.waitForFunction(() => !tongueVisible());
 }

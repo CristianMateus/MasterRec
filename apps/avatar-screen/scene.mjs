@@ -269,8 +269,14 @@ function reactionHand(side, x, y, grip = 0, angle = 0) {
   return { side, x, y, angle, thumb: 1 - grip, index: 1 - grip, middle: 1 - grip, outer: 1 - grip };
 }
 
+const bunuelos = new Map([
+  ["potaje", { room: true }],
+  ["bunuelo-gangster", { room: true, gangster: true, headpiece: drawBunueloBandana }],
+  ["bunuelo-celestial", { floating: true }]
+]);
+
 export function isBunuelo(character) {
-  return character === "potaje" || character === "bunuelo-gangster";
+  return bunuelos.has(character);
 }
 
 function stageReaction(reaction, face, hands, character, now) {
@@ -830,12 +836,17 @@ function drawPotajeSofa(ctx) {
   box(ctx, 359, 513, 47, 23, 11, "#c08a78");
 }
 
-function drawPotajeLegs(ctx) {
+function drawPotajeLegs(ctx, floating, now) {
   ctx.lineCap = "round";
-  for (const [start, knee, end, color] of [
+  const swing = floating ? 3 * Math.sin(now / 1100 - .8) : 0;
+  const legs = floating ? [
+    [[174, 474], [154, 526], [164 + swing, 567], "#cd7b36"],
+    [[252, 474], [249, 524], [277 + swing, 548], potajeCrust]
+  ] : [
     [[226, 497], [216, 553], [195, 602], "#cd7b36"],
     [[165, 498], [208, 503], [281, 568], potajeCrust]
-  ]) {
+  ];
+  for (const [start, knee, end, color] of legs) {
     ctx.beginPath();
     ctx.moveTo(...start);
     ctx.quadraticCurveTo(...knee, ...end);
@@ -951,20 +962,403 @@ function drawBunueloTattoo(ctx, x, y, angle) {
   ctx.restore();
 }
 
-function drawPotaje(ctx, stage, now, gangster) {
-  const { face } = stage;
-  drawPotajeSofa(ctx);
+function drawWings(ctx, now) {
+  // Mirror one silhouette around the body. Both shoulders stay fixed during the stroke.
+  const lift = .045 * Math.sin(now / 950 - .6);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(side * 94, 0);
+    ctx.scale(side * .8, .88);
+    ctx.rotate(lift);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-12, -15);
+    ctx.bezierCurveTo(12, -110, 53, -76, 91, -142);
+    ctx.bezierCurveTo(105, -164, 116, -101, 82, -69);
+    ctx.bezierCurveTo(116, -90, 99, -40, 68, -29);
+    ctx.bezierCurveTo(102, -43, 81, 1, 49, 4);
+    ctx.bezierCurveTo(68, 4, 55, 29, 5, 27);
+    ctx.closePath();
+    const feathers = ctx.createLinearGradient(0, -112, 0, 25);
+    feathers.addColorStop(0, "#fff9e2");
+    feathers.addColorStop(.48, "#fffef8");
+    feathers.addColorStop(1, "#c6d5ef");
+    ctx.fillStyle = feathers;
+    ctx.fill();
+    ctx.strokeStyle = "#473044";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = "#a2accb";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(82, -69);
+    ctx.quadraticCurveTo(70, -57, 53, -51);
+    ctx.moveTo(68, -29);
+    ctx.quadraticCurveTo(56, -23, 43, -22);
+    ctx.moveTo(49, 4);
+    ctx.lineTo(32, 6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(7, -46);
+    ctx.quadraticCurveTo(36, -52, 59, -75);
+    ctx.quadraticCurveTo(61, -54, 40, -40);
+    ctx.quadraticCurveTo(65, -47, 33, -19);
+    ctx.quadraticCurveTo(49, -20, 21, 1);
+    ctx.fillStyle = "#fffdf6";
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const palettes = [
+  null,
+  { core: "#ffcb4c", iris: "#18c9b2", glow: "#ffcc36", edge: "#ffe975", shade: "#ff8a14", ink: "#713512" },
+  { core: "#ffdd60", iris: "#309dff", glow: "#ffae13", edge: "#fff581", shade: "#ed6608", ink: "#783513", bolt: "#65caff" },
+  { core: "#ff9668", iris: "#ff3159", glow: "#ff4465", edge: "#ff8190", shade: "#d61142", ink: "#6c1430" },
+  { core: "#e67a49", iris: "#ffd62a", glow: "#ba2148", edge: "#ff843d", shade: "#471b39", ink: "#271629" },
+  { core: "#ffbf70", iris: "#42efff", glow: "#129eff", edge: "#6dfaff", shade: "#2147cf", ink: "#112f64" }
+];
+
+function drawAura(ctx, now, strength, palette, effects) {
   ctx.save();
+  ctx.translate(215, 387);
+  ctx.globalAlpha *= strength;
+  const pulse = Math.sin(now / 850);
+  ctx.scale(1 + .018 * pulse, 1.23 + .025 * pulse);
+  if (effects.aura) drawWidgetGlow(ctx, 0, 0, 225, palette.glow + "ed");
+  if (effects.aura) for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.beginPath();
+    ctx.moveTo(6, 165);
+    ctx.bezierCurveTo(142, 146, 185, 60, 153, -45);
+    ctx.lineTo(144, -12);
+    ctx.quadraticCurveTo(148, -92, 83, -142 - pulse * 6);
+    ctx.quadraticCurveTo(108, -88, 67, -74);
+    ctx.quadraticCurveTo(190, 46, 6, 165);
+    ctx.fillStyle = palette.glow + "88";
+    ctx.fill();
+    ctx.strokeStyle = palette.edge;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (effects.lightning) for (const sign of [-1, 1]) {
+    ctx.save();
+    ctx.scale(sign, 1);
+    ctx.translate(159 + 6 * Math.sin(now / 620 + sign), 11 * Math.sin(now / 850 + sign));
+    ctx.globalAlpha *= .68 + .22 * Math.sin(now / 480 + sign);
+    trace(ctx, [[19,-97],[-12,-22],[1,-27],[-20,32],[-4,26],[-16,91],[18,9],[3,15],[22,-47],[7,-42]]);
+    ctx.strokeStyle = palette.bolt ?? palette.edge;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.fillStyle = "#f5ffff";
+    ctx.fill();
+    ctx.restore();
+  }
+  if (effects.particles) for (let i = 0; i < 14; i++) {
+    const t = (now / 3600 + i * .618) % 1;
+    const x = (i % 2 ? -1 : 1) * (113 + (i * 37) % 76 + 6 * Math.sin(t * 6));
+    star(ctx, x, 158 - 300 * t, (4 + i % 5) * Math.sin(Math.PI * t), 4, i % 3 ? palette.edge : "#fffef0");
+  }
+  ctx.restore();
+}
+
+function drawCrown(ctx, now, strength, form, palette) {
+  ctx.save();
+  ctx.globalAlpha *= strength;
+  ctx.translate(0, -75);
+  ctx.scale(1, .7 + .3 * strength + .018 * Math.sin(now / 670));
+  const gold = ctx.createLinearGradient(0, -104, 0, 18);
+  gold.addColorStop(0, "#fffedf");
+  gold.addColorStop(.54, palette.edge);
+  gold.addColorStop(1, palette.shade);
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(-103, 22);
+  if (form === 3) {
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 41;
+      ctx.quadraticCurveTo(x - 27, -32, x, -103 + Math.abs(i) * 22);
+      ctx.quadraticCurveTo(x + 26, -37, x + 20, i === 2 ? 22 : -25);
+    }
+  } else if (form === 4) {
+    for (const point of [[-132,-50],[-80,-29],[-102,-87],[-39,-56],[0,-106],[41,-56],[102,-87],[80,-29],[132,-50],[101,22]]) {
+      ctx.lineTo(...point);
+    }
+  } else if (form === 2 || form === 5) {
+    for (let i = 0; i < 7; i++) {
+      const x = -90 + i * 30;
+      const lean = (form === 5 ? 19 : -10) * Math.sin(i * Math.PI / 6);
+      ctx.lineTo(x + lean, -110 + Math.abs(i - 3) * 19);
+      ctx.lineTo(x + 15, i === 6 ? 22 : -29 - 6 * Math.sin(i));
+    }
+  } else {
+    ctx.quadraticCurveTo(-115, -5, -116, -56);
+    ctx.lineTo(-69, -26);
+    ctx.quadraticCurveTo(-87, -56, -72, -91);
+    ctx.lineTo(-30, -45);
+    ctx.quadraticCurveTo(-28, -88, 9, -112);
+    ctx.quadraticCurveTo(6, -79, 34, -49);
+    ctx.lineTo(80, -88);
+    ctx.lineTo(70, -25);
+    ctx.lineTo(119, -54);
+    ctx.quadraticCurveTo(114, -8, 101, 22);
+  }
+  ctx.quadraticCurveTo(47, -23, 0, 12);
+  ctx.quadraticCurveTo(-56, -22, -103, 22);
+  ctx.fillStyle = gold;
+  ctx.fill();
+  ctx.strokeStyle = palette.ink;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = "#ffffffaa";
+  trace(ctx, [[-18,-41],[3,-87],[1,-60],[16,-39],[0,-15]]);
+  ctx.fill();
+  star(ctx, 0, -14, 16, 4, palette.ink);
+  star(ctx, 0, -14, 11, 4, "#fffecc");
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawHalo(ctx, now) {
+  ctx.save();
+  ctx.translate(0, 3 * Math.sin(now / 900 - .7));
+  ctx.rotate(-.075 + .03 * Math.sin(now / 1350));
+  ctx.save();
+  ctx.scale(1, .43);
+  drawWidgetGlow(ctx, 0, 0, 135, "#ffcc4866");
+  ctx.restore();
+
+  const gold = ctx.createLinearGradient(-86, 0, 86, 0);
+  gold.addColorStop(0, "#ffb526");
+  gold.addColorStop(.24, "#fff9ad");
+  gold.addColorStop(.58, "#ffc11f");
+  gold.addColorStop(.86, "#fff18a");
+  gold.addColorStop(1, "#ffad19");
+  function ring(y, width, color) {
+    ctx.beginPath();
+    ctx.ellipse(0, y, 82, 18, 0, 0, Math.PI * 2);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ring(2, 18, "#8c480f");
+  ring(3, 12, "#e48813");
+  ring(-1, 11, gold);
+  ring(-4, 3, "#fffbd0");
+  const shimmer = .6 * Math.sin(now / 920);
+  star(ctx, -63, 11, 12 + 4 * shimmer, 4, "#ffffff");
+  star(ctx, 76, -9, 9 - 4 * shimmer, 4, "#fffde5");
+  ctx.restore();
+}
+
+const defaultWings = [{ key: "wings" }];
+const defaultHalo = [{ key: "halo" }];
+const mounts = {
+  potaje: { eyes: -7, mouth: 29, top: -118, width: 1, depth: 31 },
+  robot: { eyes: -18, mouth: 32, top: -166, width: 1.08, depth: 43 },
+  route: { eyes: 38, mouth: 81, top: -173, width: 1.22, depth: 15 },
+  "kilometro-12": { eyes: -7, mouth: 45, top: -138, width: .76, depth: 40 }
+};
+
+function followBunueloHead(ctx, stage, now) {
+  ctx.translate(0, Math.sin(now / 980) * 1.6 + (stage.crashDrop ?? 0) * .25);
+  ctx.rotate(stage.face.roll * .7 + (stage.crashAngle ?? 0) * .38);
+  ctx.scale(1 - Math.abs(stage.face.yaw) * .12, 1);
+}
+
+function drawPieces(ctx, pieces, now, stage, character, x, y, strength = 0) {
+  if (!pieces?.length) return;
+  const { face } = stage;
+  const mount = mounts[character] ?? mounts.robot;
+  for (const { key, x: dx = 0, y: dy = 0, rotation = 0, scale = 100, animated = true } of pieces) {
+    const time = animated ? now : 0;
+    ctx.save();
+    ctx.translate(x, y);
+    const body = key === "wings" || key === "angel" || key === "devil" || key === "orbit";
+    if (!body) {
+      if (character === "potaje") {
+        followBunueloHead(ctx, stage, now);
+      } else {
+        ctx.rotate(face.roll);
+        ctx.scale(face.scale, face.scale);
+      }
+    }
+    let size = scale / 100;
+    if (key === "wings") {
+      ctx.translate(0, character === "kilometro-12" ? 116 : 2);
+      if (character === "robot" || character === "route") size *= 1.23;
+    } else if (key === "halo") ctx.translate(0, mount.top - 56 - 55 * strength);
+    else if (key === "hat" || key === "horns") {
+      ctx.translate(0, mount.top + 24 - 38 * strength);
+      size *= mount.width;
+    } else if (!body) {
+      const y = key === "beard" ? mount.mouth + 31 : mount.eyes;
+      if (character === "potaje") ctx.translate(31 * face.yaw, y + 23 * face.pitch);
+      else {
+        ctx.translate(mount.depth * Math.sin(face.yaw), y * Math.cos(face.pitch) + mount.depth * Math.sin(face.pitch));
+        ctx.scale(Math.cos(face.yaw), 1);
+      }
+      size *= mount.width;
+    } else if (key !== "orbit") ctx.translate(key === "angel" ? -158 : 158, -95);
+    ctx.translate(dx, dy);
+    ctx.rotate(rotation * Math.PI / 180);
+    ctx.scale(size, size);
+    ctx.lineCap = ctx.lineJoin = "round";
+    if (key === "halo") drawHalo(ctx, time);
+    else if (key === "wings") drawWings(ctx, time);
+    else drawDecoration(ctx, key, time);
+    ctx.restore();
+  }
+}
+
+function drawDecoration(ctx, key, time) {
+  const ink = "#402336";
+  const snow = "#fff9ed";
+  const red = "#de3541";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = ink;
+  const sway = Math.sin(time / 940);
+  if (key === "glasses") {
+    box(ctx, -94, -17, 188, 9, 4, ink);
+    for (const side of [-1, 1]) {
+      const x = side * 43;
+      box(ctx, x - 38, -26, 76, 54, [10, 10, 26, 26], "#202036", ink);
+      ctx.fillStyle = "#557789";
+      const glint = x + 3 * sway;
+      trace(ctx, [[glint - 6,-21],[glint + 9,-21],[glint - 19,17],[glint - 28,9]]);
+      ctx.fill();
+    }
+  } else if (key === "hat") {
+    ctx.beginPath();
+    ctx.moveTo(-89, 0);
+    ctx.quadraticCurveTo(-8, -175, 111, -54 + 4 * sway);
+    ctx.lineTo(62, -62);
+    ctx.lineTo(88, 0);
+    ctx.closePath();
+    ctx.fillStyle = red;
+    ctx.fill();
+    ctx.stroke();
+    oval(ctx, 111, -54 + 4 * sway, 24, 24, ink);
+    oval(ctx, 111, -54 + 4 * sway, 20, 20, snow);
+    box(ctx, -100, -19, 200, 38, 18, snow, ink);
+  } else if (key === "beard") {
+    ctx.rotate(.025 * sway);
+    ctx.beginPath();
+    ctx.moveTo(-83, -47);
+    ctx.quadraticCurveTo(0, 18, 83, -47);
+    ctx.bezierCurveTo(93, 9, 65, 38, 47, 38);
+    ctx.quadraticCurveTo(39, 64, 18, 61);
+    ctx.quadraticCurveTo(9, 81, -6, 87);
+    ctx.quadraticCurveTo(-64, 66, -64, 30);
+    ctx.quadraticCurveTo(-93, 14, -83, -47);
+    ctx.fillStyle = snow;
+    ctx.fill();
+    ctx.stroke();
+    for (const x of [-32, 0, 32]) oval(ctx, x, 22 - Math.abs(x) / 3, 12, 6, "#e6dcd6");
+  } else if (key === "horns") {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.beginPath();
+      ctx.moveTo(41, -7);
+      ctx.quadraticCurveTo(91, -24, 100, -73 + 3 * sway);
+      ctx.quadraticCurveTo(121, -20, 84, 18);
+      ctx.closePath();
+      ctx.fillStyle = red;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (key === "bruises") {
+    ctx.globalAlpha *= .72 + .05 * sway;
+    oval(ctx, -46, 14, 26, 12, "#64395f");
+    oval(ctx, -42, 11, 19, 8, "#92537d");
+    ctx.rotate(-.4);
+    box(ctx, 34, 42, 42, 17, 5, "#ffd4a2", "#874740");
+    box(ctx, 48, 43, 14, 15, 3, "#d59366");
+  } else if (key === "orbit") {
+    for (let i = 0; i < 3; i++) {
+      const angle = time / 2200 + i * Math.PI * 2 / 3;
+      ctx.save();
+      ctx.translate(163 * Math.cos(angle), -133 + 32 * Math.sin(angle));
+      ctx.scale(.55, .55);
+      drawCompanion(ctx, false);
+      ctx.restore();
+    }
+  } else {
+    ctx.translate(0, 6 * sway);
+    drawCompanion(ctx, key === "devil");
+  }
+}
+
+function drawCompanion(ctx, devil) {
+  const ink = "#472135";
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    if (devil) {
+      trace(ctx, [[8,-19],[29,-43],[25,-5]]);
+      ctx.fillStyle = ink;
+      ctx.fill();
+    } else {
+      ctx.rotate(-.42);
+      oval(ctx, 28, 12, 19, 11, ink);
+      oval(ctx, 28, 12, 16, 8, "#fff9e9");
+    }
+    ctx.restore();
+  }
+  if (!devil) {
+    oval(ctx, 0, -36, 21, 5, "#ffdf54");
+    oval(ctx, 0, -36, 14, 2, "#99562b");
+  }
+  oval(ctx, 0, 0, 30, 29, ink);
+  oval(ctx, 0, 0, 27, 26, devil ? "#fa6257" : "#ffc16c");
+  for (const side of [-1, 1]) oval(ctx, side * 10, -3, 3, 5, ink);
+  ctx.beginPath();
+  ctx.moveTo(-6, 7);
+  ctx.quadraticCurveTo(0, 13, 6, 7);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+}
+
+function drawPotaje(ctx, stage, now, { floating, gangster, headpiece }, celestial) {
+  const { face } = stage;
+  if (!floating) drawPotajeSofa(ctx);
+  ctx.save();
+  // Body space is shared by limbs, props and accessories, including reaction zoom.
+  if (floating) ctx.translate(2 * Math.sin(now / 1570), -8 + 7 * Math.sin(now / 1100));
   ctx.translate(215, 387);
   const zoom = stage.zoom ? 1 + (stage.zoom - 1) * .55 : 1;
   ctx.scale(zoom, zoom);
+  // Seated feet stay on the sofa. In flight the whole body follows the face.
+  const dx = face.x * .55;
+  const dy = face.y * .55;
   ctx.translate(-215, -387);
-  drawPotajeLegs(ctx);
+  if (floating) ctx.translate(dx, dy);
+  const start = floating ? celestial?.power?.startedAt : null;
+  const strength = start == null ? 0 : ease(clamp01((now - start) / 950));
+  const form = celestial?.power?.form ?? 1;
+  const palette = palettes[form];
+  if (strength) drawAura(ctx, now, strength, palette, celestial.effects ?? { aura: true, particles: true });
+  const layers = celestial?.layers;
+  const back = layers?.back ?? (floating && celestial?.wings !== false ? defaultWings : []);
+  const front = layers?.front ?? (floating && celestial?.halo !== false ? defaultHalo : []);
+  const anchorX = floating ? 215 : 215 + dx;
+  const anchorY = floating ? 387 : 387 + dy;
+  drawPieces(ctx, back, now, stage, "potaje", anchorX, anchorY, strength);
+  drawPotajeLegs(ctx, floating, now);
 
   ctx.save();
-  ctx.translate(215 + face.x * .55, 387 + face.y * .55 + Math.sin(now / 980) * 1.6 + (stage.crashDrop ?? 0) * .25);
-  ctx.rotate(face.roll * .7 + (stage.crashAngle ?? 0) * .38);
-  ctx.scale(1 - Math.abs(face.yaw) * .12, 1);
+  ctx.translate(anchorX, anchorY);
+  followBunueloHead(ctx, stage, now);
   ctx.beginPath();
   ctx.moveTo(-122, 1);
   ctx.bezierCurveTo(-124, -70, -76, -120, -5, -117);
@@ -974,6 +1368,13 @@ function drawPotaje(ctx, stage, now, gangster) {
   ctx.closePath();
   ctx.fillStyle = potajeCrust;
   ctx.fill();
+  if (strength) {
+    ctx.save();
+    ctx.globalAlpha *= strength;
+    ctx.fillStyle = palette.core;
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.strokeStyle = potajeInk;
   ctx.lineWidth = 6;
   ctx.stroke();
@@ -986,7 +1387,9 @@ function drawPotaje(ctx, stage, now, gangster) {
   ctx.fill();
   for (const [x, y, size] of potajeCrumbs) oval(ctx, x, y, size, size * .64, "#c97836");
 
-  if (gangster) drawBunueloBandana(ctx);
+  // Head space tracks tilt and position independently of gaze and lip sync.
+  if (strength) drawCrown(ctx, now, strength, form, palette);
+  headpiece?.(ctx);
 
   ctx.translate(face.yaw * 31, face.pitch * 23);
   oval(ctx, -74, 23, 14, 7, "#dc8358");
@@ -1003,6 +1406,12 @@ function drawPotaje(ctx, stage, now, gangster) {
     } else {
       const openness = (1 - face.blink) * (1 - face[side + "Squint"] * .61);
       oval(ctx, x + face.gaze * .58, -7, 7, 12 * openness, potajeInk);
+      if (strength) {
+        ctx.save();
+        ctx.globalAlpha *= strength;
+        oval(ctx, x + face.gaze * .58, -7, 4, 9 * openness, palette.iris);
+        ctx.restore();
+      }
     }
   }
   const smile = .48 + face.smile * .52 - face.frown * .45;
@@ -1013,8 +1422,10 @@ function drawPotaje(ctx, stage, now, gangster) {
   ctx.fill();
   if (opening > 13) oval(ctx, 0, middle + opening * .47, width * .38, opening * .19, "#e27570");
   ctx.restore();
+  drawPieces(ctx, front, now, stage, "potaje", anchorX, anchorY, strength);
 
-  for (const [side, x, y] of [[-1, 62, 526], [1, 261, 516]]) {
+  const arms = floating ? [[-1, 51, 476], [1, 379, 476]] : [[-1, 62, 526], [1, 261, 516]];
+  for (const [side, x, y] of arms) {
     const hand = stage.hands.find((entry) => entry.side === side);
     const endX = hand ? mix(x, hand.x, hand.release) : x;
     const endY = hand ? mix(y, hand.y + 38, hand.release) : y;
@@ -1635,19 +2046,20 @@ function drawSceneText(ctx, width, height, text) {
 
 const characterBounds = {
   potaje: { left: 15, top: 255, width: 402, height: 400 },
+  "bunuelo-celestial": { left: 25, top: 154, width: 380, height: 442 },
   route: { left: 66, top: 168, width: 304, height: 425 },
   robot: { left: 45, top: 191, width: 350, height: 433 },
   "kilometro-12": { left: 64, top: 140, width: 308, height: 631 }
 };
 
-function drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, position) {
-  const potaje = isBunuelo(character);
+function drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, position, celestial) {
+  const potaje = bunuelos.get(character);
   const street = character === "kilometro-12";
   const framingCenterY = street ? 352 : 357;
   const scale = potaje ? Math.min(width / 432, height / 768) : Math.min(width / 515, avatarHeight / (street ? 722 : 568));
   const originX = width / 2 - (potaje ? 216 : 218) * scale;
   const originY = potaje ? (height - 768 * scale) / 2 : avatarHeight / 2 - framingCenterY * scale;
-  const box = potaje ? characterBounds.potaje : (characterBounds[character] ?? characterBounds.robot);
+  const box = characterBounds[character] ?? (potaje ? characterBounds.potaje : characterBounds.robot);
   const travelX = Math.max(width - box.width * scale, width * .25);
   const travelY = Math.max(height - box.height * scale, height * .25);
   const offsetX = travelX * ((position?.x ?? 50) - 50) / 100;
@@ -1665,15 +2077,15 @@ function drawCharacter(ctx, width, height, avatarHeight, face, hands, character,
   ctx.translate(x, y);
   ctx.scale(drawScale, drawScale);
   if (potaje) {
-    drawPotaje(ctx, stageReaction(reaction, face, [], character, now), now, character === "bunuelo-gangster");
+    drawPotaje(ctx, stageReaction(reaction, face, [], character, now), now, potaje, celestial);
   } else {
-    drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street);
+    drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street, celestial?.layers);
   }
   ctx.restore();
   return bounds;
 }
 
-function drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street) {
+function drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street, layers) {
   const stage = stageReaction(reaction, face, hands, character, now);
   ctx.save();
   if (stage.zoom) {
@@ -1687,23 +2099,23 @@ function drawFramedCharacter(ctx, face, hands, character, now, reaction, framing
     ctx.rotate(stage.crashAngle);
     ctx.translate(-218, -536);
   }
-  drawAvatar(ctx, stage.face, stage.hands, character, now, stage);
+  drawAvatar(ctx, stage.face, stage.hands, character, now, stage, layers);
   ctx.restore();
   if (reaction) drawReactionAccents(ctx, stage);
 }
 
 export function renderAvatarWindow(ctx, face, hands, character = "route", now = 0, background, reaction, {
-  transition, ticker, widgets, televisionVideo, sceneOwner = character, musicLevel = 0
+  transition, ticker, widgets, televisionVideo, sceneOwner = character, musicLevel = 0, celestial
 } = {}) {
   const { width, height } = ctx.canvas;
-  drawBackgroundTransition(ctx, width, height, background, transition, now, isBunuelo(sceneOwner));
+  drawBackgroundTransition(ctx, width, height, background, transition, now, !!bunuelos.get(sceneOwner)?.room);
   const avatarHeight = ticker ? Math.round(height * .922) : height;
   const regions = [];
   const clock = Date.now();
   for (const name of sceneLayerOrder(widgets?.order)) {
     const widget = widgets?.[name];
     let region;
-    if (name === "avatar") region = drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, widget);
+    if (name === "avatar") region = drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, widget, celestial);
     else if (name === "ticker" && ticker) region = drawTicker(ctx, width, height, ticker, now);
     else if (name === "text" && widget?.enabled) region = drawSceneText(ctx, width, height, widget);
     else if (sceneProps[name] && widget?.enabled) region = drawSceneProp(ctx, width, height, name, widget, now, clock, televisionVideo, widgets.avatar?.x ?? 50, musicLevel);
@@ -1712,7 +2124,7 @@ export function renderAvatarWindow(ctx, face, hands, character = "route", now = 
   return { width, height, regions };
 }
 
-function drawAvatar(ctx, face, hands, character, now, stage) {
+function drawAvatar(ctx, face, hands, character, now, stage, layers) {
   const route = character === "route";
   const street = character === "kilometro-12";
   const headX = 218 + face.x;
@@ -1724,6 +2136,7 @@ function drawAvatar(ctx, face, hands, character, now, stage) {
   const cosRoll = Math.cos(face.roll);
   const sinRoll = Math.sin(face.roll);
   const torso = street ? streetTorsoPose(face, now) : null;
+  drawPieces(ctx, layers?.back, now, stage, character, headX, headY);
 
   // Project the front panel, back panel, and side details from the same head space.
   function project(x, y, z) {
@@ -1803,6 +2216,7 @@ function drawAvatar(ctx, face, hands, character, now, stage) {
   else if (street) drawStreetFace(ctx, face, project, frontPlane);
   else drawRobot(ctx, face, project, frontPlane, sinYaw, cosYaw, sinPitch, cosPitch);
   ctx.restore();
+  drawPieces(ctx, layers?.front, now, stage, character, headX, headY);
   drawReactionProps(ctx, stage);
   for (const hand of hands) drawMitten(ctx, hand, street);
   drawLaptopLid(ctx, stage);

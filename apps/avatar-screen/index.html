@@ -6,10 +6,11 @@
   <title>Avatar Studio</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/studio.css">
-  <script type="module" src="/studio.mjs"></script>
+  <script type="module" src="/studio.mjs" onerror="document.getElementById('startup-error').hidden = false"></script>
 </head>
 <body>
   <main>
+    <p id="startup-error" role="alert" hidden>Avatar Studio could not load its modules. Reopen it from the launcher to check the local server.</p>
     <header>
       <h1>Avatar Studio</h1>
       <div class="buttons header-actions">
@@ -31,6 +32,7 @@
     <p id="actions-window-status" role="status" hidden></p>
     <div class="workspace">
       <section class="panel avatar-panel">
+        <button type="button" id="edit-accessories" aria-controls="accessories" aria-expanded="false">Accessories</button>
         <h2>Avatar</h2>
         <label for="character">Character</label>
         <select id="character">
@@ -39,7 +41,34 @@
           <option value="kilometro-12">Kilómetro 12</option>
           <option value="potaje">Terapia con Potaje</option>
           <option value="bunuelo-gangster">Buñuelo Gangster</option>
+          <option value="bunuelo-celestial">Buñuelo Celestial</option>
         </select>
+        <div id="celestial-controls" hidden>
+          <label class="toggle"><input id="celestial-wings" type="checkbox" checked> Angel wings</label>
+          <label class="toggle"><input id="celestial-halo" type="checkbox" checked> Halo</label>
+          <div id="like-simulator">
+            <strong id="active-form"></strong>
+            <select id="power-mode" aria-label="Transformation mode"></select>
+            <output id="like-count" aria-live="polite"></output>
+            <progress id="like-progress" aria-label="Likes"></progress>
+            <div class="like-actions">
+              <button type="button" data-power="1">+1</button>
+              <button type="button" data-power="10">+10</button>
+              <button type="button" data-power="99">+99</button>
+              <button type="button" data-power="1000">+1k</button>
+            </div>
+            <div class="buttons">
+              <button type="button" data-power="transform">Transform</button>
+              <button type="button" data-power="reset">Reset likes</button>
+            </div>
+            <details id="power-settings">
+              <summary>Goals &amp; effects</summary>
+              <div id="power-rows"></div>
+              <button type="button" id="power-save">Save settings</button>
+              <small id="power-status" role="status"></small>
+            </details>
+          </div>
+        </div>
         <label class="toggle"><input id="keep-scene" type="checkbox"> Keep scene when changing character</label>
         <small id="scene-owner"></small>
         <label for="avatar-size">Avatar size <output id="avatar-scale" for="avatar-size"></output></label>
@@ -81,6 +110,28 @@
     </div>
       <p>Drag the avatar to move it. Drag a corner to resize. Double-click the avatar in Avatar Capture for full screen.</p>
       </div>
+      <aside class="panel" id="accessories" hidden aria-label="Accessory editor">
+        <button type="button" id="close-accessories" aria-label="Close accessories">×</button>
+        <h2>Accessories</h2>
+        <strong id="accessory-owner"></strong>
+        <label for="piece">Accessory</label>
+        <select id="piece"></select>
+        <div class="piece-switches">
+          <label class="toggle"><input id="piece-visible" type="checkbox"> Visible</label>
+          <label class="toggle"><input id="piece-animated" type="checkbox"> Animated</label>
+        </div>
+        <div id="piece-sliders"></div>
+        <label for="piece-layer">Layer</label>
+        <select id="piece-layer"><option value="back">Behind avatar</option><option value="front">In front of avatar</option></select>
+        <button type="button" id="piece-reset">Reset accessory</button>
+        <hr>
+        <h2>Presets</h2>
+        <select aria-label="Saved presets" id="preset"></select>
+        <div class="buttons"><button id="preset-load" type="button">Apply</button><button id="preset-delete" type="button">Delete</button></div>
+        <input id="preset-name" aria-label="Preset name" maxlength="40" placeholder="New preset name">
+        <button type="button" id="preset-save">Save preset</button>
+        <small role="status" id="preset-status"></small>
+      </aside>
       <section class="panel widgets-panel">
         <div class="widget-board-header">
           <h2>Scene widgets</h2>

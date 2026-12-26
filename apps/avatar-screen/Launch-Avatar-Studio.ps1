@@ -8,8 +8,18 @@ $ErrorActionPreference = 'Stop'
 
 function Test-StudioServer([int]$StudioPort) {
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$StudioPort/healthz" -TimeoutSec 2
-        return $response.Content -eq 'avatar-studio-window-v1'
+        $base = "http://127.0.0.1:$StudioPort"
+        $response = Invoke-WebRequest -UseBasicParsing -Uri "$base/healthz" -TimeoutSec 2 -MaximumRedirection 0
+        if ($response.Content -ne 'avatar-studio-window-v1') { return $false }
+        # An older server can read the new studio.mjs but still have its old route table.
+        $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'studio.mjs') -Raw -Encoding UTF8
+        $imports = [regex]::Matches($source, 'from\s+["'']\./([a-zA-Z0-9_-]+\.mjs)["'']')
+        foreach ($import in $imports) {
+            $module = $import.Groups[1].Value
+            $asset = Invoke-WebRequest -UseBasicParsing -Uri "$base/$module" -TimeoutSec 2 -MaximumRedirection 0
+            if ($asset.Headers['Content-Type'] -notmatch 'javascript') { return $false }
+        }
+        return $true
     } catch {
         return $false
     }

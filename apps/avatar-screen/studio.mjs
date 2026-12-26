@@ -4,6 +4,8 @@ import {
 } from "./scene.mjs";
 import { createBlinkFilter, measureFace, measureHands, neutral, poseForAvatar, smoothFace, voiceJaw } from "./motion.mjs";
 import { publishAvatar } from "./link-publisher.mjs";
+import { forms, defaults, validSettings, updatePower } from "./likes.mjs";
+import { accessoryEditor } from "./accessories.mjs";
 
 const visionUrl = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -33,6 +35,94 @@ const demo = element("demo");
 const tracking = element("tracking");
 const trackHands = element("track-hands");
 const character = element("character");
+const celestial = { power: updatePower(null, "reset", 0) };
+const settingsKey = "avatar-studio-power-v1";
+let goals = defaults;
+try {
+  const saved = JSON.parse(localStorage.getItem(settingsKey));
+  if (validSettings(saved)) goals = saved;
+} catch {}
+const powerMode = element("power-mode");
+powerMode.add(new Option("Automatic · likes", "auto"));
+forms.forEach((name, i) => powerMode.add(new Option("Manual · " + name, "form:" + i)));
+powerMode.onchange = () => runPower(powerMode.value);
+const rows = goals.map((row, i) => {
+  const group = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = forms[i + 1];
+  group.append(legend);
+  const inputs = {};
+  for (const [key, title] of Object.entries({ goal: "Likes", aura: "Aura", particles: "Particles", lightning: "Lightning" })) {
+    const label = document.createElement("label");
+    const input = inputs[key] = document.createElement("input");
+    input.id = "form-" + (i + 1) + "-" + key;
+    if (key === "goal") {
+      Object.assign(input, { type: "number", min: 1, step: 1, value: row.goal });
+      label.append(title + " ", input);
+    } else {
+      input.type = "checkbox";
+      input.checked = row[key];
+      label.append(input, title);
+    }
+    group.append(label);
+  }
+  element("power-rows").append(group);
+  return inputs;
+});
+element("power-save").onclick = () => {
+  const next = rows.map(r => ({ goal: r.goal.valueAsNumber, aura: r.aura.checked,
+    particles: r.particles.checked, lightning: r.lightning.checked }));
+  const status = element("power-status");
+  if (!validSettings(next)) {
+    status.textContent = "Enter five increasing positive whole numbers.";
+    return;
+  }
+  goals = next;
+  runPower("settings");
+  try {
+    localStorage.setItem(settingsKey, JSON.stringify(goals));
+    status.textContent = "Saved for all five forms.";
+  } catch { status.textContent = "Storage unavailable. Applied for this session only."; }
+};
+function nextGoal() {
+  return (goals.find(row => celestial.power.likes < row.goal) ?? goals.at(-1)).goal;
+}
+function showPower() {
+  const { likes, startedAt, form, manual } = celestial.power;
+  const goal = nextGoal();
+  celestial.effects = goals[form - 1];
+  element("active-form").textContent = forms[form];
+  powerMode.value = manual ? "form:" + form : "auto";
+  element("like-count").value = likes + " / " + goal + " likes" + (startedAt === null ? "" : " · Active");
+  element("like-progress").max = goal;
+  element("like-progress").value = likes;
+  document.querySelector('[data-power="transform"]').disabled = startedAt !== null;
+}
+function runPower(command) {
+  const previous = celestial.power.form;
+  const action = ["1", "10", "99", "1000"].includes(command) ? celestial.power.likes + Number(command) : command;
+  celestial.power = updatePower(celestial.power, action, performance.now(), goals);
+  showPower();
+  if (previous !== celestial.power.form) syncCharacterControls();
+  broadcastPublisher.refresh?.();
+}
+for (const button of document.querySelectorAll("[data-power]")) {
+  button.onclick = () => runPower(button.dataset.power);
+}
+showPower();
+const selectAccessories = accessoryEditor(pieces => {
+  const changed = celestial.wings !== pieces.wings.visible || celestial.halo !== pieces.halo.visible;
+  setAccessories(pieces);
+  if (changed) broadcastPublisher.refresh?.();
+});
+function setAccessories(pieces) {
+  celestial.wings = pieces.wings.visible;
+  celestial.halo = pieces.halo.visible;
+  celestial.layers = { front: [], back: [] };
+  for (const [key, piece] of Object.entries(pieces)) {
+    if (piece.visible) celestial.layers[piece.layer].push({ key, ...piece });
+  }
+}
 const keepScene = element("keep-scene");
 let sceneOwner;
 const captureFormat = element("capture-format");
@@ -225,7 +315,13 @@ captureQuality.addEventListener("change", () => {
     // The selected quality still applies for this session.
   }
 });
-trackHands.disabled = isBunuelo(character.value);
+function syncCharacterControls() {
+  const form = character.value === "bunuelo-celestial" ? celestial.power.form : 0;
+  setAccessories(selectAccessories(character.value, form ? forms[form] : character.selectedOptions[0].text, form));
+  trackHands.disabled = isBunuelo(character.value);
+  element("celestial-controls").hidden = character.value !== "bunuelo-celestial";
+}
+syncCharacterControls();
 function syncSceneOwner() {
   if (!keepScene.checked && sceneOwner !== character.value) {
     sceneOwner = character.value;
@@ -249,7 +345,7 @@ keepScene.onchange = () => {
 };
 character.addEventListener("change", () => {
   syncSceneOwner();
-  trackHands.disabled = isBunuelo(character.value);
+  syncCharacterControls();
   hands = [];
   handStatus();
   if (cameraStream) enableHandTracking(cameraStream);
@@ -920,12 +1016,26 @@ const broadcastPublisher = publishAvatar(() => {
 }, {
   state: (withBackgrounds) => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
     base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
+    celestial: character.value === "bunuelo-celestial" ? {
+      wings: celestial.wings, halo: celestial.halo, likes: celestial.power.likes, goal: nextGoal(),
+      forms, form: celestial.power.form, manual: celestial.power.manual,
+      transformed: celestial.power.startedAt !== null
+    } : undefined,
     keepScene: keepScene.checked, sceneOwner,
     backgrounds: withBackgrounds ? activePlaylist?.items.map(({id,name}) => [id,name.slice(0,72)]) ?? [] : undefined,
     background: activePlaylist?.selectedId ?? '',
     characters: Array.from(character.options, option => option.value),
     continuous: !!reaction?.continuous, kinds: [...reactionDurations.keys()] }),
   run(command) {
+    const power = /^power:(1|10|99|1000|transform|reset|auto|form:[0-5])$/.exec(command);
+    if (power && character.value === "bunuelo-celestial") return runPower(power[1]);
+    const accessory = /^celestial:(wings|halo):([01])$/.exec(command);
+    if (accessory && character.value === "bunuelo-celestial") {
+      const toggle = element("celestial-" + accessory[1]);
+      toggle.checked = accessory[2] === "1";
+      toggle.dispatchEvent(new Event("change"));
+      return;
+    }
     if (command.startsWith("background:")) {
       const key = command.slice(11);
       if (key && !activePlaylist.items.some(item => item.id === key)) return;
@@ -1000,6 +1110,7 @@ function drawPreviewAndCapture(now) {
   lastMusicFrame = now;
   musicLevel = broadcastPublisher.musicPlaying() ? Math.min(1, musicLevel + step) : Math.max(0, musicLevel - step);
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
+    celestial,
     musicLevel,
     sceneOwner, transition: backgroundTransition, ticker, widgets: widgetsByCharacter[sceneOwner],
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined

@@ -58,6 +58,18 @@ export function createAvatarControls() {
   const characters = [...document.querySelector('#ep-character').options].filter(option => option.value);
   character.replaceChildren(...characters.map(option => new Option(option.text, option.value)));
   character.onchange = () => send(active, 'character:' + character.value);
+  const celestial = panel.querySelector('#avatar-celestial');
+  const power = panel.querySelector('#avatar-power');
+  const mode = power.querySelector('#avatar-mode');
+  mode.onchange = () => send(active, 'power:' + mode.value);
+  for (const button of power.querySelectorAll('[data-power]')) {
+    button.onclick = () => send(active, 'power:' + button.dataset.power);
+  }
+  const accessories = ['wings', 'halo'].map(piece => {
+    const toggle = panel.querySelector('#avatar-' + piece);
+    toggle.onchange = () => send(active, 'celestial:' + piece + ':' + Number(toggle.checked));
+    return { piece, toggle };
+  });
   keep.onchange = () => send(active, keep.checked ? 'keep:1' : 'keep:0');
   function options(select, value) {
     select.replaceChildren(new Option('Ninguna', ''), ...Array.from(labels, ([key, name]) => new Option(name, key)));
@@ -85,6 +97,25 @@ export function createAvatarControls() {
     character.disabled = !Array.isArray(state?.characters);
     for (const option of character.options) option.disabled = character.disabled || !state.characters.includes(option.value);
     character.value = state?.character || '';
+    celestial.hidden = state?.character !== 'bunuelo-celestial' ||
+      !accessories.every(({ piece }) => typeof state.celestial?.[piece] === 'boolean');
+    if (!celestial.hidden) {
+      for (const { piece, toggle } of accessories) toggle.checked = state.celestial[piece];
+      const { likes, goal, transformed, forms, form, manual } = state.celestial;
+      const multi = Array.isArray(forms) && forms.length === 6 && forms.every(name => typeof name === 'string');
+      mode.hidden = power.querySelector('[data-power="1000"]').hidden = !multi;
+      power.querySelector('#avatar-form').textContent = (multi ? forms[form] : 'Super Saiyajin') + ' · Simulador local';
+      if (multi) {
+        if (!mode.options.length) mode.replaceChildren(new Option('Automático · likes', 'auto'),
+          ...forms.map((name, i) => new Option('Manual · ' + name, 'form:' + i)));
+        mode.value = manual ? 'form:' + form : 'auto';
+      }
+      power.hidden = !Number.isSafeInteger(likes) || !Number.isSafeInteger(goal);
+      if (!power.hidden) {
+        power.querySelector('#avatar-likes').textContent = likes + ' / ' + goal + ' likes' + (transformed ? ' · Activo' : '');
+        power.querySelector('[data-power=transform]').disabled = transformed;
+      }
+    }
     keep.disabled = typeof state?.keepScene !== 'boolean';
     keep.checked = !!state?.keepScene;
     const pinned = characters.find(option => option.value === state?.sceneOwner);

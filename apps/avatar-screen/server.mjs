@@ -13,6 +13,8 @@ const files = new Map([
   ["/motion.mjs", ["motion.mjs", "text/javascript; charset=utf-8"]],
   ["/tracking-worker.js", ["tracking-worker.js", "text/javascript; charset=utf-8"]],
   ["/scene.mjs", ["scene.mjs", "text/javascript; charset=utf-8"]],
+  ["/likes.mjs", ["likes.mjs", "text/javascript; charset=utf-8"]],
+  ["/accessories.mjs", ["accessories.mjs", "text/javascript; charset=utf-8"]],
   ["/link-publisher.mjs", ["link-publisher.mjs", "text/javascript; charset=utf-8"]],
   ["/favicon.ico", ["../../tools/windows/icons/AvatarStudio.ico", "image/x-icon"]],
   ["/capture.ico", ["../../tools/windows/icons/AvatarCapture.ico", "image/x-icon"]],

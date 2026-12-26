@@ -118,6 +118,10 @@ El lector compara filas visibles en la página vinculada. Los comentarios alimen
 
 ### Avatar Control Center
 
+Con **Buñuelo Celestial**, el simulador local comparte el contador con Avatar Studio. **Automático · likes** utiliza la forma más alta alcanzada. **Manual** permite fijar la base o cualquiera de las cinco transformaciones sin detener el contador. Pulsa **+1k** para simular 1000 likes. **Reiniciar** vuelve a cero y al modo automático. Edita las metas y efectos en **Goals & effects** y los accesorios de la forma activa en **Accessories** de Avatar Studio. El resultado se aplica a todas las salidas que comparten ese avatar.
+
+Elige **Buñuelo Celestial** en **Personaje** o en **Episodios → Personaje de Avatar Studio**. Al dar paso al segmento, el personaje cambia en el estudio compartido. Con Celestial activo y el enlace directo actualizado, **Alas de ángel** y **Aureola** se sincronizan con Avatar Studio. El cambio se guarda allí y se aplica a todas las salidas que usan ese avatar. Una captura manual de ventana solo lleva imagen.
+
 En **Fondo de Avatar Studio**, elige un fondo importado en la escena activa o vuelve al predeterminado. El selector actúa por el enlace directo, conserva el personaje y pausa el carrusel. Para mantener los mismos fondos entre personajes, activa **Mantener escena de Avatar Studio**. Las imágenes y videos se administran en Avatar Studio.
 
 Activa **Mantener escena de Avatar Studio** y elige un **Personaje**. También funciona con los personajes de Episodios. El estudio mantiene su fondo, reproducción de video, rotación, widgets y encuadre, y guarda la selección en su perfil. Al desactivar la opción vuelve a la escena propia del personaje actual. El estado se comparte por el mismo canal de Avatar Capture y no crea otra captura.

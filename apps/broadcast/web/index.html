@@ -166,7 +166,8 @@
                 <label>Personaje de Avatar Studio<select id="ep-character"><option value="">Mantener personaje</option>
                   <option value="route">Tabla de ruta</option><option value="robot">Robot</option>
                   <option value="kilometro-12">Kilómetro 12</option><option value="potaje">Terapia con Potaje</option>
-                  <option value="bunuelo-gangster">Buñuelo Gangster</option></select></label>
+                  <option value="bunuelo-gangster">Buñuelo Gangster</option>
+                  <option value="bunuelo-celestial">Buñuelo Celestial</option></select></label>
                 <label>Tiempo (min:seg)<input id="ep-time" placeholder="02:30" list="ep-durations"></label>
                 <datalist id="ep-durations"><option>00:30</option><option>01:00</option><option>02:00</option><option>05:00</option><option>10:00</option></datalist>
                 <div class="actions"><button id="ep-less">−15 s</button><button id="ep-more">+15 s</button><button id="ep-minute">+1 min</button></div>
@@ -727,6 +728,25 @@
       <summary>Avatar Control Center</summary>
       <p id="avatar-status" role="status"></p>
       <label>Personaje<select id="avatar-character"></select></label>
+      <div id="avatar-celestial" hidden>
+        <label class="check"><input id="avatar-wings" type="checkbox"> Alas de ángel</label>
+        <label class="check"><input id="avatar-halo" type="checkbox"> Aureola</label>
+        <div id="avatar-power" hidden>
+          <small id="avatar-form">Super Saiyajin · Simulador local</small>
+          <select id="avatar-mode" aria-label="Modo de transformación" hidden></select>
+          <div id="avatar-likes" role="status"></div>
+          <div class="actions">
+            <button type="button" data-power="1">+1</button>
+            <button type="button" data-power="10">+10</button>
+            <button type="button" data-power="99">+99</button>
+            <button type="button" data-power="1000" hidden>+1k</button>
+          </div>
+          <div class="actions">
+            <button type="button" data-power="transform">Transformar</button>
+            <button type="button" data-power="reset">Reiniciar</button>
+          </div>
+        </div>
+      </div>
       <label class="check"><input id="avatar-keep" type="checkbox"> Mantener escena de Avatar Studio</label>
       <small id="avatar-owner"></small>
       <label>Animación base<select id="avatar-base"></select></label>
