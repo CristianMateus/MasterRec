@@ -4,7 +4,7 @@ import {
 } from "./scene.mjs";
 import { createBlinkFilter, measureFace, measureHands, neutral, poseForAvatar, smoothFace, voiceJaw } from "./motion.mjs";
 import { publishAvatar } from "./link-publisher.mjs";
-import { forms, defaults, validSettings, updatePower } from "./likes.mjs";
+import { forms, defaults, validSettings, updatePower, tikfinity } from "./likes.mjs";
 import { accessoryEditor } from "./accessories.mjs";
 
 const visionUrl = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
@@ -36,6 +36,28 @@ const tracking = element("tracking");
 const trackHands = element("track-hands");
 const character = element("character");
 const celestial = { power: updatePower(null, "reset", 0) };
+const tikfinityToggle = element("tikfinity");
+const liveLikes = tikfinity(total => {
+  if (total > celestial.power.likes) runPower(total);
+}, status => {
+  element("tikfinity-status").textContent = status;
+  element("tikfinity-controls").dataset.connected = String(status === "Connected");
+  celestial.tikfinity = status === "Connected";
+  broadcastPublisher.refresh?.();
+});
+tikfinityToggle.checked = false;
+tikfinityToggle.onchange = () => {
+  if (tikfinityToggle.checked) liveLikes.connect();
+  else liveLikes.disconnect();
+  syncLikeSource();
+};
+function syncLikeSource() {
+  element("tikfinity-controls").hidden = !tikfinityToggle.checked && character.value !== "bunuelo-celestial";
+}
+window.addEventListener("pagehide", () => {
+  tikfinityToggle.checked = false;
+  liveLikes.disconnect();
+});
 const settingsKey = "avatar-studio-power-v1";
 let goals = defaults;
 try {
@@ -99,11 +121,12 @@ function showPower() {
   document.querySelector('[data-power="transform"]').disabled = startedAt !== null;
 }
 function runPower(command) {
+  if (command === "reset") liveLikes.reset();
   const previous = celestial.power.form;
   const action = ["1", "10", "99", "1000"].includes(command) ? celestial.power.likes + Number(command) : command;
   celestial.power = updatePower(celestial.power, action, performance.now(), goals);
   showPower();
-  if (previous !== celestial.power.form) syncCharacterControls();
+  if (previous !== celestial.power.form && character.value === "bunuelo-celestial") syncCharacterControls();
   broadcastPublisher.refresh?.();
 }
 for (const button of document.querySelectorAll("[data-power]")) {
@@ -316,6 +339,7 @@ captureQuality.addEventListener("change", () => {
   }
 });
 function syncCharacterControls() {
+  syncLikeSource();
   const form = character.value === "bunuelo-celestial" ? celestial.power.form : 0;
   setAccessories(selectAccessories(character.value, form ? forms[form] : character.selectedOptions[0].text, form));
   trackHands.disabled = isBunuelo(character.value);
@@ -1018,7 +1042,7 @@ const broadcastPublisher = publishAvatar(() => {
     base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
     celestial: character.value === "bunuelo-celestial" ? {
       wings: celestial.wings, halo: celestial.halo, likes: celestial.power.likes, goal: nextGoal(),
-      forms, form: celestial.power.form, manual: celestial.power.manual,
+      forms, form: celestial.power.form, manual: celestial.power.manual, tikfinity: celestial.tikfinity,
       transformed: celestial.power.startedAt !== null
     } : undefined,
     keepScene: keepScene.checked, sceneOwner,

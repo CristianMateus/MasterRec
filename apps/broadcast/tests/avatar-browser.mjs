@@ -44,6 +44,8 @@ try {
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Test', 'NotAllowedError'); };
   });
   const avatar = await context.newPage();
+  let feed;
+  await avatar.routeWebSocket('ws://localhost:21213/', socket => { feed = socket; });
   await avatar.goto(studio + '/?pin-controls=1&broadcast=1');
   await avatar.waitForTimeout(1000);
   assert.equal(context.pages().length, 1);
@@ -107,6 +109,14 @@ try {
   const original = await avatar.inputValue('#background-choice');
   await page.selectOption('#avatar-character', 'bunuelo-celestial');
   await page.waitForSelector('#avatar-wings:checked');
+  await avatar.check('#tikfinity');
+  await page.waitForSelector('#avatar-form:text("TikFinity")');
+  feed.send(JSON.stringify({ event: 'like', data: { totalLikeCount: 100 } }));
+  await page.waitForSelector('#avatar-likes:text("100 / 500")');
+  await avatar.uncheck('#tikfinity');
+  await page.waitForSelector('#avatar-form:text("Simulador local")');
+  await avatar.click('[data-power="reset"]');
+  await page.waitForSelector('#avatar-likes:text("0 / 100")');
   await page.uncheck('#avatar-wings');
   await avatar.waitForSelector('#celestial-wings:not(:checked)');
   await avatar.uncheck('#celestial-halo');
@@ -134,7 +144,20 @@ try {
   await page.waitForSelector('#avatar-form:text("Super Saiyajin Dios")');
   await page.selectOption('#avatar-mode', 'form:5');
   await avatar.waitForSelector('#active-form:text("Azul")');
-  await verifyCapture(avatar, page);
+  await avatar.check('#tikfinity');
+  await page.waitForSelector('#avatar-form:text("TikFinity")');
+  let total = 1200;
+  const stream = setInterval(() => feed.send(JSON.stringify({
+    event: 'like', data: { totalLikeCount: ++total }
+  })), 100);
+  try {
+    await verifyCapture(avatar, page);
+    assert.ok(parseInt(await page.textContent('#avatar-likes')) > 1100);
+    assert.equal(await avatar.textContent('#active-form'), 'Azul');
+  } finally {
+    clearInterval(stream);
+    await avatar.uncheck('#tikfinity');
+  }
   await avatar.click('[data-power=reset]');
   await page.waitForSelector('#avatar-power [data-power=transform]:enabled');
   await page.selectOption('#avatar-character', 'route');

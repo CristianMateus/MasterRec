@@ -17,6 +17,9 @@ h1 { font-size: 1.65rem; line-height: 1.1; margin: 0; letter-spacing: -.05em; }
 .avatar-panel h2 + label { margin-top: 0; }
 .avatar-panel select { width: 100%; font-weight: 600; }
 #celestial-controls:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px 20px; grid-column: 1 / -1; }
+#tikfinity-controls:not([hidden]) { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; gap: 6px; }
+#tikfinity-status { color: #ffcf96; }
+#tikfinity-controls[data-connected=true] small { color: #8ce6bb; }
 #like-simulator { width: 100%; padding: 10px; background: #151c18; border-radius: 10px; font-size: .85rem; }
 #like-simulator strong, #like-count { color: #ffd381; }
 #like-count { display: block; margin-top: 5px; }

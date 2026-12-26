@@ -12,6 +12,7 @@ const server = spawn(process.execPath, ["server.mjs"], {
   env: { ...process.env, AVATAR_STUDIO_PORT: "24884" }
 });
 let browser;
+const sockets = [];
 try {
   await Promise.race([once(server.stdout, "data"), once(server, "exit").then(() => { throw Error("Server unavailable"); })]);
   browser = await chromium.launch({ channel: "msedge" });
@@ -83,6 +84,7 @@ try {
   }), { renders: 60, faces: 30, hands: 15 });
   await probe.close();
   const page = await context.newPage();
+  await page.routeWebSocket("ws://localhost:21213/", socket => { sockets.push(socket); });
   await page.goto("http://127.0.0.1:24884/?broadcast=1");
   assert.equal(await page.isChecked("#live-mode"), false);
   await page.check("#live-mode");
@@ -154,6 +156,7 @@ try {
   assert.equal(await page.inputValue("#character"), "bunuelo-celestial");
   await page.selectOption("#capture-format", "portrait");
   await verifyCelestial(page);
+  await verifyTikfinity(page);
   await page.uncheck("#celestial-wings");
   await page.reload();
   assert.equal(await page.isChecked("#celestial-wings"), false);
@@ -191,6 +194,45 @@ try {
   server.kill();
 }
 
+async function mockTikfinity(page) {
+  sockets.length = 0;
+  assert.equal(await page.isChecked("#tikfinity"), false);
+  await page.check("#tikfinity");
+  await page.waitForSelector('#tikfinity-controls[data-connected="true"]');
+  return sockets;
+}
+
+async function verifyTikfinity(page) {
+  await page.click('[data-power="reset"]');
+  const sockets = await mockTikfinity(page);
+  const send = data => sockets.at(-1).send(JSON.stringify({ event: "like", data }));
+  const likes = n => page.waitForFunction(n => document.querySelector("#like-count").value.startsWith(n + " /"), n);
+  send({ totalLikeCount: 99 });
+  await likes(99);
+  send({ msgId: "A", likeCount: 1 });
+  await likes(100);
+  assert.equal(await page.textContent("#active-form"), "Super Saiyajin");
+  await sockets[0].close();
+  await page.waitForSelector('#tikfinity-controls[data-connected="false"]');
+  await page.waitForSelector('#tikfinity-controls[data-connected="true"]');
+  assert.equal(sockets.length, 2);
+  send({ msgId: "A", likeCount: 1 });
+  send({ totalLikeCount: 100 });
+  send({ msgId: "B", likeCount: 1 });
+  await likes(101);
+  await page.click('[data-power="reset"]');
+  send({ totalLikeCount: 101 });
+  send({ totalLikeCount: 102 });
+  await likes(1);
+  await sockets[1].close();
+  await page.uncheck("#tikfinity");
+  await page.click('[data-power="1"]');
+  await likes(2);
+  await page.waitForTimeout(1200);
+  assert.equal(sockets.length, 2);
+  await page.click('[data-power="reset"]');
+}
+
 // Compare characters on the same plain scene. Sample canvas changes, not monitor presentation.
 async function benchmarkCapture(page, capture, canvas, character) {
   await page.selectOption("#capture-format", "portrait");
@@ -210,6 +252,14 @@ async function benchmarkCapture(page, capture, canvas, character) {
   }
   await page.click("#demo");
   await capture.setViewportSize({ width: 405, height: 720 });
+  let stream, events = 0;
+  if (process.env.AVATAR_TIKFINITY === "1") {
+    const [socket] = await mockTikfinity(page);
+    stream = setInterval(() => socket.send(JSON.stringify({
+      event: "like", data: { totalLikeCount: Math.ceil(++events / 2) }
+    })), 20);
+    stream.unref();
+  }
   await capture.waitForTimeout(2000);
   const metrics = await canvas.evaluate(async source => {
     const sample = document.createElement("canvas");
@@ -237,6 +287,12 @@ async function benchmarkCapture(page, capture, canvas, character) {
   assert.deepEqual([metrics.width, metrics.height], [1080, 1920]);
   assert.ok(metrics.changes > 1, "No visible motion in Avatar Capture");
   console.log(character, metrics);
+  if (stream) {
+    clearInterval(stream);
+    await page.uncheck("#tikfinity");
+    console.log("TikFinity messages", events);
+    assert.ok(parseInt(await page.textContent("#like-count")) >= events / 2 - 10);
+  }
   if (process.env.AVATAR_POWER) await page.click('[data-power="reset"]');
   if (process.env.AVATAR_ACCESSORIES === "1") {
     await page.click("#edit-accessories");

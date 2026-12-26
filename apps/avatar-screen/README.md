@@ -97,6 +97,14 @@ En **Automatic · likes**, prueba **+99**, **+1** y **+1**. La primera transform
 
 Para preparar accesorios independientes, elige una forma manual y abre **Accessories**. La primera vez se copia el conjunto base. Edita o aplica un preset a la forma activa. Los presets de Celestial están disponibles para todas sus formas. Recargar Avatar Studio reinicia el contador y el modo, pero conserva los accesorios, metas y efectos en el perfil local.
 
+### Likes de TikFinity (opcional)
+
+Con [TikFinity Desktop](https://tikfinity.zerody.one/tiktok/dev) abierto en el mismo equipo, selecciona **Buñuelo Celestial** y marca **TikFinity · local**. El interruptor empieza apagado. **Connected** indica que se abrió el WebSocket local en `ws://localhost:21213/`. La recepción de likes depende de la fuente configurada en TikFinity. Avatar Studio solo escucha y no inicia una emisión. Broadcast recibe el estado desde Avatar Studio.
+
+Si se corta la conexión, **Retry** indica el tiempo hasta el próximo intento. Desmarca la casilla para detener los reintentos. Cambiar de personaje conserva la conexión y la cuenta. Puedes seguir usando el simulador y el modo manual sin TikFinity.
+
+El primer total acumulado incluye los likes anteriores a la conexión. El contador nunca retrocede y toma el mayor entre el avance simulado y el recibido. **Reset likes** cuenta desde el último total recibido y conserva la protección contra reenvíos. Para cambiar a otro directo, recarga el estudio y vuelve a marcar la casilla. Si la fuente solo entrega incrementos, se requiere un identificador de mensaje y los eventos perdidos durante un corte no se pueden recuperar sin otro total.
+
 Con **Buñuelo Celestial** y el enlace directo, los controles **Angel wings** y **Halo** se sincronizan con **Alas de ángel** y **Aureola** en Avatar Control Center. Los segmentos de Episodios pueden elegir el personaje. Los accesorios conservan la última selección del estudio.
 
 Con Avatar Capture por enlace directo, **Avatar Control Center → Fondo de Avatar Studio** permite elegir el fondo independiente del personaje. El canal de control comparte los nombres y los identificadores de la lista activa. Los archivos permanecen en Avatar Studio. Elegir un fondo desde Broadcast pausa el carrusel igual que hacerlo en el estudio.

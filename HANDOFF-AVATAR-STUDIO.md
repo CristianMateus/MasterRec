@@ -143,7 +143,7 @@ Con transformación, alas, aureola, gafas, angelitos orbitales y ambos acompaña
 
 ## A06 · Cinco transformaciones y recuperación del arranque
 
-A05 aprobada. A06 pendiente de revisión visual. Se dejaron cinco formas originales del buñuelo seleccionables con sus metas iniciales de 100, 500, 1000, 2500 y 5000. En Avatar Studio usar **Goals & effects** y **Save settings** para editar las cinco metas crecientes y los interruptores de aura, partículas y rayos. El perfil guarda la configuración en `avatar-studio-power-v1`. La primera visita a una forma parte de una copia del conjunto base. Editar la forma activa en **Accessories** para conservar sus ajustes independientes. Todas comparten la biblioteca de presets de Celestial.
+A05 y A06 aprobadas. Se dejaron cinco formas originales del buñuelo seleccionables con sus metas iniciales de 100, 500, 1000, 2500 y 5000. En Avatar Studio usar **Goals & effects** y **Save settings** para editar las cinco metas crecientes y los interruptores de aura, partículas y rayos. El perfil guarda la configuración en `avatar-studio-power-v1`. La primera visita a una forma parte de una copia del conjunto base. Editar la forma activa en **Accessories** para conservar sus ajustes independientes. Todas comparten la biblioteca de presets de Celestial.
 
 El simulador de Avatar Studio y Avatar Control Center usa el mismo estado de `likes.mjs`. En automático, **+1k** desde cero activa directamente la tercera forma con las metas iniciales. Manual fija la forma aunque el total siga creciendo. Al volver al automático o guardar nuevas metas se recalcula el nivel. Reiniciar vuelve a cero, al personaje base y al automático. La sesión de likes no se guarda ni se conecta a TikFinity. La corona y los colores cambian por forma. Los rayos usan curvas periódicas, sin destellos de pantalla completa.
 
@@ -169,4 +169,32 @@ Pasaron 7 pruebas de Avatar Studio, 107 unitarias de Broadcast y la integración
 
 La instancia que seguía en 4173 desde el 23 de diciembre servía los archivos del disco con una tabla de rutas anterior. Respondía correctamente a /healthz pero devolvía 404 para likes.mjs y accessories.mjs. Las pruebas en servidores nuevos no reproducían el fallo. Se verificó el ejecutable, el comando y el puerto antes de reiniciar únicamente ese servidor en el mismo origen. Se comprobó HTTP 200 para ambos módulos y se probó en 4173 con Edge temporal, dispositivos y señalización bloqueados. Funcionaron Avatar Capture, Azul y Accessories.
 
-Launch-Avatar-Studio.ps1 ahora comprueba los imports locales directos de studio.mjs antes de reutilizar el servidor. Se probó la función de comprobación con Windows PowerShell, con el servidor correcto y con un import inexistente simulado en una copia temporal. La prueba de navegador también fuerza un 404 de likes.mjs y comprueba el aviso y la recuperación al recargar. Si una ventana se abrió antes de reiniciar, recargarla. No limpiar el almacenamiento. Las dos rutas nuevas y sus pruebas son archivos locales sin seguimiento y deben incluirse cuando se autorice publicar.
+Launch-Avatar-Studio.ps1 ahora comprueba los imports locales directos de studio.mjs antes de reutilizar el servidor. Se probó la función de comprobación con Windows PowerShell, con el servidor correcto y con un import inexistente simulado en una copia temporal. La prueba de navegador también fuerza un 404 de likes.mjs y comprueba el aviso y la recuperación al recargar. Si una ventana se abrió antes de reiniciar, recargarla. No limpiar el almacenamiento. Los módulos y sus pruebas quedaron incluidos en 9e8f5fa con la base aprobada A01–A06.
+
+## A07 · Likes de TikFinity
+
+En Avatar Studio, seleccionar Buñuelo Celestial y activar **TikFinity · local**. La conexión es voluntaria por sesión. Solo el estudio abre un WebSocket de lectura en `ws://localhost:21213/`. [API de eventos de TikFinity Desktop](https://tikfinity.zerody.one/tiktok/dev). Broadcast muestra la fuente conectada y recibe el contador y la forma por el enlace habitual. Avatar Capture comparte el dibujo y no crea otro cliente. La captura, el seguimiento y la animación no esperan a la red.
+
+- Se procesan eventos `like`. El máximo de `data.totalLikeCount` o `data.total` evita retrocesos y reenvíos. Si falta el total, se acepta `likeCount` o `count` solo con `msgId` en data, data.common o la raíz. Se recuerdan los últimos 4096 identificadores en memoria. Un incremento más antiguo podría repetirse si ya salió de esa ventana. No se guardan mensajes, nombres ni credenciales.
+- La reconexión conserva el máximo y los identificadores. Esperas de 1, 2, 4, 8, 16 y hasta 30 s, con 6 s de límite para abrir la conexión. Apagar cancela los reintentos. Reiniciar descarta el lote pendiente y usa el máximo como punto de partida. Recargar antes de otro directo.
+- El simulador y el contador recibido comparten el mismo progreso. Se conserva el mayor para evitar contar dos veces el mismo avance. El modo manual bloquea la forma y sigue recibiendo likes. La interfaz recibe como máximo cuatro actualizaciones por segundo desde TikFinity.
+- Prueba adicional con Edge temporal en 4173. Se redirigió únicamente el WebSocket de TikFinity a un servidor sintético de bucle local en puerto aleatorio. Tras un corte, dos conexiones y un incremento reenviado, se obtuvo 101/500 con la primera forma activa. No se inició ningún LIVE. Falta validar los campos y el comportamiento del equipo con TikFinity Desktop y una fuente real.
+
+Reproducción desde la raíz con Node 24, Playwright y Edge en perfiles temporales. Las pruebas interceptan el WebSocket antes de navegar.
+
+```powershell
+$env:AVATAR_BENCHMARK = 'bunuelo-celestial'
+$env:AVATAR_POWER = '5'
+$env:AVATAR_ACCESSORIES = '1'
+$env:AVATAR_TIKFINITY = '1'
+node --test apps/avatar-screen/*.test.mjs
+node apps/broadcast/tests/avatar-browser.mjs
+node --test apps/broadcast/tests/*.test.mjs
+git diff --cached --check
+```
+
+Pasaron 9 pruebas de Avatar Studio, 107 de Broadcast y la integración en Edge. Se verificaron entradas inválidas, saltos, duplicados, reinicio, reconexión, cancelación, el origen mostrado en Control Center y el bloqueo de forma manual mientras llegaban likes.
+
+Con Azul y seis piezas en vertical a 1080 × 1920 durante 60 s, A06 dio 30,00 cambios/s y p95 de 33,5 ms. A07 con lotes de 100 ms dio 29,97 cambios/s y GPU global media de 29,93 %. Con lotes de 250 ms y 2017 mensajes sintéticos en pares se midieron 1800 cambios, 29,99 cambios/s, p95 de 33,4 ms, máximo de 50,1 ms y cero pausas ≥100 ms. GPU global media de 28,21 % frente al 25,33 % de A06 en otra sesión. La carga global no permite aislar el coste de TikFinity.
+
+En Broadcast con tráfico sintético de 10 eventos/s y ventanas de 20 s, el receptor pasó de 29,64 a 30,00 FPS en horizontal y de 30,00 a 29,94 en vertical. La prueba mide el enlace directo local. Sigue pendiente S01 con hardware físico y gameplay.

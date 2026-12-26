@@ -104,7 +104,8 @@ export function createAvatarControls() {
       const { likes, goal, transformed, forms, form, manual } = state.celestial;
       const multi = Array.isArray(forms) && forms.length === 6 && forms.every(name => typeof name === 'string');
       mode.hidden = power.querySelector('[data-power="1000"]').hidden = !multi;
-      power.querySelector('#avatar-form').textContent = (multi ? forms[form] : 'Super Saiyajin') + ' · Simulador local';
+      power.querySelector('#avatar-form').textContent = (multi ? forms[form] : 'Super Saiyajin') +
+        (state.celestial.tikfinity ? ' · TikFinity' : ' · Simulador local');
       if (multi) {
         if (!mode.options.length) mode.replaceChildren(new Option('Automático · likes', 'auto'),
           ...forms.map((name, i) => new Option('Manual · ' + name, 'form:' + i)));

@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaults, validSettings, updatePower } from "./likes.mjs";
+import { defaults, validSettings, updatePower, likeFeed } from "./likes.mjs";
+
+test("TikFinity keeps cumulative totals across replays and resets", () => {
+  const feed = likeFeed();
+  const send = data => feed.read(JSON.stringify({ event: "like", data }));
+  assert.equal(send({ totalLikeCount: "99", likeCount: 8 }), 99);
+  assert.equal(send({ totalLikeCount: 99 }), undefined);
+  assert.equal(send({ total: 98 }), undefined);
+  assert.equal(send({ likeCount: 1, common: { msgId: "12345678901234567890" } }), 100);
+  feed.reset();
+  assert.equal(send({ likeCount: 1, msgId: "12345678901234567890" }), undefined);
+  assert.equal(send({ totalLikeCount: 100 }), undefined);
+  assert.equal(send({ totalLikeCount: 501 }), 401);
+});
+
+test("ignore malformed events, unsafe numbers and anonymous deltas", () => {
+  const feed = likeFeed();
+  for (const input of [null, "{", "null", '{"event":"gift","data":{"total":10}}',
+    ...[{ likeCount: 3 }, { count: 1, msgId: "0" }, { total: -1 }, { total: 1.2 },
+      { total: 1e22, msgId: "x", likeCount: 5 }, { msgId: 1e20, count: 1 }]
+      .map(data => JSON.stringify({ event: "like", data }))]) {
+    assert.equal(feed.read(input), undefined);
+  }
+});
 
 test("one activation per crossing, including skipped totals and replays", () => {
   const initial = updatePower(null, "reset", 0);
