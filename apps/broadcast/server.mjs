@@ -59,7 +59,16 @@ const cudaScale = nvdec && spawnSync(ffmpeg, ['-v', 'error', ...cudaDecode, '-f'
 const encoder = nvenc ? 'NVIDIA NVENC' : 'x264 (CPU)';
 const sessions = new Map();
 const hotkeys = createHotkeys();
-const tabFocus = createTabFocus();
+// The desktop app runs in its own profile. Hand the paired site to Windows.
+function openReader(url) {
+  return new Promise((resolve,reject)=>{
+    const opener = spawn(join(process.env.SystemRoot || 'C:\\Windows','System32','rundll32.exe'),
+      ['url.dll,FileProtocolHandler',url], {stdio:'ignore',windowsHide:true});
+    opener.once('error',reject);
+    opener.once('exit',code=>code===0 ? resolve() : reject(new Error('No se pudo abrir el navegador.')));
+  });
+}
+const tabFocus = createTabFocus(desktop ? openReader : undefined);
 let synthesizing = false;
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],

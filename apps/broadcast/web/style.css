@@ -488,6 +488,8 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; }
 #voice-warning[data-level="danger"] { background: #541a1a; color: #ffe0d9; }
 #sound-slots { display: flex; gap: 10px; min-width: 0; overflow-x: auto; padding: 3px 3px 9px; }
 #sound-slots:empty { display: none; }
+#tts fieldset { min-width: 0; margin: 10px 0; padding: 10px; display: grid; gap: 6px; }
+#tts legend { color: var(--muted); font-size: .84rem; }
 #tts summary { cursor: pointer; font-weight: 700; }
 #tts h3, #tts p { margin: 10px 0; font-size: .85rem; }
 #tts p { color: var(--muted); }

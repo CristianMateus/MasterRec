@@ -3,6 +3,33 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createTabFocus } from '../tab-focus.mjs';
 
+test('TikTok limits joins to its room, and a channel change revokes the capability',async()=>{
+  const {studio,extension}=createTabFocus();
+  const {id,code}=studio({action:'pair',tiktok:true});
+  const {key}=extension({action:'claim',code,tiktok:true},'ext');
+  const ask=async payload=>{
+    const result=studio({action:'chat',id});
+    const {requests}=await extension({action:'wait',keys:[key]},'ext',new EventEmitter());
+    extension({action:'ack',...requests[0],...payload},'ext');
+    return result;
+  };
+  assert.deepEqual(await ask({ok:true,background:true,events:[{name:'A',join:true},{name:'B',join:true,follow:true}]}),
+    {ready:true,ok:true,background:true,events:[{name:'A',message:'',join:true,follow:false},{name:'B',message:'',follow:true}]});
+  assert.equal((await ask({wrongRoom:true})).ok,false);
+  assert.deepEqual(studio({action:'chat',id}),{ready:false});
+  assert.deepEqual(extension({action:'wait',keys:[key]},'ext'),{active:[]});
+});
+
+test('only the paired extension can report that the LIVE tab was closed',()=>{
+  const {studio,extension}=createTabFocus();
+  const {id,code}=studio({action:'pair',tiktok:true});
+  const {key}=extension({action:'claim',code,tiktok:true},'ext');
+  extension({action:'closed',key},'other');
+  assert.equal(studio({action:'status',id}).ready,true);
+  extension({action:'closed',key},'ext');
+  assert.equal(studio({action:'status',id}).ready,false);
+});
+
 test('Kick tiene enlace propio y no acepta seguidores ni estadísticas de TikTok',async()=>{
   const {studio,extension}=createTabFocus();
   const {id,code}=studio({action:'pair',kick:true});
@@ -12,7 +39,7 @@ test('Kick tiene enlace propio y no acepta seguidores ni estadísticas de TikTok
   assert.equal(studio({action:'chat',id}).ready,false);
   const result=studio({action:'kick-chat',id});
   const {requests}=await extension({action:'wait',keys:[key]},'ext',new EventEmitter());
-  extension({action:'ack',...requests[0],ok:true,events:[{name:'Demo',message:'!voto 2',follow:true}],stats:{likes:10}},'ext');
+  extension({action:'ack',...requests[0],ok:true,events:[{name:'Demo',message:'!voto 2',follow:true,join:true}],stats:{likes:10}},'ext');
   assert.deepEqual(await result,{ready:true,ok:true,events:[{name:'Demo',message:'!voto 2',follow:false}]});
   studio({action:'release',id});
 });

@@ -138,7 +138,7 @@ function paintRows(context, width, height, messages) {
   }
 }
 
-export function createChatWidget({ request, changed, messagesChanged, messageReceived, followerReceived, sessionChanged }) {
+export function createChatWidget({ request, changed, messagesChanged, messageReceived, followerReceived, joinReceived, sessionChanged }) {
   const dialog = $('#chat-dialog');
   const form = $('#chat-form');
   const input = $('#chat-session');
@@ -281,7 +281,13 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
       revision++;
       if (!items) cache.clear();
     },
-    live({name, message, follow}) {
+    live({name, message, follow, join}) {
+      if (join && !follow) {
+        const item = {type:'tiktok',name:cleanText(name,48),join:true};
+        if (!item.name) return;
+        joinReceived?.(item);
+        return item;
+      }
       return receive(readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,
         textonly:true,event:follow ? 'follow' : undefined})));
     },

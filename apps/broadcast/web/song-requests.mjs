@@ -2,6 +2,16 @@ import { confirmAction } from './dialogs.mjs';
 const clean = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const subtitle = item => [item.artist, item.fan && 'Pidió ' + item.fan].filter(Boolean).join('  ·  ');
 
+export function chatRequest(item) {
+  if (!['tiktok','kick'].includes(item?.type) || item.follower || item.join || typeof item.message !== 'string') return;
+  const match = /^-m[uú]sica\s*:\s*canci[oó]n\s*:\s*(?:"([^"]+)"|“([^”]+)”)$/iu.exec(item.message.trim());
+  if (!match) return;
+  const title = (match[1] ?? match[2]).replace(/\s+/gu,' ').trim();
+  const fan = clean(item.name,50);
+  if (!fan || !title.replace(/\p{Cf}/gu,'').trim() || title.length > 120) return;
+  return { title, artist:'', fan };
+}
+
 export function readRequests(data) {
   if (!Array.isArray(data)) return [];
   return data.map(item => ({
@@ -15,6 +25,16 @@ export function createSongRequests(panel, save) {
   const list = panel.querySelector('ol');
   const undo = panel.querySelector('#request-undo');
   const auto = panel.querySelector('#request-auto');
+  const chat = panel.querySelector('#request-chat');
+  const chatStatus = panel.querySelector('#request-chat-status');
+  chat.onchange = () => {
+    updateStatus();
+    save();
+  };
+  function updateStatus() {
+    chatStatus.textContent = (chat.checked ? 'Peticiones abiertas' : 'Peticiones por chat en pausa') +
+      (auto.checked ? ' · ' + items.length + ' en la cola de peticiones. Desmarca YouTube Music para verlas.' : '');
+  }
   const help = panel.querySelector('#request-help');
   const next = document.querySelector('#song-next');
   let upcoming = [];
@@ -38,6 +58,7 @@ export function createSongRequests(panel, save) {
   }
 
   function render() {
+    updateStatus();
     const linked = auto.checked;
     list.classList.toggle('linked', linked);
     panel.querySelector('#request-count').textContent = linked ? upcoming.length : items.length;
@@ -55,42 +76,44 @@ export function createSongRequests(panel, save) {
       }));
       return;
     }
-    list.replaceChildren(...items.map((item, index) => {
-      const row = document.createElement('li');
-      const active = playing && index === 0;
-      row.classList.toggle('playing', active);
-      const label = document.createElement('span');
-      label.title = label.textContent = (active ? 'Suena · ' : '') + [item.title, subtitle(item)].filter(Boolean).join(' · ');
-      row.append(label);
-      const actions = document.createElement('div');
-      function button(label, operation, disabled = false, hint = label) {
-        const control = document.createElement('button');
-        control.type = 'button';
-        control.textContent = label;
-        control.title = hint;
-        control.setAttribute('aria-label', hint + ' · ' + item.title);
-        control.disabled = disabled;
-        control.onclick = async () => {
-          if (label==='Quitar' && !await confirmAction('¿Quitar «'+item.title+'» de la cola?')) return;
-          if (items[index]===item) change(operation);
-        };
-        actions.append(control);
-      }
-      const move = to => items.splice(to, 0, ...items.splice(index, 1));
-      button('↑', () => move(index - 1), index <= Number(playing), 'Subir');
-      button('↓', () => move(index + 1), active || index === items.length - 1, 'Bajar');
-      if (!playing) button('Suena', () => {
-        move(0);
-        playing = true;
-        list.scrollTop = 0;
-      }, false, 'Marcar como actual');
-      button(active ? 'Terminada' : 'Quitar', () => {
-        items.splice(index, 1);
-        if (active) playing = false;
-      });
-      row.append(actions);
-      return row;
-    }));
+    list.replaceChildren(...items.map(requestRow));
+  }
+
+  function requestRow(item, index) {
+    const row = document.createElement('li');
+    const active = playing && index === 0;
+    row.classList.toggle('playing', active);
+    const label = document.createElement('span');
+    label.title = label.textContent = (active ? 'Suena · ' : '') + [item.title, subtitle(item)].filter(Boolean).join(' · ');
+    row.append(label);
+    const actions = document.createElement('div');
+    function button(label, operation, disabled = false, hint = label) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = label;
+      control.title = hint;
+      control.setAttribute('aria-label', hint + ' · ' + item.title);
+      control.disabled = disabled;
+      control.onclick = async () => {
+        if (label==='Quitar' && !await confirmAction('¿Quitar «'+item.title+'» de la cola?')) return;
+        if (items[index]===item) change(operation);
+      };
+      actions.append(control);
+    }
+    const move = to => items.splice(to, 0, ...items.splice(index, 1));
+    button('↑', () => move(index - 1), index <= Number(playing), 'Subir');
+    button('↓', () => move(index + 1), active || index === items.length - 1, 'Bajar');
+    if (!playing) button('Suena', () => {
+      move(0);
+      playing = true;
+      list.scrollTop = 0;
+    }, false, 'Marcar como actual');
+    button(active ? 'Terminada' : 'Quitar', () => {
+      items.splice(index, 1);
+      if (active) playing = false;
+    });
+    row.append(actions);
+    return row;
   }
 
   form.onsubmit = event => {
@@ -110,6 +133,25 @@ export function createSongRequests(panel, save) {
     save();
   };
   return {
+    get chatEnabled() { return chat.checked; },
+    receive(item) {
+      const entry = chatRequest(item);
+      if (!entry) return false;
+      if (chat.checked) {
+        // Incoming requests must not reset the linked queue or undo a moderator's edit.
+        items.push(entry);
+        previous?.items.push(entry);
+        if (auto.checked) updateStatus();
+        else {
+          const last = list.lastElementChild;
+          if (last && !last.classList.contains('playing')) last.querySelector('[title="Bajar"]').disabled = false;
+          list.append(requestRow(entry,items.length-1));
+          panel.querySelector('#request-count').textContent = items.length;
+        }
+        save();
+      }
+      return true;
+    },
     setUpcoming(data) {
       const songs = readRequests(Array.isArray(data) ? data.slice(0,10) : []);
       if (JSON.stringify(songs) === JSON.stringify(upcoming)) return;
@@ -123,7 +165,8 @@ export function createSongRequests(panel, save) {
       }
     },
     serialize: () => items,
-    restore(data) {
+    restore(data, chatEnabled = true) {
+      chat.checked = chatEnabled !== false;
       items = readRequests(data);
       if (!auto.checked) updated = performance.now();
       playing = false;

@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawRequests, readRequests } from '../web/song-requests.mjs';
+import { chatRequest, drawRequests, readRequests } from '../web/song-requests.mjs';
+
+test('only complete TikTok and Kick music commands produce queue entries',()=>{
+  const item={type:'kick',name:'Luna',message:'-musica:cancion:"  Sol   y mar  "'};
+  const entry={title:'Sol y mar',artist:'',fan:'Luna'};
+  assert.deepEqual(chatRequest(item),entry);
+  assert.deepEqual(chatRequest({...item,type:'tiktok',message:'-Música: Canción: “Sol y mar”'}),entry);
+  for (const message of ['-musica:cancion:"  "','-musica:cancion:"\u200b"', '-musica:cancion:Sol',
+    'hola '+item.message,item.message+' texto',item.message+item.message,'-musica:cancion:"'+'x'.repeat(121)+'"'])
+    assert.equal(chatRequest({...item,message}),undefined);
+  for (const fields of [{name:''},{type:'youtube'},{join:true},{follower:true},{message:null}])
+    assert.equal(chatRequest({...item,...fields}),undefined);
+});
 
 test('the linked queue pins the next title and moves two smaller rows without changing order', () => {
   const items = Array.from({length:5}, (_,i) => ({title:'Tema ' + i}));

@@ -1,5 +1,5 @@
 import { audioWave } from './audio-wave.mjs';
-import { chatSpeech, phrases, filteredSpeech } from './chat-policy.mjs';
+import { chatSpeech, phrases, filteredSpeech, socialSpeech } from './chat-policy.mjs';
 
 const maxQueue = 12;
 
@@ -15,6 +15,10 @@ export function createTextToSpeech({ request, getAudio, save }) {
   const auto = panel.querySelector('#tts-auto');
   const all = panel.querySelector('#tts-all');
   const quick = document.querySelector('#quick-voice');
+  const alerts = {follow:panel.querySelector('#tts-follow'), join:panel.querySelector('#tts-join')};
+  const names = panel.querySelector('#tts-names');
+  const lastAlert = {follow:-Infinity, join:-Infinity};
+  const announced = new Map();
   auto.checked = all.checked = false;
   quick.value = 'off';
   panel.querySelector('#tts-policy').textContent = 'Solo frases exactas, sin nombres, cada 8 s como máximo. Revisa las demás antes de leerlas. Frases aprobadas · ' + phrases.join(', ') + '.';
@@ -25,6 +29,28 @@ export function createTextToSpeech({ request, getAudio, save }) {
   const queue = [];
   const rows = new Map();
   const settings = { style: 'classic', rate: 1, pause: .5, volume: 65, monitor: true };
+  names.onchange = () => {
+    settings.names = names.checked;
+    if (!names.checked) cancelAlerts();
+    save();
+  };
+  function cancelAlerts(kind) {
+    const matches = job => job && (kind ? job.automatic === kind : Object.hasOwn(alerts,job.automatic));
+    for (let i=queue.length-1;i>=0;i--) {
+      if (matches(queue[i])) queue.splice(i,1)[0].cancelled = true;
+    }
+    if (matches(activeJob)) {
+      activeJob.cancelled = true;
+      current?.source.stop();
+    }
+  }
+  for (const [kind,input] of Object.entries(alerts)) {
+    input.onchange = () => {
+      settings[kind] = input.checked;
+      if (!input.checked) cancelAlerts(kind);
+      save();
+    };
+  }
   const timing = panel.querySelector('#tts-timing');
   let skipped = 0, failed = 0, latency;
   function reportVoice() {
@@ -128,7 +154,9 @@ export function createTextToSpeech({ request, getAudio, save }) {
         }
         lastError = undefined;
         const wait = Math.max(0, lastEnded + settings.pause * 1000 - performance.now());
-        if (job.automatic === 'all' && performance.now() + wait - job.received > 10000 && queue.length && settings.pause < 10) {
+        const age = performance.now() + wait - job.received;
+        if ((job.automatic === 'all' && age > 10000 && queue.length && settings.pause < 10) ||
+            (Object.hasOwn(alerts,job.automatic) && age > 10000)) {
           skipped++;
           reportVoice();
           continue;
@@ -180,7 +208,8 @@ export function createTextToSpeech({ request, getAudio, save }) {
     const message = value.trim();
     if (!message) return;
     if (queue.length >= maxQueue || (automatic && queue.filter(j=>j.automatic).length >= 3)) {
-      const oldest = queue.findIndex(j=>j.automatic);
+      const alertIndex = queue.findIndex(j=>Object.hasOwn(alerts,j.automatic));
+      const oldest = alertIndex >= 0 ? alertIndex : queue.findIndex(j=>j.automatic);
       if (oldest < 0 && !automatic) { readStatus('La cola está llena.'); return; }
       skipped++;
       reportVoice();
@@ -192,6 +221,10 @@ export function createTextToSpeech({ request, getAudio, save }) {
     job.received = performance.now();
     const firstAutomatic = queue.findIndex(j=>j.automatic);
     if (!automatic && firstAutomatic >= 0) queue.splice(firstAutomatic,0,job);
+    else if (automatic === 'all') {
+      const alertIndex = queue.findIndex(j=>Object.hasOwn(alerts,j.automatic));
+      queue.splice(alertIndex < 0 ? queue.length : alertIndex,0,job);
+    }
     else queue.push(job);
     if (run) {
       current?.prepareNext();
@@ -280,7 +313,8 @@ export function createTextToSpeech({ request, getAudio, save }) {
     if (available && !enabled.some(option => option.value === settings.style)) settings.style = enabled[0].value;
     voice.value = settings.style;
     voice.disabled = !available;
-    auto.disabled = all.disabled = quick.disabled = !available;
+    names.disabled = auto.disabled = all.disabled = quick.disabled = !available;
+    for (const input of Object.values(alerts)) input.disabled = !available;
     for (const button of panel.querySelectorAll('button[type="submit"]')) button.disabled = !available;
     for (const [message, row] of rows) row.querySelector('button').disabled = !available || chatSpeech(message.message).blocked;
     readStatus(available ? 'Listo para leer.' : 'Falta la voz local de Broadcast. Ejecuta Install TTS.ps1.');
@@ -301,6 +335,22 @@ export function createTextToSpeech({ request, getAudio, save }) {
       if (!available || queue.length >= maxQueue) return false;
       enqueue(text);
       return true;
+    },
+    social(item) {
+      const kind = item.follower ? 'follow' : 'join';
+      if (!available || (!auto.checked && !all.checked) || !alerts[kind].checked) return;
+      const now = performance.now();
+      if (now - lastAlert[kind] < (kind === 'follow' ? 5000 : 20000)) return;
+      // Never evict a comment for an announcement. Skip greetings during a backlog.
+      if (queue.length >= (kind === 'join' ? 1 : 3)) return;
+      const line = socialSpeech(item, all.checked && names.checked);
+      if (!line) return;
+      const key = kind + ':' + item.name.normalize('NFKC').trim().toLowerCase();
+      if (now - announced.get(key) < 120000) return;
+      if (announced.size >= 64) announced.delete(announced.keys().next().value);
+      announced.set(key,now);
+      lastAlert[kind] = now;
+      enqueue(line,false,kind);
     },
     receive(item) {
       if (available && all.checked) {
@@ -332,6 +382,8 @@ export function createTextToSpeech({ request, getAudio, save }) {
         if (Number.isFinite(value) && value >= min && value <= max) settings[key] = value;
         input.value = settings[key];
       }
+      for (const [kind,input] of Object.entries(alerts)) input.checked = settings[kind] = saved?.[kind] === true;
+      names.checked = settings.names = saved?.names === true;
       settings.monitor = saved?.monitor !== false;
       updatePlayback();
     }

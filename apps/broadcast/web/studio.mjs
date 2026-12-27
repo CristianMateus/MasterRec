@@ -16,7 +16,7 @@ import { createProgramContent } from './episode-content.mjs';
 import { createEpisodeEditor } from './episode-editor.mjs';
 import { introPreview, introSettings } from './potaje-news.mjs';
 import { createIntros, introEditor } from './intro-playback.mjs';
-import { liveMonitor } from './live-monitor.mjs';
+import { liveMonitor, readerButtons } from './live-monitor.mjs';
 import { diagnostics } from './diagnostics.mjs';
 import { deviceFrames } from './device-frames.mjs';
 import { localRecorder, prepareRecorder, directRecordingSource } from './local-recorder.mjs';
@@ -426,7 +426,7 @@ function saveNow() {
   scenes.get(sceneId).layers = snapshot();
   void saveProject({ sceneId, scenes: [...scenes.values()], sceneTrash:[...sceneTrash.values()], sounds: soundboard.serialize(), destinations: streamDestinations.serialize(),
     episodes: episodes.serialize(), direction: direction.serialize(), chat: chatWidget.serialize(), tts: tts.serialize(), microphoneEnabled,
-    songRequests: songRequests.serialize(),
+    songRequests: songRequests.serialize(), songRequestsChat: songRequests.chatEnabled,
     goals: liveGoals.serialize().filter(g => g.scene === null || scenes.has(g.scene) || sceneTrash.has(g.scene)),
     voice:voice.serialize(), desktopLevel: desktop.level, newsSubtitle: newsSubtitle.value })
     .catch(error => feedback(`No se pudo guardar el proyecto: ${error.message}`, true));
@@ -450,8 +450,13 @@ const followerAlerts = createFollowerAlerts({ request });
 const wheelSound = createWheelSound({ getAudio, layouts, library, monitor: () => soundboard.serialize().monitor, save: queueSave });
 const streamTools = createStreamTools({ sound: wheelSound, fire: event => direction.fire(event), save: queueSave, recordEdit, configureChat: () => chatWidget.open() });
 const chatWidget = createChatWidget({ request, changed: queueSave, messagesChanged: tts.setMessages,
-  messageReceived(item) { tts.receive(item); streamTools.vote(item); liveGoals.receive(item); },
-  followerReceived: item => { followerAlerts.push(item); direction.fire('follower'); liveGoals.receive(item); },
+  messageReceived(item) {
+    if (!songRequests.receive(item)) tts.receive(item);
+    streamTools.vote(item);
+    liveGoals.receive(item);
+  },
+  joinReceived: item => tts.social(item),
+  followerReceived: item => { tts.social(item); followerAlerts.push(item); direction.fire('follower'); liveGoals.receive(item); },
   sessionChanged() { followerAlerts.reset(); tts.stopAutomatic(); } });
 let backgroundPlaying = false;
 const backgroundMusic = createBackgroundMusic({ library, getAudio, save: queueSave,
@@ -524,8 +529,6 @@ const multimedia = createMultimedia({
     return source;
   }
 });
-const liveConnected = liveMonitor(request, chatWidget.live, liveGoals.report);
-const kickConnected = liveMonitor(request, chatWidget.kick, null, 'kick');
 const newsSubtitle = $('#news-subtitle');
 newsSubtitle.addEventListener('input', queueSave);
 const previewIntro = introPreview();
@@ -749,18 +752,27 @@ let songLink;
 const songCode = $('#song-code');
 const songHelp = $('#song-help');
 const sendSong = (action, id) => request('tab-focus', 'POST', { action, id, music: true });
-function unlinkSong() {
+const songButtons = readerButtons('song',sendSong);
+const songStorage = 'masterrec.music.link';
+function savedSongBinding() {
+  try { return JSON.parse(localStorage.getItem(songStorage)); } catch { return; }
+}
+function unlinkSong(forget = false) {
+  if (forget) {
+    try { localStorage.removeItem(songStorage); } catch { /* Storage disabled. */ }
+  }
   const previous = songLink;
   songLink = undefined;
+  songButtons(null);
   if (previous?.id) void sendSong('release', previous.id).catch(() => {});
   songCode.value = '';
   songCode.hidden = true;
   songHelp.textContent = '';
   $('#song-pair').textContent = 'Copiar código de Ahora suena';
 }
-window.addEventListener('pagehide', unlinkSong);
+window.addEventListener('pagehide', () => unlinkSong());
 $('#song-pair').onclick = async () => {
-  unlinkSong();
+  unlinkSong(true);
   const link = songLink = {};
   showSong('', '', 'Preparando enlace…');
   try {
@@ -785,20 +797,63 @@ $('#song-pair').onclick = async () => {
   }
 };
 async function pollSong(link) {
-  if (!link.id || link.pending) return;
+  if (link.pending) return;
+  if (!link.id && link.binding) {
+    link.pending = true;
+    const restored = await request('tab-focus','POST',{action:'restore',music:true,binding:link.binding}).catch(()=>null);
+    link.pending = false;
+    if (songLink !== link) {
+      if (restored?.id) void sendSong('release',restored.id).catch(()=>{});
+      return;
+    }
+    if (!restored) return;
+    if (!restored.id) {
+      unlinkSong(true);
+      showSong('', '', 'Vínculo no válido. Copia otro código.');
+      return;
+    }
+    link.id = restored.id;
+  }
+  if (!link.id) return;
   link.pending = true;
   const result = await sendSong('song', link.id).catch(() => null);
   link.pending = false;
   if (songLink !== link) return;
+  if (result?.binding && !link.binding) {
+    link.binding = result.binding;
+    songCode.hidden = true;
+    songCode.value = '';
+    try { localStorage.setItem(songStorage, JSON.stringify(link.binding)); } catch { link.temporary = true; }
+  }
+  songButtons(link,!!result?.waiting);
+  if (link.binding && result && !result.ready) {
+    if (!result.waiting) link.id = undefined;
+    link.connected = false;
+    songHelp.textContent = 'Desmarca la lectura para olvidar el vínculo.';
+    showSong('', '', 'Vínculo guardado · abre YouTube Music en el navegador vinculado.');
+    return;
+  }
   if (result?.ready && result.ok) {
     link.connected = true;
+    link.retrySince = null;
     link.lastResponse = performance.now();
     link.expires = link.lastResponse + 60000;
     songCode.hidden = true;
     songCode.value = '';
-    songHelp.textContent = 'Pestaña vinculada. Desmarca la lectura para desconectarla.';
+    songHelp.textContent = link.binding && !link.temporary
+      ? 'Pestaña vinculada · vínculo guardado. Desmarca la lectura para olvidarlo.'
+      : 'Pestaña vinculada solo esta sesión. Desmarca la lectura para desconectarla.';
     $('#song-pair').textContent = 'Vincular otra pestaña';
     showSong(result.song?.title, result.song?.artist, 'Conectada · Reproducción en pausa o sin canción.', result.song?.upcoming);
+  } else if (link.binding && (!link.connected || performance.now() >= link.expires)) {
+    link.connected = false;
+    link.retrySince ??= performance.now();
+    if (performance.now() - link.retrySince >= 40000) {
+      link.id = undefined;
+      link.retrySince = null;
+    }
+    showSong('', '', 'Esperando respuesta de la pestaña…');
+    songHelp.textContent = 'Reconectando con YouTube Music…';
   } else if (performance.now() >= link.expires) {
     unlinkSong();
     songHelp.textContent = link.connected ? 'Se perdió el enlace. Vuelve a vincular la pestaña.' : 'Código vencido. Copia uno nuevo.';
@@ -826,9 +881,27 @@ function requestSong() {
   if (performance.now() - lastSongUpdate > 5500) showSong('', '', 'Sin conexión en este perfil. Vincula la pestaña con el código de Ahora suena.');
   document.dispatchEvent(new Event('masterrec-song-request'));
 }
-songAuto.checked = false;
+const initialSongBinding = savedSongBinding();
+songAuto.checked = !!initialSongBinding;
+if (initialSongBinding) {
+  $('#song-link').hidden = false;
+  $('#song-form').hidden = true;
+  songLink = {binding:initialSongBinding};
+  songHelp.textContent = 'Recuperando vínculo de YouTube Music…';
+  requestSong();
+}
+window.addEventListener('storage',event=>{
+  if ((event.key === songStorage || event.key === null) && songLink?.binding &&
+      savedSongBinding()?.id !== songLink.binding.id) {
+    unlinkSong();
+    songAuto.checked = false;
+    $('#song-link').hidden = true;
+    $('#song-form').hidden = false;
+    showSong('', '', 'Vínculo cambiado en otra ventana.');
+  }
+});
 songAuto.onchange = () => {
-  unlinkSong();
+  unlinkSong(true);
   $('#song-link').hidden = !songAuto.checked;
   $('#song-form').hidden = songAuto.checked;
   lastSongUpdate = performance.now();
@@ -2386,7 +2459,6 @@ function renderSources() {
   const format = $('#edit-format').value;
   const widgets = sources.filter(source => (isCanvasWidget(source.kind) || source.kind === 'multimedia') && [...layouts.keys()].some(format => isPresent(format) && included(source, format)));
   $('#now-playing').hidden = !widgets.some(source => ['nowPlaying','songRequests'].includes(source.kind));
-  $('#song-requests').hidden = !widgets.some(source => source.kind === 'songRequests');
   $('#quick-poll').hidden = !widgets.some(source => source.kind === 'poll');
   $('#quick-widgets').replaceChildren(...widgets.map(source => {
     const row = document.createElement('div');
@@ -4140,7 +4212,7 @@ $('#ep-legacy').onclick=async()=>{
 let initialScene;
 try {
   const [project, media] = await Promise.all([loadProject(), loadMedia()]);
-  songRequests.restore(project?.songRequests);
+  songRequests.restore(project?.songRequests,project?.songRequestsChat);
   liveGoals.restore(project?.goals);
   initialScene = project?.sceneId;
   newsSubtitle.value = typeof project?.newsSubtitle === 'string' ? project.newsSubtitle.slice(0, newsSubtitle.maxLength) : '';
@@ -4181,6 +4253,9 @@ if (!scenes.size) {
   const id = crypto.randomUUID();
   scenes.set(id, { id, name: 'Principal', outputs: defaultOutputs(), layers: [] });
 }
+// Restore the queue and its moderation setting before accepting live messages.
+const liveConnected = liveMonitor(request, chatWidget.live, liveGoals.report);
+const kickConnected = liveMonitor(request, chatWidget.kick, null, 'kick');
 let launchScene;
 if (restored && location.hash.startsWith('#vertical=')) {
   const id=location.hash.slice(10);

@@ -1,7 +1,7 @@
 // Read rendered rows only when the operator has paired this LIVE.
-const room = location.pathname;
+const room = location.pathname.replace(/\/$/, '');
 let session, seen, queue;
-const rowsSelector = '[data-e2e="chat-message"], [data-e2e="social-message"], [data-e2e="follow-message"]';
+const rowsSelector = '[data-e2e="chat-message"], [data-e2e="social-message"], [data-e2e="follow-message"], [data-e2e="join-message"], [data-e2e="member-message"]';
 let dirty = true, scannedAt = 0, idle;
 // Observe only while paired. Never read text or force layout in the observer.
 const changes = new MutationObserver(records => {
@@ -15,6 +15,16 @@ const changes = new MutationObserver(records => {
     }
   }
 });
+// Only ask the worker to match this tab. DOM observation starts after authorization.
+function announceLive() {
+  if (!idle && chrome.runtime?.id && location.pathname.replace(/\/$/,'')===room)
+    chrome.runtime.sendMessage({resumeLive:true}).catch(()=>{});
+}
+window.addEventListener('pageshow',announceLive);
+document.addEventListener('visibilitychange',announceLive);
+// Recheck the local service when Broadcast starts after the LIVE page.
+setInterval(announceLive,8000);
+
 // Ignore rounded labels (1.2K), hidden copies and conflicting counters.
 const chosen = new Map();
 let cancelPick;
@@ -50,7 +60,7 @@ function pick(metric) {
   window.addEventListener('click', e => {
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (location.pathname !== room) return cancel();
+    if (location.pathname.replace(/\/$/, '') !== room) return cancel();
     const previous = chosen.get(metric);
     chosen.set(metric,e.target);
     const value = counter(metric);
@@ -67,15 +77,20 @@ function pick(metric) {
   },options);
 }
 chrome.runtime.onMessage.addListener((request, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || location.pathname !== room || !/^\/@[^/]+\/live\/?$/.test(room)) return;
-  if (request === 'live-ready') return reply(true);
+  if (sender.id !== chrome.runtime.id || !/^\/@[^/]+\/live$/.test(room)) return;
+  if (location.pathname.replace(/\/$/, '') !== room) {
+    if (request?.readLive) return reply({wrongRoom:true});
+    return;
+  }
+  if (request === 'live-ready') return reply(room);
   if (request?.pick && session) {
     if (request.pick === 'reset') { cancelPick?.(); chosen.clear(); }
     else if (['viewers','likes'].includes(request.pick)) pick(request.pick);
     else return;
     return reply(true);
   }
-  if (!request?.readLive) return;
+  if (!request?.readLive || Date.now() > request.expires) return;
+  if (request.room !== room) return reply({wrongRoom:true});
   const first = session !== request.readLive;
   if (first) {
     cancelPick?.();
@@ -86,18 +101,25 @@ chrome.runtime.onMessage.addListener((request, sender, reply) => {
   }
   if (!idle) changes.observe(document.body, {childList:true, characterData:true, subtree:true});
   clearTimeout(idle);
-  idle = setTimeout(() => { changes.disconnect(); dirty = true; idle = undefined; }, 3000);
+  idle = setTimeout(() => {
+    changes.disconnect();
+    dirty = true;
+    idle = undefined;
+    // Wake a suspended extension worker once. Only its session storage can restore a link.
+    announceLive();
+  }, 3000);
   const now = performance.now();
   if (first || dirty || now - scannedAt >= 1000) {
     scannedAt = now;
     dirty = false;
     scan(first);
   }
-  reply({events:queue.splice(0,12), stats: {
+  reply({background:document.hidden, events:queue.splice(0,12), stats: {
     viewers: counter('viewers','[data-e2e="live-viewer-count"],[data-e2e="live-room-viewer-count"],[data-e2e="viewer-count"],[data-e2e="live-viewers"],[data-e2e="live-room-audience"]'),
     likes: counter('likes','[data-e2e="live-like-count"],[data-e2e="live-room-like-count"],[data-e2e="live-likes-count"]')
   }});
 });
+announceLive();
 function scan(first) {
   const rows = document.querySelectorAll(rowsSelector);
   const visible = new Map();
@@ -115,13 +137,17 @@ function scan(first) {
       content = line.slice(start + author.innerText.length);
     }
     const message = content.replace(/^[\s:：]+/,'').trim().slice(0,250);
-    const follow = row.dataset.e2e === 'follow-message' || (row.dataset.e2e === 'social-message' && /^(followed the (host|creator)|sigue al (anfitrión|creador)|empezó a seguir(te| al anfitrión))[.!]?$/i.test(message));
-    if (!follow && (!message || row.dataset.e2e !== 'chat-message')) continue;
-    const signature = JSON.stringify([name,message,follow]);
+    const kind = row.dataset.e2e;
+    const follow = kind === 'follow-message' || (kind === 'social-message' &&
+      /^(followed (?:the (?:host|creator)|you)|sigue al (?:anfitrión|creador)|(?:empezó|ha empezado) a seguir(?:te| al anfitrión)|te sigue)[.!]?$/i.test(message));
+    const join = kind === 'join-message' || (['social-message','member-message'].includes(kind) &&
+      /^(?:se (?:ha unido|unió)|entró|ha entrado|joined)(?: (?:al|the) (?:live|directo|chat))?[.!]?$/i.test(message));
+    if (!follow && !join && (!message || kind !== 'chat-message')) continue;
+    const signature = JSON.stringify([name,message,follow,join]);
     // TikTok can rebuild an entire list with new DOM nodes in a single poll.
     const count = (visible.get(signature) ?? 0) + 1;
     visible.set(signature, count);
-    if (!first && count > (seen.get(signature) ?? 0)) queue.push({name,message,follow});
+    if (!first && count > (seen.get(signature) ?? 0)) queue.push({name,message,follow,join});
   }
   if (visible.size) seen = visible;
   if (queue.length > 64) queue.splice(0,queue.length-64);

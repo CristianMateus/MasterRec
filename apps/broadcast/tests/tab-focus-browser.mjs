@@ -328,7 +328,65 @@ try {
   await p.waitForFunction(() => document.querySelector('#song-info').textContent.includes('en pausa'));
   await p.uncheck('#song-auto');
   assert.equal(await p.textContent('#song-info'), 'Sin canción');
-  await p.click('#live-unlink');
+  // The popup is closed, another tab is selected, and the reader misses several polls.
+  await popup.close();
+  await other.bringToFront();
+  const liveId = await worker.evaluate(async () => {
+    const {links} = await chrome.storage.session.get('links');
+    const item = links.find(([,v])=>v.tiktok)[1];
+    const tab = await chrome.tabs.get(item.tabId);
+    if (tab.autoDiscardable || tab.active) throw Error('Expected protected background LIVE');
+    const original = chrome.tabs.sendMessage.bind(chrome.tabs);
+    let failures = 4;
+    chrome.tabs.sendMessage = async (...args) => {
+      if (args[1]?.readLive && failures-- > 0) throw Error('temporary failure');
+      return original(...args);
+    };
+    return item.tabId;
+  });
+  await p.waitForFunction(()=>document.querySelector('#live-info').textContent.includes('Reconectando'));
+  await p.waitForFunction(()=>document.querySelector('#live-info').textContent.includes('Pestaña conectada'));
+  await live.reload();
+  await other.bringToFront();
+  await p.waitForTimeout(1600);
+  if (process.argv.includes('--background')) {
+    await p.waitForTimeout(65000);
+    assert.match(await p.textContent('#live-info'),/Pestaña conectada/);
+    assert.equal(await worker.evaluate(async id=>(await chrome.tabs.get(id)).active,liveId),false);
+  }
+  await p.check('#tts-join');
+  await p.check('#tts-follow');
+  assert.equal(await p.isChecked('#tts-names'),false);
+  await p.check('#tts-names');
+  await p.selectOption('#quick-voice','all');
+  const marker = spoken.length;
+  await say('P U H y ta');
+  const rejected = p.locator('#tts-messages li').filter({hasText:'P U H y ta'}).locator('button');
+  await rejected.waitFor({state:'attached'});
+  assert.equal(await rejected.textContent(),'Filtrado');
+  assert.ok(await rejected.isDisabled());
+  await say('Comentario desde otra pestaña');
+  await p.waitForFunction(()=>document.querySelector('#tts-messages').textContent.includes('Comentario desde otra pestaña'));
+  await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
+  await live.evaluate(()=>document.body.insertAdjacentHTML('beforeend',
+    '<div data-e2e="social-message"><b data-e2e="user-name">Luna</b> se unió al LIVE</div>'+
+    '<div data-e2e="social-message"><b data-e2e="user-name">Sol</b> joined</div>'+
+    '<div data-e2e="follow-message"><b data-e2e="user-name">Marta</b></div>'));
+  await p.waitForFunction(()=>document.querySelector('#live-recent').textContent.includes('Se unió al LIVE'));
+  await p.waitForFunction(()=>document.querySelector('#tts-stop').disabled);
+  assert.deepEqual(spoken.slice(marker),['Comentario desde otra pestaña','Luna se unió al directo.','¡Nuevo seguidor! Gracias, Marta.']);
+  assert.doesNotMatch(await p.textContent('#tts-messages'), /Luna|Marta|Anterior/);
+  assert.equal(await worker.evaluate(async id=>(await chrome.tabs.get(id)).active,liveId),false);
+  await p.click('#quick-silence');
+  await p.waitForFunction(()=>{
+    const tts = JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.tts;
+    return tts?.join && tts.follow && tts.names;
+  });
+  await live.goto('https://www.tiktok.com/@another/live');
+  await p.waitForFunction(()=>document.querySelector('#live-unlink').disabled);
+  assert.ok(await worker.evaluate(async id=>(await chrome.tabs.get(id)).autoDiscardable,liveId));
+  assert.equal(spoken.length,marker+3);
+  console.log('OK · TikTok background, transient failures, same-room reload, joins, follows and room isolation.');
   console.log('OK · Music metadata across profiles, pause, focus and disconnect.');
 } finally {
   await ctx?.close();

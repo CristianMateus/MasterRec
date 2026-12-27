@@ -484,9 +484,16 @@
       <small>Si ya vinculaste TikTok con la extensión, sus mensajes llegan aquí. Usa una sola conexión por plataforma.</small>
       <label class="check"><input type="checkbox" id="tts-auto" disabled autocomplete="off">Leer al aire solo frases aprobadas</label>
       <label class="check"><input type="checkbox" id="tts-all" disabled autocomplete="off">Leer al aire todos los mensajes aptos</label>
+      <fieldset>
+        <legend>Avisos de TikTok al aire</legend>
+        <label class="check"><input type="checkbox" id="tts-follow" disabled autocomplete="off">Anunciar nuevos seguidores</label>
+        <label class="check"><input type="checkbox" id="tts-join" disabled autocomplete="off">Dar la bienvenida al entrar</label>
+        <label class="check"><input type="checkbox" id="tts-names" disabled autocomplete="off">Incluir nombres filtrados en «Todos los aptos»</label>
+        <small>Con voz automática. En Frases aprobadas se omiten los nombres. Máximo un saludo cada 20 s y un aviso de seguidor cada 5 s.</small>
+      </fieldset>
       <small>El filtro local puede equivocarse. Omite enlaces, usuarios y lenguaje ofensivo conocido. Si llegan muchos mensajes, se priorizan los 3 aptos más recientes. Las lecturas manuales tienen prioridad.</small>
       <small id="tts-timing"></small>
-      <small id="tts-policy">El resto requiere revisión. Nunca se leen nombres automáticamente.</small>
+      <small id="tts-policy">El resto requiere revisión. Las frases aprobadas no incluyen nombres.</small>
       <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
       <ol id="tts-messages"></ol>
     </details>
@@ -651,19 +658,25 @@
         <p id="surprise-info"></p>
       </details>
       <details id="kick-monitor"><summary>Kick · Chat y encuestas</summary>
-        <p>Abre el chat emergente de tu canal en kick.com/popout/canal/chat y pega el código en la extensión MasterRec 1.5. Recarga la pestaña si acabas de actualizar la extensión.</p>
+        <p>Abre el chat emergente de tu canal en kick.com/popout/canal/chat y pega una vez el código en la extensión MasterRec 1.8. Al reabrir el chat del mismo canal se recupera el vínculo. Recarga la pestaña si acabas de actualizar la extensión.</p>
         <p>Los comentarios nuevos llegan a Texto a voz y a la encuesta abierta. Desactiva Kick en Social Stream Ninja para evitar duplicados.</p>
+        <button type="button" id="kick-connect" disabled title="Vincula primero con un código">Conectar automáticamente</button>
+        <button type="button" id="kick-address" hidden>Copiar enlace</button>
+        <small id="kick-opening" role="status"></small>
         <button type="button" id="kick-pair">Copiar nuevo código</button>
-        <button type="button" id="kick-unlink" disabled>Desconectar</button>
+        <button type="button" id="kick-unlink" disabled>Desconectar y olvidar</button>
         <input id="kick-code" aria-label="Código de Kick" readonly hidden>
         <p id="kick-info" role="status">Desconectado</p>
         <ol id="kick-recent"></ol>
       </details>
       <details id="live-monitor"><summary>TikTok LIVE · experimental</summary>
-        <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia la pestaña y pega el código en MasterRec 1.4. Lee comentarios, avisos de seguidores y contadores compatibles. Evita duplicar TikTok en Social Stream Ninja. Si falta un dato, ajusta la meta a mano.</p>
+        <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia la pestaña y pega el código una vez en la extensión MasterRec 1.8. Al reabrir el mismo LIVE y Broadcast se recupera el vínculo. Desconectar lo borra. Para oír entradas y seguidores, activa los avisos en Texto a voz. Evita duplicar TikTok en Social Stream Ninja.</p>
         <small id="live-stats"></small>
+        <button type="button" id="live-connect" disabled title="Vincula primero con un código">Conectar automáticamente</button>
+        <button type="button" id="live-address" hidden>Copiar enlace</button>
+        <small id="live-opening" role="status"></small>
         <button type="button" id="live-pair">Copiar nuevo código</button>
-        <button type="button" id="live-unlink" disabled>Desconectar</button>
+        <button type="button" id="live-unlink" disabled>Desconectar y olvidar</button>
         <button type="button" id="live-test">Probar panel</button>
         <input id="live-code" aria-label="Código de TikTok LIVE" readonly hidden>
         <p id="live-info" role="status">Desconectado</p>
@@ -679,8 +692,11 @@
         </div>
         <small>La mezcla del público se usa en grabaciones y directos de Broadcast. Revisa las entradas de TikTok LIVE Studio por separado.</small>
       </details>
-      <details id="song-requests" hidden>
+      <details id="song-requests">
         <summary>Peticiones musicales (<span id="request-count">0</span>)</summary>
+        <label class="check"><input id="request-chat" type="checkbox" autocomplete="off" checked>Aceptar peticiones de TikTok y Kick</label>
+        <small>Escribe en el chat <code>-musica:cancion:"Nombre de la canción"</code>. Se añade a la cola sin reproducirla.</small>
+        <small id="request-chat-status" role="status"></small>
         <label class="check"><input id="request-auto" type="checkbox" autocomplete="off">Mostrar la cola de YouTube Music en pantalla</label>
         <small id="request-help" hidden></small>
         <form id="request-form" autocomplete="off">
@@ -697,7 +713,10 @@
         <summary>Ahora suena · YouTube Music</summary>
         <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
         <div id="song-link" hidden>
-          <small>Vincula la pestaña con la extensión MasterRec 1.3. Abre la cola en YouTube Music para leer los títulos y artistas siguientes.</small>
+          <small>Vincula una vez con MasterRec 1.8. Al volver a abrir YouTube Music en este perfil se reanudará la lectura. Desmarca para olvidar. Abre la cola en YouTube Music para leer los títulos y artistas siguientes.</small>
+          <button type="button" id="song-connect" disabled title="Vincula primero con un código">Conectar automáticamente</button>
+          <button type="button" id="song-address" hidden>Copiar enlace</button>
+          <small id="song-opening" role="status"></small>
           <button type="button" id="song-pair">Copiar código de Ahora suena</button>
           <input id="song-code" readonly hidden aria-label="Código de Ahora suena" autocomplete="off">
           <small id="song-help" role="status"></small>

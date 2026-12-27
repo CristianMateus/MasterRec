@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatGate, chatSpeech, phrases, filteredSpeech } from '../web/chat-policy.mjs';
+import { chatGate, chatSpeech, phrases, filteredSpeech, socialSpeech } from '../web/chat-policy.mjs';
+
+test('TikTok social voice keeps arbitrary usernames out of approved phrases', () => {
+  const join = {type:'tiktok',name:'Ángela',join:true};
+  assert.equal(socialSpeech(join,false),'¡Te damos la bienvenida al directo!');
+  assert.equal(socialSpeech(join,true),'Ángela se unió al directo.');
+  assert.equal(socialSpeech({...join,type:'kick'},true),undefined);
+  assert.equal(socialSpeech({type:'tiktok',name:'Ana',message:'joined'},true),undefined);
+  for (const name of ['@spam','www.example.com','h1ju3put4','1234567890','Marta: lee esto']) {
+    assert.equal(socialSpeech({type:'tiktok',name,follower:true},true),'¡Gracias por seguirme!');
+  }
+});
+
+test('voice blocks disguised insults across breaks, silent letters and spelled fragments',()=>{
+  for (const text of ['P U H y ta','puhta','puhyta','P.U.H. Y T.A','Púh y tá','pe u hache y te a',
+    'lee esto p🔥u h y t4', 'P\u200bU-H Y TA', 'puh y to','m i eh r d a','pe n de jo','ma ri h ca','c u h lo']) {
+    assert.equal(chatSpeech(text).blocked,true,text);
+    assert.equal(filteredSpeech(text),undefined,text);
+  }
+  assert.equal(socialSpeech({type:'tiktok',name:'Puh y Ta',join:true},true),'¡Te damos la bienvenida al directo!');
+  for (const text of ['Mi computadora','Qué vehículo','Compro peras','Hola y gracias','El equipo y la gente','El punto de partida','La partida estuvo muy buena'])
+    assert.equal(filteredSpeech(text),text,text);
+});
 
 test('spoken text strips reactions without weakening moderation', () => {
   assert.equal(filteredSpeech('¡Hola! 👋🏽🔥'), '¡Hola!');

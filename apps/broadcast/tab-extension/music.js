@@ -6,6 +6,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return;
   }
   if (message !== 'song') return;
+  lastRead=Date.now();
   const bar = document.querySelector('ytmusic-player-bar');
   const media = document.querySelector('ytmusic-player #movie_player video') ??
     document.querySelector('#movie_player video, ytmusic-player video, video.html5-main-video') ??
@@ -31,3 +32,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   reply({ song: { title, artist, upcoming } });
 });
+let lastRead = 0;
+function announceReader() {
+  if (Date.now()-lastRead > 7000 && chrome.runtime?.id)
+    void chrome.runtime.sendMessage({resumeLive:'music'}).catch(()=>{});
+}
+window.addEventListener('pageshow',announceReader);
+setInterval(announceReader,8000);
+announceReader();
