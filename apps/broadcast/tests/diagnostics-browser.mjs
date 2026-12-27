@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { installCaptureFixture } from './capture-browser.mjs';
 
+import {installParallelClip,recordExtra,analyzeExtra} from './parallel-clip.mjs';
+const parallel=process.argv.includes('--parallel-clip');
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
 const folder = await mkdtemp(join(tmpdir(), 'masterrec-projector-'));
 const server = spawn(process.execPath, ['server.mjs'], {
@@ -24,6 +26,7 @@ try {
   ] });
   const p = await browser.newPage({ viewport:null, permissions: [] });
   p.setDefaultTimeout(15000);
+  if(parallel) await installParallelClip(p);
   await installCaptureFixture(p);
   await p.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
@@ -33,10 +36,15 @@ try {
       const ctx = c.getContext('2d');
       let n = 0;
       setInterval(() => {
+        const elapsed=performance.now()-window.injectStart;
+        if(elapsed>=13000 && elapsed<13800) return; // no deliveries
+        const still=elapsed>=4000 && elapsed<4800;
+        const frozen=elapsed>=9000 && elapsed<9800;
+        if(!still && !frozen) n++;
         ctx.fillStyle = '#1644ee';
         ctx.fillRect(0,0,c.width,c.height);
         ctx.fillStyle = 'white';
-        ctx.fillRect(n++ * 13 % c.width,0,80,c.height);
+        ctx.fillRect(n * 13 % c.width,0,80,c.height);
       }, 1000/30);
       return c.captureStream();
     };
@@ -127,13 +135,20 @@ try {
     await p.waitForTimeout(80000);
   }
   await p.click('#diag-open');
-  await p.click('#diagnostics summary');
+  await p.click('#diagnostics details:has(#diag-chat) summary');
   if (!windowOnly) {
     await p.check('#diag-chat');
     await p.check('#diag-voice');
   }
   p.on('response',r=>{if(r.url().endsWith('/diagnostics/window')) console.log('Windows',r.status());});
+  const inject=process.argv.includes('--inject');
+  if(inject) await p.evaluate(()=>window.injectStart=performance.now());
+  else await p.check('#diag-motion');
   await p.click('#diag-start');
+  if(parallel) {
+    assert.equal(scope,'both');
+    await recordExtra(p);
+  }
   // Opt in only with a separate, already open projector. The test window has
   // a distinct title, so the external probe cannot select the synthetic feed.
   let external;
@@ -145,6 +160,14 @@ try {
   await p.waitForFunction(()=>!document.querySelector('#diag-save').disabled,null,{timeout:42500});
   const values=await p.locator('#diag-grid strong').allTextContents();
   console.log(scope,await p.textContent('#diag-scene'),values,await p.textContent('#diag-advice'));
+  const timing=await p.locator('#diag-timing p').allTextContents().then(rows=>rows.join('\n'));
+  console.log(timing);
+  assert.match(timing,/Lectura de pista/);
+  assert.match(timing,/Cuadro utilizado/);
+  if(inject) {
+    assert.match(timing,/Lectura de pista .*corte a 1[23]\.\d+ s durante [78]\d\d ms/);
+    assert.match(timing,/Windows .*pausas visuales indeterminadas con entrega continua ≥100 ms [3-9]/);
+  }
   if (camera) console.log(await p.textContent('#diag-compare'));
   const trace=await p.textContent('#diag-clip');
   if (clip) console.log(trace);
@@ -185,6 +208,7 @@ try {
     console.log(file.includes('vertical')?'vertical':'horizontal',stats);
     assert.ok(Number(stats.match(/([\d.]+) fps/)?.[1])>=28);
   }
+  if(parallel) await analyzeExtra(p);
   assert.deepEqual(errors,[]);
   if (clip && process.argv.includes('--native')) {
     await browser.close();
@@ -194,7 +218,7 @@ try {
   if (clip) assert.match(trace,/REC · preparado/);
   if (camera) assert.ok(parseFloat(values[9])>0);
   if (external) assert.equal((await external)[0],0);
-  assert.ok(parseFloat(values[1])>=29 && parseFloat(values[8])>=27);
+  assert.ok(parseFloat(values[1])>=29 && (inject || parseFloat(values[8])>=27));
 } finally {
   await browser?.close();
   server.kill();

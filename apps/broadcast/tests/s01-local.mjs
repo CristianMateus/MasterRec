@@ -1,6 +1,7 @@
 // Analyze a local copy of the S01 portrait recording. No audio or output files.
 // Regions correspond to the PS5 scene documented in plan.md. YDIF is a
 // sensitivity check, not proof of a repeated frame in a compressed video.
+import {cadence} from '../web/cadence.mjs';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
@@ -17,13 +18,24 @@ const [stream]=metadata.streams;
 assert.ok(stream?.width===1080 && stream.height===1920,'Se requiere vídeo vertical 1080 × 1920');
 console.log(stream,'Duración',metadata.format.duration);
 
-function measure(crop) {
+function measure(crop,seconds=120,height=144) {
   const log=execFileSync(bin('ffmpeg'),['-nostdin','-loglevel','error',...local,'-i',video,
-    '-t','120','-map','0:v:0','-an','-sn','-dn','-vf','crop='+crop+
-    ',scale=160:144:flags=fast_bilinear,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-',
+    '-t',String(seconds),'-map','0:v:0','-an','-sn','-dn','-vf','crop='+crop+
+    ',scale=160:'+height+':flags=fast_bilinear,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-',
     '-fps_mode','passthrough','-f','null','-'],options);
   return [...log.matchAll(/pts_time:([\d.e+-]+)\s+lavfi.signalstats.YDIF=([\d.e+-]+)/g)]
     .map(m=>({time:Math.round(Number(m[1])*1000),diff:Number(m[2])}));
+}
+if(process.argv.includes('--console-only')) {
+  const frames=measure('840:448:120:740',300,90);
+  assert.ok(frames.length>1);
+  for(const threshold of [.05,.1,.15,.25]) {
+    let key=0;
+    const stats=cadence();
+    for(const f of frames) stats.frame(f.time,f.diff<=threshold?key:++key);
+    console.log({threshold,...stats.finish()});
+  }
+  process.exit(0);
 }
 const game=measure('840:780:120:195');
 const avatar=measure('840:640:120:1210');

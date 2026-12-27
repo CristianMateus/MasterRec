@@ -7,36 +7,8 @@ import { pipeline } from 'node:stream/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-export function samples() {
-  let count=0, changes=0, first, last, changed, key, maxGap=0, gapAt=0, laterGap=0, maxStill=0, holds=0;
-  function hold(ms) {
-    maxStill=Math.max(maxStill,ms);
-    if (ms>=99.9) holds++;
-  }
-  return {
-    frame(t,hash) {
-      if (!Number.isFinite(t) || t<last) return;
-      first ??= t;
-      if (count && t-last>maxGap) { maxGap=t-last; gapAt=last-first; }
-      if (last-first>=2000) laterGap=Math.max(laterGap,t-last);
-      count++;
-      last=t;
-      if (hash!==key) {
-        if (changes) hold(t-changed);
-        changes++;
-        changed=t;
-        key=hash;
-      }
-    },
-    finish() {
-      if (count<2 || last<=first) throw Error('Sin vídeo medible');
-      hold(last-changed);
-      const fps=(count-1)*1000/(last-first);
-      return {count, repeated:count-changes, fps:+fps.toFixed(2), seconds:+((last-first)/1000).toFixed(2),
-        maxGap:Math.round(maxGap), gapAt:+(gapAt/1000).toFixed(2), laterGap:Math.round(laterGap), maxStill:Math.round(maxStill), holds};
-    }
-  };
-}
+import { cadence as samples } from './web/cadence.mjs';
+export { samples };
 
 let gpu, timer, load;
 export function gpuSample() {

@@ -1,19 +1,87 @@
+import { cadence, describe } from './cadence.mjs';
+
+function timeline(start,classic) {
+  const meters=new Map(), inputs=new Map();
+  const segments=new Map(), ends=new Map();
+  let serial=0;
+  meters.set('Composición',cadence(start));
+  if(classic) meters.set('Repintado estimado',cadence(start));
+  let cost=0;
+  function frame(name,time,key,segment=false) {
+    const now=performance.now();
+    if(!meters.has(name)) {
+      if(segment) segments.set(name,time??now);
+      meters.set(name,cadence(segment ? undefined : start));
+    }
+    meters.get(name).frame(time??now,key);
+    cost+=performance.now()-now;
+  }
+  return {
+    frame,
+    input(track,stage,key) {
+      if(stage==='begin') {
+        inputs.set(track,++serial);
+        const since=performance.now();
+        meters.set('Lectura de pista '+serial,cadence(since));
+        meters.set('Cuadro utilizado '+serial,cadence(since));
+        return;
+      }
+      const id=inputs.get(track);
+      if(stage==='end') {
+        const until=performance.now();
+        ends.set('Lectura de pista '+id,until);
+        ends.set('Cuadro utilizado '+id,until);
+        inputs.delete(track);
+        return;
+      }
+      frame((stage==='delivery'?'Lectura de pista ':'Cuadro utilizado ')+id,undefined,key);
+    },
+    finish(end) {
+      const rows=[], alerts=[];
+      let composition;
+      const deliveries=[];
+      for(const [name,meter] of meters) {
+        try {
+          const offset=segments.get(name);
+          const stats=meter.finish(offset===undefined?(ends.get(name)??end):undefined);
+          if(name==='Composición') composition=stats;
+          if(name.startsWith('Lectura de pista')) deliveries.push(stats);
+          const label=offset===undefined?name:name+' (desde '+((offset-start)/1000).toFixed(2)+' s)';
+          rows.push(describe(label,stats));
+        } catch { rows.push(name+' · muestra insuficiente'); }
+      }
+      if(ends.size) rows.push('Cambió una pista. Los tiempos de pista son relativos a su conexión durante el ensayo.');
+      if(!serial) rows.push('Sin lectura individual de pistas en el motor.');
+      inputs.clear();
+      rows.push('Contadores JS ≈ '+cost.toFixed(2)+' ms en '+((end-start)/1000).toFixed(2)+' s. Excluye Windows y GPU.');
+      if(deliveries.some(s=>s.gaps)) alerts.push(composition?.gaps ?
+        'Hubo cortes en la lectura y la composición. Compara sus tiempos antes de atribuir el origen.' :
+        'Se interrumpió la lectura de pista mientras continuaba la composición. Revisa la entrada y el lector.');
+      if(composition?.gaps && !deliveries.some(s=>s.gaps)) alerts.push('Cortes en el reloj de composición vertical.');
+      return {rows,alerts};
+    }
+  };
+}
+
 const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : undefined;
 const rate = n => Number.isFinite(n) ? n.toFixed(2)+' fps' : '—';
 const peak = values => values.length ? Math.max(...values)+' %' : '—';
-const changes = s => s && s.seconds>0 ? (s.count-s.repeated-1)/s.seconds : undefined;
+const changes = s => s?.effective;
 
 export function advice(run) {
   if (!run.frames.length) return 'Sin muestras de composición. Abre la ventana vertical antes de medir.';
-  const notes=[];
+  const notes=[...(run.alerts??[])];
   const low = series => mean(series)<29;
-  if (low(run.input)) notes.push('Revisa la capturadora y su frecuencia de entrada.');
+  if (!run.alerts?.length && low(run.input)) notes.push('Revisa la capturadora y su frecuencia de entrada.');
   if (low(run.frames) || run.max>=100) notes.push('La composición tuvo bajones. Revisa las fuentes y las vistas previas.');
   if (low(run.paint)) notes.push(run.host?.native ? 'La entrega al reproductor GPU perdió ritmo.' :
     'La ventana se repinta lentamente. Comprueba que esté visible.');
   if (low(run.h) || low(run.v)) notes.push('La grabación perdió ritmo. Compara con una sola salida y revisa el codificador.');
   if (run.gpu.some(n=>n>=90) || run.enc.some(n=>n>=90)) notes.push('Poco margen en la GPU. Cierra cargas gráficas innecesarias.');
-  if (run.window && (run.window.holds || changes(run.window)<28)) notes.push('La captura de Windows detectó imágenes repetidas. Repite con movimiento continuo.');
+  if (run.window?.gaps) notes.push('Hay cortes en las muestras de Windows. Contrasta con la composición.');
+  if (run.window && (run.window.stills || changes(run.window)<28)) notes.push(run.moving ?
+    'Menos cambios de los esperados en Windows. Contrasta la pista y los repintados.' :
+    'La imagen puede estar quieta deliberadamente. Repite con movimiento continuo.');
   if (!run.h.length && !run.v.length) notes.push('Sin grabación medida.');
   if (run.window?.partial) notes.push('Captura de Windows incompleta.');
   if (run.voiceSkipped) notes.push('La voz estuvo ocupada o no disponible.');
@@ -21,7 +89,7 @@ export function advice(run) {
   return notes.join(' ') || 'Ritmo local estable en esta muestra. Compara con la grabación de LIVE Studio.';
 }
 
-export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentScene}) {
+export function diagnostics({devicesInProgram,request,layouts,isStreaming,chatWidget,tts,currentScene}) {
   const el=id=>document.querySelector('#diag-'+id);
   const dialog=document.querySelector('#diagnostics');
   const names=['Entrada USB','Composición','Repintados estimados','Mayor intervalo','Archivo horizontal','Archivo vertical','Pico GPU NVIDIA','Pico codificador','Cambios en Windows'];
@@ -50,6 +118,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     el('start').disabled=el('file').disabled=active() || !!fileCheck;
     el('stop').disabled=!active();
     el('save').disabled=active() || !(report || fileReport || clipReport);
+    el('motion').disabled=active() || !!fileCheck;
     el('chat').disabled=el('voice').disabled=active();
   }
   function stop(reason='') {
@@ -60,8 +129,14 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     if (run.simulate) chatWidget.rehearse(null);
     tts.stopRehearsal();
     run.controller.abort();
+    devicesInProgram.observe(null);
+    const {rows,alerts}=run.timeline.finish(performance.now());
+    run.timeline=null;
+    if(run.window) rows.push(describe('Windows (tiempo propio)',run.window,run.moving));
+    el('timing').replaceChildren(...rows.map(text=>Object.assign(document.createElement('p'),{textContent:text})));
     const summary=render();
     const stats=run.window;
+    run.alerts=alerts;
     const message=[reason,advice(run),stats && ('Windows · '+stats.seconds+' s · pausas ≥ 100 ms, '+stats.holds+' · máximo '+stats.maxStill+' ms')].filter(Boolean).join(' ');
     el('advice').textContent=message;
     let comparison=run.camera.length?'Falta la medición de Windows para comparar.':'Para comparar, activa la cámara virtual antes de medir.';
@@ -73,7 +148,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
         'Ambas rutas mantienen el ritmo local. La ventana conserva la resolución elegida.');
     }
     el('compare').textContent=comparison;
-    report=[new Date().toLocaleString(),el('scene').textContent,summary,message,comparison].join('\n');
+    report=[new Date().toLocaleString(),el('scene').textContent,summary,message,comparison,...rows].join('\n');
     controls();
   }
   function start() {
@@ -87,6 +162,10 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     const r=run={scene:scene()?.name,host,start:performance.now(),controller:new AbortController(),simulate,
       input:[],frames:[],paint:[],h:[],v:[],gpu:[],enc:[],camera:[],max:0};
     el('compare').textContent=vertical().cameraSession?'Comparando ambas salidas…':'Para comparar, activa la cámara virtual antes de medir.';
+    r.moving=el('motion').checked;
+    el('timing').replaceChildren();
+    r.timeline=timeline(r.start,!host.native);
+    devicesInProgram.observe(r.timeline.input);
     const signal=r.controller.signal;
     if (host.ready) request('diagnostics/window','POST',{},signal).then(value=>r.window=value)
       .catch(()=>{r.error='No se pudo medir la captura de Windows.';});
@@ -155,6 +234,7 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
       fileReport='Archivo · '+s.seconds+' s · '+rate(s.fps)+' · imágenes repetidas '+s.repeated+' de '+s.count+
         ' · pausas sin cambios ≥ 100 ms, '+s.holds+' · máximo sin cambio '+s.maxStill+' ms · mayor salto de tiempo '+s.maxGap+' ms en el segundo '+s.gapAt+
         (s.laterGap?' · máximo después del arranque (2 s) '+s.laterGap+' ms.':'.');
+      fileReport+=' '+describe('PTS del archivo',s,el('motion').checked);
       el('result').textContent=fileReport;
     } catch (error) { el('result').textContent=fileCheck.signal.aborted?'Análisis cancelado.':error.message; }
     finally { fileCheck=null; controls(); }
@@ -166,7 +246,11 @@ export function diagnostics({request,layouts,isStreaming,chatWidget,tts,currentS
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   };
-  return {clip({before,after,delay,ready,failed,stopping}) {
+  return {frame(name,time) {
+    run?.timeline?.frame(name,time);
+  },output(type,format,time) {
+    run?.timeline?.frame(type+' '+format,time,undefined,true);
+  },clip({before,after,delay,ready,failed,stopping}) {
     const describe=s=>rate(s.fps)+' · máximo '+s.gap+' ms';
     const line=(stopping?'Detener clip':failed?'REC falló':'REC · '+(ready?'preparado':'sin preparar')+' · '+(delay??'>3000')+' ms')+
       ' · antes '+describe(before)+' · después '+describe(after);

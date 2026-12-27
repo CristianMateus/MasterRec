@@ -3,6 +3,7 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
+import {cadence} from '../web/cadence.mjs';
 import {once} from 'node:events';
 
 const [, , target, region, duration='60'] = process.argv;
@@ -59,6 +60,8 @@ function validate(frames,rect){
 validate(game,region);
 if(reference) validate(ref,reference);
 function summarize(frames,other) {
+  const trace=cadence(0);
+  for(const f of frames) trace.frame(f.time*1000,f.key);
   const times = frames.filter((f,i)=>f.key!==frames[i-1]?.key).map(f=>f.time);
   const gaps=[],pauses=[];
   let previous=0;
@@ -70,7 +73,7 @@ function summarize(frames,other) {
     previous=time;
   }
   gaps.sort((a,b)=>a-b);
-  return {samples:frames.length,changes:times.length,changesPerSecond:+(times.length/seconds).toFixed(2),
+  return {delivery:trace.finish(seconds*1000),samples:frames.length,changes:times.length,changesPerSecond:+(times.length/seconds).toFixed(2),
     p95ms:gaps[Math.ceil(gaps.length*.95)-1],maxMs:gaps.at(-1),pauses100:pauses.length,pauses};
 }
 console.log(JSON.stringify({target,quarter,dimensions,geometryVerified:!quarter,region,seconds,start:new Date(start),wallSeconds:(Date.now()-start)/1000,

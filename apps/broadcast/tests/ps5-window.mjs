@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 
+import {installParallelClip,recordExtra,analyzeExtra} from './parallel-clip.mjs';
+const s02=process.argv.includes('--s02');
 const seconds = Number(process.argv[2]);
 const existing = process.argv[3]==='--analyze' && process.argv[4];
 assert.ok((existing || process.argv.includes('--usb2-video')) && Number.isInteger(seconds) && seconds >= 10 && seconds <= 120,
@@ -75,6 +77,7 @@ try {
     '--disable-background-timer-throttling','--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows','--disable-features=CalculateNativeWinOcclusion']});
   const p = await browser.newPage({viewport:null});
+  if(s02) await installParallelClip(p);
   const origin = 'http://127.0.0.1:24979';
   await p.context().grantPermissions(['camera'], {origin});
   const starts=[];
@@ -134,8 +137,12 @@ try {
   console.log('MasterRec - TikTok 9x16',seconds);
   const reports=[];
   const current=async()=> (await readdir(folder)).filter(name=>name.endsWith('.mkv'));
-  await p.waitForTimeout(20000);
-  for(const [mode,delay] of [['dual',true],['clip',true],['clip',false],['dual',false]]){
+  if(s02) {
+    assert.equal(seconds,30);
+    console.log('Esperando la selección local en LIVE Studio (90 s)');
+  }
+  await p.waitForTimeout(s02?90000:20000);
+  for(const [mode,delay] of s02 ? [['dual',false],['clip',false]] : [['dual',true],['clip',true],['clip',false],['dual',false]]){
     const clip=mode==='clip';
     const label=mode+(delay?' countdown':' instant');
     const previous=await current();
@@ -151,7 +158,17 @@ try {
       await p.waitForFunction(()=>[...document.querySelectorAll('.output-status')].filter(el=>el.textContent.includes('Grabando')).length===2);
     }
     assert.deepEqual(starts.sort(),clip?['vertical']:['horizontal','vertical']);
-    await p.waitForTimeout(seconds*1000);
+    if(s02) {
+      await p.click('#diag-open');
+      await p.click('#diag-start');
+      if(!clip) {
+        await recordExtra(p);
+      }
+      await p.waitForFunction(()=>!document.querySelector('#diag-save').disabled,null,{timeout:42500});
+      console.log(await p.locator('#diag-grid strong').allTextContents());
+      console.log(await p.locator('#diag-timing p').allTextContents());
+      await p.click('#diagnostics form button');
+    } else await p.waitForTimeout(seconds*1000);
     if(clip){
       await p.click('[data-format=vertical] .clip-stop');
       await p.waitForFunction(()=>document.querySelector('[data-format=vertical] .clip-status').textContent.includes('Guardado'));
@@ -170,6 +187,11 @@ try {
   for(const {label,files} of reports){
     console.log(label);
     for(const file of files) report(file);
+  }
+  if(s02) {
+    await p.click('#diag-open');
+    await analyzeExtra(p);
+    await p.click('#diagnostics form button');
   }
   if(process.argv.includes('--hold')) {
     console.log('Ventana disponible 540 s');

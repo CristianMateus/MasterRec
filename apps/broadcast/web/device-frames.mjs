@@ -2,9 +2,10 @@
 // Hold at most one spare frame. Both programs consume the same frame per tick.
 export function deviceFrames() {
   const readers=new Map(), failed=new WeakSet();
-  let tick=0, enabled=false;
+  let observer, tick=0, enabled=false;
   function release(media,entry) {
     readers.delete(media);
+    observer?.(entry.input,'end');
     entry.reader.cancel().catch(()=>{});
     entry.track.stop();
     entry.current?.close();
@@ -17,12 +18,14 @@ export function deviceFrames() {
       const reader=new MediaStreamTrackProcessor({track,maxBufferSize:2}).readable.getReader();
       const entry={track,input,reader,queue:[],seen:tick};
       readers.set(media,entry);
+      observer?.(input,'begin');
       void (async()=>{
         try {
           while (readers.get(media)===entry) {
             const {done,value}=await reader.read();
             if (done) break;
             if (readers.get(media)!==entry) { value.close(); break; }
+            observer?.(input,'delivery');
             if (entry.queue.length===2) entry.queue.shift().close();
             entry.queue.push(value);
           }
@@ -34,6 +37,10 @@ export function deviceFrames() {
     } catch { track.stop(); failed.add(input); }
   }
   return {
+    observe(callback) {
+      observer=callback;
+      if(observer) for(const {input} of readers.values()) observer(input,'begin');
+    },
     advance(open) {
       tick++;
       enabled=open && typeof MediaStreamTrackProcessor!=='undefined';
@@ -55,7 +62,12 @@ export function deviceFrames() {
       if (!entry) return media;
       entry.seen=tick;
       const frame=entry.current;
-      return frame && frame.displayWidth===media.videoWidth && frame.displayHeight===media.videoHeight ? frame : media;
+      if (!frame || frame.displayWidth!==media.videoWidth || frame.displayHeight!==media.videoHeight) return media;
+      if (observer && entry.observed!==tick) {
+        entry.observed=tick;
+        observer(input,'used',frame.timestamp);
+      }
+      return frame;
     }
   };
 }

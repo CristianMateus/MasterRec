@@ -3204,7 +3204,7 @@ $('#scene-form').addEventListener('submit', async event => {
 
 // Keep a 30 fps clock while focus is on another window. Skip deadlines missed during a stall.
 const isStreaming = layout => layout.session?.mode === 'stream' || layout.session?.mode === 'both';
-const checks = diagnostics({request, layouts, isStreaming, chatWidget, tts, currentScene});
+const checks = diagnostics({devicesInProgram,request, layouts, isStreaming, chatWidget, tts, currentScene});
 async function prepareSurface(width,height) {
   const canvas=document.createElement('canvas');
   canvas.width=width;
@@ -3347,6 +3347,7 @@ async function openVerticalWindow(layout, clean = false, direct = false) {
           presenter.transferFromImageBitmap(latest);
           latest=null;
           projector.paints++;
+          checks.frame('Repintado estimado');
         });
       }).catch(()=>{
         if (layout.projector!==projector) return;
@@ -3427,6 +3428,7 @@ function paintVerticalWindow(layout, program) {
   else draw(layout, context, false);
   projector.frames++;
   markFrame(projector);
+  checks.frame('Composición',projector.lastFrame);
   projector.trace.frame(projector.lastFrame);
   if (projector.native) projector.encode();
   else if (projector.present) projector.present();
@@ -3435,6 +3437,7 @@ function paintVerticalWindow(layout, program) {
     projector.window.requestAnimationFrame(() => {
       projector.pending = false;
       projector.paints++;
+      checks.frame('Repintado estimado');
     });
   }
   const now = performance.now();
@@ -3598,12 +3601,14 @@ function drawFrame() {
     if (recording) {
       paintRecordingIntro(clip);
       markFrame(clip);
+      checks.output('Clip',layout.format,clip.lastFrame);
       if (directClip) clip.requestFrame(directClip);
       else clip.requestFrame?.();
     }
     if (program) {
       paintRecordingIntro(output);
       markFrame(output);
+      checks.output('Salida',layout.format,output.lastFrame);
       if (directOutput) output.requestFrame(directOutput);
       else output.requestFrame?.();
     }

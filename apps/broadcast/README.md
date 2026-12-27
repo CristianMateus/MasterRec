@@ -96,6 +96,8 @@ Para exportar ambas vistas con Edge y FFmpeg ejecuta desde la raíz `node apps/b
 
 ### Diagnóstico de TikTok sin bordes
 
+En **Diagnóstico → Medir 30 s** abre **Cadencia por tramo** para separar cortes de entrega y repeticiones de imagen. Consulta [Diagnóstico de congelaciones](REALIZACION.md#diagnóstico-de-congelaciones) para interpretar el informe y contrastarlo con las grabaciones.
+
 **Ver registro** muestra la cadencia de entrada de las cámaras visibles, la composición y los repintados estimados de la ventana. Normalmente se registra una muestra cada diez segundos. Los intervalos de 67 ms o más, los descartes de cámara y las bajadas de cadencia adelantan la muestra. El repintado mide llamadas del navegador. Para conocer el rendimiento de captura o codificación de LIVE Studio se necesitan métricas de esa aplicación.
 
 La salida vertical conserva la resolución seleccionada. Broadcast limita la frecuencia de las copias del editor, omite las vistas fuera de pantalla y recorta los píxeles de la fuente antes de escalar. Para abrir una escena vertical concreta desde la carpeta de Broadcast se puede ejecutar `node server.mjs --open --vertical-scene=PS5`. Si Edge bloquea la ventana secundaria, pulsa **TikTok sin bordes**.
