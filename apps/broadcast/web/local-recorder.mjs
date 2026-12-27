@@ -171,3 +171,11 @@ export async function prepareRecorder(canvas,bitrate) {
   };
   return recorder;
 }
+
+// WebCodecs accepts the clean projector canvas directly. MediaRecorder and
+// mixed streaming sessions still consume their own capture surface.
+export function directRecordingSource(session, clean) {
+  if (!clean || session.mode !== 'record' || session.intro || !session.recorder.requestFrame) return null;
+  const {width, height} = session.context.canvas;
+  return clean.width === width && clean.height === height ? clean : null;
+}

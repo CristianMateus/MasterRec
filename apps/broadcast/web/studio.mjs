@@ -19,7 +19,7 @@ import { createIntros, introEditor } from './intro-playback.mjs';
 import { liveMonitor } from './live-monitor.mjs';
 import { diagnostics } from './diagnostics.mjs';
 import { deviceFrames } from './device-frames.mjs';
-import { localRecorder, prepareRecorder } from './local-recorder.mjs';
+import { localRecorder, prepareRecorder, directRecordingSource } from './local-recorder.mjs';
 import { clipStandby, clipWatch } from './clip-watch.mjs';
 import { createVoice } from './voice.mjs';
 import { prepareImport, normalizeVideo, videoExtensions } from './local-video.mjs';
@@ -3500,11 +3500,12 @@ function drawFrame() {
     if (windowFirst) paintVerticalWindow(layout);
     const master = windowFirst ? layout.projector.context : largest;
     if (largest && !windowFirst) draw(layout, largest, false);
-    if (program && program !== master) program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
-    // The clean window is already composed. Keep a separate surface for intros,
-    // legacy capture, resizing and the moment the window closes.
-    const directClip = recording && windowFirst && !clip.intro && clip.recorder.requestFrame &&
-      recording.canvas.width===master.canvas.width && recording.canvas.height===master.canvas.height;
+    // Keep the private surfaces for intros, resizing, legacy capture and window closure.
+    const clean = windowFirst ? master.canvas : null;
+    const directOutput = program && directRecordingSource(output, clean);
+    const directClip = recording && directRecordingSource(clip, clean);
+    if (program && program !== master && !directOutput)
+      program.drawImage(master.canvas, 0, 0, program.canvas.width, program.canvas.height);
     if (recording && recording !== master && !directClip)
       recording.drawImage(master.canvas, 0, 0, recording.canvas.width, recording.canvas.height);
     if (camera && !camera.stopping) {
@@ -3525,13 +3526,14 @@ function drawFrame() {
     if (recording) {
       paintRecordingIntro(clip);
       markFrame(clip);
-      if (directClip) clip.requestFrame(master.canvas);
+      if (directClip) clip.requestFrame(directClip);
       else clip.requestFrame?.();
     }
     if (program) {
       paintRecordingIntro(output);
       markFrame(output);
-      output.requestFrame?.();
+      if (directOutput) output.requestFrame(directOutput);
+      else output.requestFrame?.();
     }
   }
   previewTick = (previewTick + 1) % 6;
