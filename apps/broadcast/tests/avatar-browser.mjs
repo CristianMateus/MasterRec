@@ -40,6 +40,10 @@ try {
       constructor(...args) {
         super(...args);
         window.avatarPeer = this;
+        window.pieceCommands = [];
+        this.addEventListener('datachannel', ({channel}) => channel.addEventListener('message', ({data}) => {
+          if (data.startsWith('piece:')) window.pieceCommands.push(data);
+        }));
       }
     };
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Test', 'NotAllowedError'); };
@@ -49,6 +53,18 @@ try {
   await avatar.routeWebSocket('ws://localhost:21213/', socket => { feed = socket; });
   await avatar.goto(studio + '/?pin-controls=1&broadcast=1');
   await avatar.waitForTimeout(1000);
+  for (const width of [1280, 520]) {
+    await avatar.setViewportSize({width, height:600});
+    assert.ok(await avatar.evaluate(() => {
+      const preview = document.querySelector('.preview');
+      const before = preview.getBoundingClientRect().top;
+      window.scrollBy(0, 350);
+      const moved = before - preview.getBoundingClientRect().top;
+      window.scrollTo(0, 0);
+      return moved > 100 && getComputedStyle(preview).position !== 'sticky';
+    }), 'preview scrolls at width ' + width);
+  }
+  await avatar.setViewportSize({width:1280, height:720});
   assert.equal(context.pages().length, 1);
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -76,6 +92,17 @@ try {
     await page.waitForSelector('#avatar-controls[data-ready=true]');
   };
   await add();
+  for (const name of ['cat', 'cat2']) {
+    await page.check('#avatar-' + name);
+    await page.selectOption('#avatar-graphic', name);
+    await page.check('#avatar-flipX');
+    await avatar.waitForFunction(key => JSON.parse(localStorage.getItem('avatar-studio-widgets')).route[key]?.flipX, name);
+    await avatar.selectOption('#scene-layer', name);
+    await avatar.click('[data-flip=flipY]');
+    await page.waitForSelector('#avatar-flipY:checked');
+    await page.uncheck('#avatar-' + name);
+    await avatar.waitForFunction(key => !JSON.parse(localStorage.getItem('avatar-studio-widgets')).route[key].enabled, name);
+  }
   const png = await avatar.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
   await avatar.setInputFiles('#background-file',{name:'fondo.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await page.waitForFunction(() => document.querySelector('#avatar-background').options.length === 2);
@@ -118,7 +145,10 @@ try {
   const original = await avatar.inputValue('#background-choice');
   await page.selectOption('#avatar-character', 'bunuelo-celestial');
   await page.waitForSelector('#avatar-wings:checked');
+  await avatar.check('#broadcast-likes');
+  await page.waitForSelector('#avatar-form:text("TikTok · esperando likes exactos")');
   await avatar.check('#tikfinity');
+  assert.ok(!await avatar.isChecked('#broadcast-likes'));
   await page.waitForSelector('#avatar-form:text("TikFinity")');
   feed.send(JSON.stringify({ event: 'like', data: { totalLikeCount: 100 } }));
   await page.waitForSelector('#avatar-likes:text("100 / 500")');
@@ -156,11 +186,24 @@ try {
   await avatar.check('#tikfinity');
   await page.waitForSelector('#avatar-form:text("TikFinity")');
   let total = 1200;
+  if (process.env.AVATAR_NEON === '1') {
+    await avatar.click('[aria-label="Add Neon Sign 1"]');
+    await avatar.selectOption('[data-neon=preset]', 'rgb');
+    await avatar.check('[data-neon=pulse]');
+    await avatar.click('#widget-editor-close');
+    await avatar.click('[aria-label="Add Neon Sign 2"]');
+    await avatar.fill('[data-neon=text]', 'EN DIRECTO');
+    await avatar.click('#widget-editor-close');
+    assert.equal(await page.locator('#sources .source').count(), 1);
+  }
   const stream = setInterval(() => feed.send(JSON.stringify({
     event: 'like', data: { totalLikeCount: ++total }
   })), 100);
   try {
-    if (process.env.AVATAR_COMPARE === '1') {
+    if (process.argv.includes('--controls-only')) {
+      await avatar.waitForSelector('#active-form:text("Azul")');
+      await page.waitForFunction(() => parseInt(document.querySelector('#avatar-likes').textContent) > 1100);
+    } else if (process.env.AVATAR_COMPARE === '1') {
       for (const enabled of [false, true]) {
         await setEffects(avatar, enabled);
         await verifyCapture(avatar, page, enabled ? 'on' : 'off');
@@ -181,6 +224,19 @@ try {
   assert.ok(original);
   await avatar.waitForSelector('#scene-layer option[value=cheems]', { state: 'attached' });
   await page.waitForSelector('#avatar-celestial', { state: 'hidden' });
+  await avatar.click('#sequence-new');
+  await page.waitForSelector('#avatar-sequence option[value="1"]', { state: 'attached' });
+  await page.check('#avatar-enabled');
+  await avatar.waitForSelector('#sequence-enabled:checked');
+  await page.selectOption('#avatar-mode', 'form:2');
+  await avatar.waitForSelector('#active-form:text("Super Saiyajin 2")');
+  await page.selectOption('#avatar-mode', 'none');
+  await avatar.waitForFunction(() => document.querySelector('#power-mode').value === 'none');
+  await page.selectOption('#avatar-mode', 'auto');
+  await avatar.waitForFunction(() => document.querySelector('#power-mode').value === 'auto');
+  await page.click('#avatar-power [data-power=reset]');
+  await page.selectOption('#avatar-sequence', '0');
+  await avatar.waitForFunction(() => document.querySelector('#sequence').value === 'celestial-likes');
   const loop = page.getByRole('button', { name: 'Celebrar en bucle' });
   await loop.click();
   await page.waitForSelector('#avatar-effects [aria-pressed=true]');
@@ -238,10 +294,16 @@ try {
   await page.click('#sound-local');
   await (await opened).setFiles({name:'silencio.wav',mimeType:'audio/wav',buffer:Buffer.concat([wav,Buffer.alloc(1600)])});
   await page.selectOption('[data-sound=reaction]','burst');
+  assert.equal(await page.inputValue('[data-sound=piece]'), '');
+  await page.selectOption('[data-sound=piece]', 'glasses');
+  await page.fill('[data-sound=seconds]', '4.5');
   await page.click('[data-sound=preview]');
+  await avatar.waitForFunction(() => pieceCommands.some(s => s.endsWith(':glasses:4500:1')));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.sounds?.slots
+    .some(slot => slot.piece === 'glasses' && slot.seconds === 4.5));
   await page.waitForTimeout(350);
   assert.ok(await external.isVisible('[data-reaction=gaming].is-playing'));
-  let binding;
+  let binding, repeat = false;
   await page.route('**/api/hotkeys*', route => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -249,12 +311,17 @@ try {
       return route.fulfill({json:{conflicts:[]}});
     }
     const initial = new URL(request.url()).searchParams.get('after') === '0';
-    return route.fulfill({json:{active:true,events:initial ? [{id:binding,sequence:1}] : []}});
+    return route.fulfill({json:{active:true,events:initial ? [{id:binding,sequence:1}] : repeat && new URL(request.url()).searchParams.get("after") === "1" ? [{id:binding,sequence:2}] : []}});
   });
   await page.click('[data-sound=key]');
   await page.keyboard.press('Control+Alt+K');
   await external.waitForSelector('[data-reaction=burst].is-playing');
+  repeat = true;
+  await avatar.waitForFunction(() => pieceCommands.filter(s => s.endsWith(':glasses:4500:0')).length === 2);
   await external.waitForSelector('[data-reaction=gaming].is-playing');
+  await avatar.waitForFunction(() => pieceCommands.some(s => s.endsWith(':glasses:4500:0')));
+  await page.click('#sound-stop');
+  await avatar.waitForFunction(() => pieceCommands.filter(s => s.endsWith(':glasses:4500:0')).every(s => pieceCommands.includes(s.slice(0,22))));
   await page.click('[data-sound=remove]');
   await page.click('.studio-question [data-accept]');
   await page.selectOption('#avatar-base', '');

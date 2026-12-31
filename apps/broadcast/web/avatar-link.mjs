@@ -58,9 +58,41 @@ export function createAvatarControls() {
   const characters = [...document.querySelector('#ep-character').options].filter(option => option.value);
   character.replaceChildren(...characters.map(option => new Option(option.text, option.value)));
   character.onchange = () => send(active, 'character:' + character.value);
+  const cats = ['cat', 'cat2'].map((name, i) => {
+    const input = panel.querySelector('#avatar-' + name);
+    input.onchange = () => send(active, 'cat:' + (i + 1) + ':' + Number(input.checked));
+    return input;
+  });
+  const graphic = panel.querySelector('#avatar-graphic');
+  const graphics = { avatar: 'Avatar', cat: 'Gato 1', cat2: 'Gato 2', cheems: 'Cheems',
+    christmas: 'Luces', carpet: 'Alfombra', coffee: 'Mesa de café', fireplace: 'Chimenea',
+    candle: 'Mesa con vela', television: 'Televisor', retroTV: 'Televisor retro' };
+  for (const [key, name] of Object.entries(graphics)) graphic.add(new Option(name, key));
+  const axes = ['flipX', 'flipY'];
+  function syncGraphics() {
+    const state = active?.state;
+    panel.querySelector('#avatar-cats').hidden = !cats.every((input, i) => typeof state?.cats?.[i] === 'boolean');
+    cats.forEach((input, i) => { input.checked = state?.cats?.[i] === true; });
+    const flips = state?.flips?.[graphic.value];
+    panel.querySelector('#avatar-flips').hidden = !axes.every(axis => typeof flips?.[axis] === 'boolean');
+    for (const axis of axes) panel.querySelector('#avatar-' + axis).checked = flips?.[axis] === true;
+  }
+  graphic.onchange = syncGraphics;
+  for (const axis of axes) {
+    const input = panel.querySelector('#avatar-' + axis);
+    input.onchange = () => send(active, 'flip:' + graphic.value + ':' + axis + ':' + Number(input.checked));
+  }
   const celestial = panel.querySelector('#avatar-celestial');
   const power = panel.querySelector('#avatar-power');
   const mode = power.querySelector('#avatar-mode');
+  const sequence = panel.querySelector('#avatar-sequence');
+  const enabled = panel.querySelector('#avatar-enabled');
+  sequence.onchange = () => send(active, 'sequence:' + sequence.value);
+  enabled.onchange = () => send(active, 'enabled:' + Number(enabled.checked));
+  function sequenceOptions(select, names) {
+    if (select.length === names.length && names.every((name, i) => select.options[i].text === name)) return;
+    select.replaceChildren(...names.map((name, i) => new Option(name, String(i))));
+  }
   mode.onchange = () => send(active, 'power:' + mode.value);
   for (const button of power.querySelectorAll('[data-power]')) {
     button.onclick = () => send(active, 'power:' + button.dataset.power);
@@ -80,6 +112,7 @@ export function createAvatarControls() {
 
   function render() {
     active = [...links.values()].find(link => link.state);
+    syncGraphics();
     const state = active?.state;
     if (pending && state) {
       const { id, scene, current, feedback } = pending;
@@ -101,20 +134,37 @@ export function createAvatarControls() {
       !accessories.every(({ piece }) => typeof state.celestial?.[piece] === 'boolean');
     if (!celestial.hidden) {
       for (const { piece, toggle } of accessories) toggle.checked = state.celestial[piece];
-      const { likes, goal, transformed, forms, form, manual } = state.celestial;
-      const multi = Array.isArray(forms) && forms.length === 6 && forms.every(name => typeof name === 'string');
+    }
+    const config = state?.transformation;
+    const settings = config ?? (!celestial.hidden && state.celestial);
+    power.hidden = !settings;
+    if (settings) {
+      sequence.hidden = enabled.parentElement.hidden = !config;
+      if (config) {
+        sequenceOptions(sequence, config.choices);
+        sequence.value = String(config.index);
+        enabled.checked = config.enabled;
+      }
+      const { likes, goal, transformed, forms, form, manual } = settings;
+      const multi = Array.isArray(forms) && forms.length >= 2 && forms.every(name => typeof name === 'string');
       mode.hidden = power.querySelector('[data-power="1000"]').hidden = !multi;
-      power.querySelector('#avatar-form').textContent = (multi ? forms[form] : 'Super Saiyajin') +
-        (state.celestial.tikfinity ? ' · TikFinity' : ' · Simulador local');
+      const source = config ? config.source : state.celestial.extensionLikes === 'exact' ? 'TikTok · MasterRec' :
+        state.celestial.extensionLikes === 'waiting' ? 'TikTok · esperando likes exactos' :
+        state.celestial.tikfinity ? 'TikFinity' : 'Simulador local';
+      power.querySelector('#avatar-form').textContent = (multi ? forms[config?.none ? 0 : form] : 'Super Saiyajin') + ' · ' + source + (config?.winner ? ' · En pantalla · ' + config.winner : '');
       if (multi) {
-        if (!mode.options.length) mode.replaceChildren(new Option('Automático · likes', 'auto'),
-          ...forms.map((name, i) => new Option('Manual · ' + name, 'form:' + i)));
-        mode.value = manual ? 'form:' + form : 'auto';
+        const labels = ['Automático · ' + (config?.unit ?? 'likes'), ...forms.map(name => 'Manual · ' + name)];
+        if (typeof config?.none === 'boolean') labels.push('Ninguna');
+        if (labels.some((name, i) => mode.options[i]?.text !== name) || mode.length !== labels.length)
+          mode.replaceChildren(...labels.map((name, i) => new Option(name, i > forms.length ? 'none' : i ? 'form:' + (i - 1) : 'auto')));
+        mode.disabled = config?.enabled === false && typeof config.none !== 'boolean';
+        for (const option of mode.options) option.disabled = config?.enabled === false && option.value.startsWith('form:');
+        mode.value = config?.none ? 'none' : manual ? 'form:' + form : 'auto';
       }
       power.hidden = !Number.isSafeInteger(likes) || !Number.isSafeInteger(goal);
       if (!power.hidden) {
-        power.querySelector('#avatar-likes').textContent = likes + ' / ' + goal + ' likes' + (transformed ? ' · Activo' : '');
-        power.querySelector('[data-power=transform]').disabled = transformed;
+        power.querySelector('#avatar-likes').textContent = likes + ' / ' + goal + ' ' + (config?.unit ?? 'likes') + (transformed ? ' · Activo' : '');
+        power.querySelector('[data-power=transform]').disabled = transformed || config?.enabled === false;
       }
     }
     keep.disabled = typeof state?.keepScene !== 'boolean';
@@ -173,6 +223,13 @@ export function createAvatarControls() {
       if (musicPlaying === playing) return;
       musicPlaying = playing;
       for (const link of links.values()) send(link, playing ? 'music:1' : 'music:0');
+    },
+    showPiece(key, seconds, preview) {
+      const link = active;
+      const prefix = 'piece:' + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
+      if (send(link, [prefix, key, Math.round(seconds * 1000), Number(preview)].join(':'))) {
+        return () => send(link, prefix);
+      }
     },
     react(kind) {
       return labels.has(kind) && active?.state.kinds?.includes(kind) && send(active, 'once:' + kind);
