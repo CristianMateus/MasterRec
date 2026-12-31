@@ -4,6 +4,21 @@ Estudio local para controlar un avatar con tu cámara y usarlo como fuente de ca
 
 Con la conexión directa de Broadcast, cada segmento puede seleccionar un personaje disponible en **Character**. Se utiliza el mismo estudio y un solo personaje a la vez. La **Animación base** elegida en Broadcast se recuerda en este perfil y reaparece al terminar una reacción temporal o detener un bucle. Elige **Ninguna** para quitarla. La prueba local `node apps/broadcast/tests/avatar-browser.mjs` desde la raíz utiliza Edge con un perfil temporal y sin cámara física.
 
+
+## Consola de producción 1.8
+
+**Directo / Live** abre con la vista previa a la izquierda y la operación a la derecha. El indicador de calidad muestra el perfil de captura configurado. La vista local permite seguir trabajando sin receptor. El estado de la cámara y el del enlace con Broadcast son independientes.
+
+Elige un personaje y revisa la forma, el modo, el progreso y la meta. Si hay varias secuencias, «En pantalla» identifica la que controla la apariencia. Los favoritos reproducen una vez con un clic. En **Todas las reacciones** pulsa una estrella para quitar o añadir un favorito (máximo seis), el nombre para reproducir una vez o ∞ para repetir. **Detener efecto** recupera la animación base si existe. **Centrar rostro** se habilita cuando hay una pose válida. El panel flotante y Avatar Capture siguen siendo ventanas independientes.
+
+**Personalizar / Customize** agrupa personaje, accesorios, escena, widgets y transformaciones. La vista previa conserva el arrastre, la selección múltiple y deshacer. Abre Simulación en Transformaciones para probar incrementos y reinicios. **Configuración / Settings** reúne dispositivos, calidad, orientación, rendimiento y conexiones.
+
+El selector superior y el de Configuración guardan el idioma en `avatar-studio-language`. La primera apertura usa español. Las claves ausentes recurren al inglés. Los favoritos se guardan en `avatar-studio-favorites`. Ambos ajustes pertenecen al perfil y origen local. Cambiar de idioma no edita el texto emitido, los nombres personalizados ni los títulos técnicos de Windows.
+
+Para ampliar idiomas, usa las mismas claves de `en.mjs` en un diccionario nuevo, regístralo en `i18n.mjs`, añade la opción a los dos selectores y autoriza el módulo en el servidor. Las cadenas dinámicas heredadas también tienen reglas de formato en el módulo de idioma.
+
+Desde la raíz, `node apps/avatar-screen/live-browser.mjs` verifica Directo en Edge con Playwright, sin permisos de cámara ni conexiones externas. Define PREVIEW_DIR para guardar capturas en una carpeta temporal.
+
 ## Abrir en Windows
 
 Haz doble clic en **Avatar Studio** en el escritorio. El acceso directo y **Abrir Avatar Studio** en Broadcast maximizan el estudio y reutilizan su ventana si ya está abierta. Al restaurarla recuperas el tamaño y la posición guardados. Si Broadcast inicia Avatar Studio en segundo plano, la ventana arranca minimizada. El acceso directo usa Edge en modo aplicación, con Chrome como alternativa. **Full screen** entra en pantalla completa y **Esc** sale de ese modo.
