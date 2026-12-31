@@ -8,6 +8,12 @@ import { sequenceEditor } from "./sequence-editor.mjs";
 import { forms, studioSequences, asPower, tikfinity } from "./likes.mjs";
 import { transformations } from "./transformations.mjs";
 import { accessoryEditor, accessoryEffects } from "./accessories.mjs";
+import { setupNavigation } from "./navigation.mjs";
+import { setupFavorites } from "./favorites.mjs";
+import { setupLanguage, translatePanel, t } from "./i18n.mjs";
+// Direct imports also let a server started before the update serve both dictionaries.
+import {} from "./es.mjs";
+import {} from "./en.mjs";
 
 const visionUrl = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -184,7 +190,10 @@ function runPower(command) {
   showPower(true);
 }
 for (const button of document.querySelectorAll("[data-power]")) {
-  button.onclick = () => runPower(button.dataset.power);
+  button.onclick = () => {
+    if (button.dataset.power === "reset" && !confirm(t("power.confirmReset", { unit: ["likes", "coins", "messages"].includes(selected().unit) ? t("unit." + selected().unit) : selected().unit }))) return;
+    runPower(button.dataset.power);
+  };
 }
 showPower();
 let currentPieces, previewLayers;
@@ -209,7 +218,7 @@ const selectAccessories = accessoryEditor((pieces, override) => {
       flipX: flips[name].flipX === true, flipY: flips[name].flipY === true
     }, name, owner);
   }
-});
+}, t);
 function setAccessories(pieces) {
   celestial.wings = pieces.wings.visible;
   celestial.halo = pieces.halo.visible;
@@ -312,6 +321,7 @@ let nextPreviewAt = 0;
 let actionsWindow;
 let actionsPinned = false;
 let liveControls;
+let refreshFavorites;
 let reaction;
 let baseReaction = "";
 const launcherPinsControls = new URLSearchParams(location.search).get("pin-controls") === "1";
@@ -459,12 +469,16 @@ character.addEventListener("change", () => {
 });
 
 function status(message) {
-  if (tracking.textContent !== message) tracking.textContent = message;
+  if (tracking.dataset.message === message) return;
+  tracking.dataset.message = message;
+  tracking.textContent = message;
 }
 
 function handStatus(message = "") {
   handsStatus.hidden = !message;
-  if (handsStatus.textContent !== message) handsStatus.textContent = message;
+  if (handsStatus.dataset.message === message) return;
+  handsStatus.dataset.message = message;
+  handsStatus.textContent = message;
 }
 
 function showMicStatus(message = "") {
@@ -783,6 +797,7 @@ centerButton.addEventListener("click", centerFace);
 
 function updateReactionControls() {
   broadcastPublisher.refresh?.();
+  refreshFavorites?.(reaction);
   if (!liveControls) return;
   for (const button of liveControls.effects) {
     button.classList.toggle("is-playing", button.dataset.reaction === reaction?.kind);
@@ -947,6 +962,7 @@ async function openLiveControls(fromClick = false) {
     center.addEventListener("click", centerFace);
     stop.addEventListener("click", stopReaction);
     bindReactionButtons(panelDocument, effects);
+    translatePanel(panelDocument);
     updateReactionControls();
 
     floatingWindow.addEventListener("pagehide", () => {
@@ -1325,7 +1341,13 @@ function openAvatarWindow() {
     margin: "0", overflow: "hidden", background: "#111713", height: "100vh", display: "grid", placeItems: "center"
   });
   const output = captureDocument.createElement("canvas");
-  output.setAttribute("aria-label", "Live avatar. Tap a widget to use it, or hold to move it.");
+  const localizeCapture = () => {
+    captureDocument.documentElement.lang = document.documentElement.lang;
+    output.setAttribute("aria-label", t("capture.help"));
+  };
+  localizeCapture();
+  document.addEventListener("languagechange", localizeCapture);
+  captureWindow.addEventListener("pagehide", () => document.removeEventListener("languagechange", localizeCapture), { once: true });
   Object.assign(output.style, {
     display: "block", cursor: "none", touchAction: "none", position: "relative"
   });
@@ -1706,7 +1728,7 @@ backgroundReset.addEventListener("click", () => {
 backgroundRemove.addEventListener("click", () => {
   const { items } = activePlaylist;
   const index = items.indexOf(background);
-  if (index < 0) return;
+  if (index < 0 || !confirm(t("background.delete", { name: background.name }))) return;
   pauseBackgroundSlideshow();
   const [removed] = items.splice(index, 1);
   syncBackgroundChoices();
@@ -2380,7 +2402,9 @@ for (const control of [widgetText, widgetX, widgetY, widgetSize, widgetWidth, wi
 }
 
 function setStatusText(target, value) {
-  if (target.textContent !== value) target.textContent = value;
+  if (target.dataset.sourceText === value) return;
+  target.dataset.sourceText = value;
+  target.textContent = value;
 }
 
 function syncWidgetActionStatus() {
@@ -2706,6 +2730,7 @@ for (const eventName of ["change", "focusout"]) {
   });
 }
 document.addEventListener("keydown", (event) => {
+  if (element("reaction-catalog").open) return;
   if (event.key === "Escape") {
     if (widgetEditor.open) {
       event.preventDefault();
@@ -2724,6 +2749,10 @@ document.addEventListener("keydown", (event) => {
 });
 syncWidgetCards();
 
+setupNavigation();
+setupLanguage();
+refreshFavorites = setupFavorites({ storage, playReaction, stopReaction, kinds: [...reactionDurations.keys()] });
+refreshFavorites(reaction);
 activateBackgroundPlaylist();
 if (new URLSearchParams(location.search).get("broadcast") !== "1") {
   openAvatarWindow();

@@ -67,7 +67,7 @@ export function accessoryEffects(refresh) {
   };
 }
 
-export function accessoryEditor(onChange, orientations) {
+export function accessoryEditor(onChange, orientations, t) {
   const el = id => document.getElementById(id);
   const panel = el("accessories");
   const editorButton = el("edit-accessories");
@@ -168,7 +168,7 @@ export function accessoryEditor(onChange, orientations) {
     const label = name.value.trim();
     if (!label) return name.focus();
     const index = entry.presets.findIndex(p => p.name === label);
-    if (index >= 0 && !confirm("Replace preset “" + label + "”?")) return;
+    if (index >= 0 && !confirm(t("preset.replace", { name: label }))) return;
     const item = { name: label, pieces: structuredClone(entry.pieces), flips: orientations.snapshot() };
     if (index < 0) entry.presets.push(item);
     else entry.presets[index] = item;
@@ -182,7 +182,7 @@ export function accessoryEditor(onChange, orientations) {
     commit("Applied “" + preset.value + "”", "*");
   };
   el("preset-delete").onclick = () => {
-    if (!confirm("Delete preset “" + preset.value + "”?")) return;
+    if (!confirm(t("preset.delete", { name: preset.value }))) return;
     entry.presets.splice(preset.selectedIndex, 1);
     list();
     save("Preset deleted");

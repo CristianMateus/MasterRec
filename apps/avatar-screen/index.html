@@ -1,39 +1,40 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Avatar Studio</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
   <link rel="stylesheet" href="/studio.css">
-  <script type="module" src="/studio.mjs" onerror="document.getElementById('startup-error').hidden = false"></script>
+  <script type="module" src="/studio.mjs" onerror="const error = document.getElementById('startup-error'); error.hidden = false; try { if (localStorage.getItem('avatar-studio-language') === 'en') error.textContent = error.dataset.en; } catch {}"></script>
 </head>
 <body>
-  <main>
-    <p id="startup-error" role="alert" hidden>Avatar Studio could not load its modules. Reopen it from the launcher to check the local server.</p>
+<main class="console">
+    <p id="startup-error" role="alert" hidden data-en="Avatar Studio could not load its modules. Reopen it from the launcher to check the local server.">No se pudieron cargar los módulos de Avatar Studio. Vuelve a abrirlo desde el lanzador para comprobar el servidor local.</p>
     <header>
       <h1>Avatar Studio</h1>
-      <div class="buttons header-actions">
-        <select id="capture-format" aria-label="Avatar capture format">
-          <option value="landscape">Landscape (16:9)</option>
-          <option value="portrait">Portrait (9:16)</option>
-        </select>
-        <select id="capture-quality" aria-label="Avatar Capture quality" title="Avatar Capture quality">
-          <option value="balanced">1080p · 30 fps</option>
-          <option value="smooth">1080p · 60 fps</option>
-          <option value="light">720p · 30 fps</option>
-        </select>
-        <button id="avatar-window" type="button">Open avatar window</button>
-        <button id="actions-window" type="button">Open live controls</button>
-        <button id="fullscreen" type="button" aria-pressed="false">Studio full screen</button>
-      </div>
-    </header>
+<nav><button data-view="live">Live</button><button data-view="customize">Customize</button><button data-view="settings">Settings</button></nav>
+<select data-language aria-label="Language"><option value="es">Español</option><option value="en">English</option></select>
+</header>
+<div class="signals"><span id="camera-signal"></span><span id="link-signal"></span><span id="profile-signal"></span></div>
     <p id="capture-status" role="status" hidden></p>
     <p id="actions-window-status" role="status" hidden></p>
-    <div class="workspace">
-      <section class="panel avatar-panel">
-        <button type="button" id="edit-accessories" aria-controls="accessories" aria-expanded="false">Accessories</button>
-        <h2>Avatar</h2>
+<div class="workspace"><div class="preview"><div class="monitor">
+    <section class="stage" aria-label="Avatar Capture preview">
+      <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
+      <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="scene-group" class="scene-group" aria-hidden="true"></div>
+      <div id="scene-marquee" class="scene-marquee" aria-hidden="true" hidden></div>
+    </section>
+</div>
+<div class="transport">
+          <button id="center" type="button" disabled>Center face</button>
+        <button id="fullscreen" type="button" aria-pressed="false">Studio full screen</button>
+        <button id="avatar-window" type="button">Open avatar window</button>
+        <button id="actions-window" type="button">Open live controls</button>
+</div></div>
+<aside class="desk">
+<section id="live-panel" class="panel avatar-panel">
         <label for="character">Character</label>
         <select id="character">
           <option value="route">Tabla de ruta</option>
@@ -43,6 +44,18 @@
           <option value="bunuelo-gangster">Buñuelo Gangster</option>
           <option value="bunuelo-celestial">Buñuelo Celestial</option>
         </select>
+<div class="power-block">
+          <div class="form-status">Current form <strong id="active-form"></strong></div>
+          <label for="power-mode">Transformation mode</label>
+          <select id="power-mode"></select>
+          <output id="like-count" aria-live="polite"></output>
+          <progress id="like-progress" aria-label="Likes"></progress>
+          <small id="sequence-source"></small>
+</div>
+<div class="favorites-heading"><h2>Favorites</h2><button id="more-reactions">All reactions</button></div>
+<div id="favorites"></div><button id="stop-effect" disabled>Stop effect</button></section>
+<section id="customize-panel" hidden><nav class="categories"><button data-category="character">Character</button><button data-category="accessories">Accessories</button><button data-category="scene">Scene</button><button data-category="widgets">Widgets</button><button data-category="transformations">Transformations</button></nav>
+<section class="panel avatar-panel" data-tools="character"><h2>Character</h2><div id="portraits"></div>
         <div id="celestial-controls" hidden>
           <label class="toggle"><input id="celestial-wings" type="checkbox" checked> Angel wings</label>
           <label class="toggle"><input id="celestial-halo" type="checkbox" checked> Halo</label>
@@ -54,98 +67,9 @@
           <input id="avatar-size" type="range" min="25" max="200" value="100">
           <button type="button" id="avatar-reset">Reset size</button>
         </div>
-        <h2>Tracking</h2>
-        <label class="toggle" title="30 fps preview and lighter face and hand tracking. Avatar Capture keeps its selected quality."><input id="live-mode" type="checkbox" checked> Live mode · lower CPU</label>
-        <div class="buttons">
-          <button id="camera" type="button">Starting camera…</button>
-          <button id="center" type="button" disabled>Center face</button>
-          <button id="demo" type="button" aria-pressed="false">Demo motion</button>
-          <button id="mic-sync" type="button" aria-pressed="false">Mic lip sync</button>
-        </div>
-        <label class="toggle"><input id="track-hands" type="checkbox" checked> Track hands</label>
-        <p id="tracking" role="status">Starting camera…</p>
-        <p id="hands" role="status" hidden></p>
-        <p id="mic-status" role="status" hidden></p>
-        <h2>Transformations</h2>
-        <div id="like-simulator">
-          <label for="sequence">Sequence</label>
-          <select id="sequence"></select>
-          <div class="sequence-actions">
-            <button id="sequence-new">New</button><button id="sequence-copy">Duplicate</button>
-            <button id="sequence-up" aria-label="Move sequence up">↑</button><button id="sequence-down" aria-label="Move sequence down">↓</button>
-            <button id="sequence-delete">Delete</button>
-          </div>
-          <label class="toggle"><input type="checkbox" id="sequence-enabled"> Enabled</label>
-          <small id="sequence-source"></small>
-          <div class="form-status">Current form <strong id="active-form"></strong></div>
-          <label for="power-mode">Transformation mode</label>
-          <select id="power-mode"></select>
-          <output id="like-count" aria-live="polite"></output>
-          <progress id="like-progress" aria-label="Likes"></progress>
-          <div class="like-actions">
-            <button type="button" data-power="1">+1</button>
-            <button type="button" data-power="10">+10</button>
-            <button type="button" data-power="99">+99</button>
-            <button type="button" data-power="1000">+1k</button>
-          </div>
-          <div class="buttons">
-            <button type="button" data-power="transform">Transform</button>
-            <button type="button" data-power="reset">Reset likes</button>
-          </div>
-          <details id="power-settings">
-            <summary>Edit sequence · goals &amp; effects</summary>
-            <label>Name <input id="sequence-name" maxlength="48"></label>
-            <label>Platform <select id="sequence-platform"><option>TikTok</option><option>Kick</option></select></label>
-            <label>Event <select id="sequence-event"></select></label>
-            <label>Unit <select id="sequence-unit"></select></label>
-            <label>Priority · highest first <input id="sequence-priority" type="number" step="1"></label>
-            <small>Manual first. Equal priority follows list order.</small>
-            <div id="power-rows"></div>
-            <button id="phase-add">+ Phase</button>
-            <button type="button" id="power-save">Save settings</button>
-            <small id="power-status" role="status"></small>
-          </details>
-        </div>
-        <fieldset id="tikfinity-controls">
-          <legend>Live sources</legend>
-          <div class="likes-source">
-            <label class="toggle"><input id="tikfinity" type="checkbox" autocomplete="off" aria-describedby="tikfinity-status"> TikFinity</label>
-            <small id="tikfinity-status" role="status">Off</small>
-          </div>
-          <div class="likes-source">
-            <label class="toggle"><input id="broadcast-likes" type="checkbox" autocomplete="off" aria-describedby="broadcast-likes-status"> Broadcast · TikTok &amp; Kick</label>
-            <small id="broadcast-likes-status" role="status">Off</small>
-          </div>
-        </fieldset>
-      </section>
-      <div class="preview">
-    <div class="preview-heading">
-      <h2>Avatar Capture preview</h2>
-      <p id="broadcast-link-status" role="status">Checking the local Broadcast link…</p>
-    </div>
-    <section class="stage" aria-label="Avatar Capture preview">
-      <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
-      <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <div id="scene-group" class="scene-group" aria-hidden="true"></div>
-      <div id="scene-marquee" class="scene-marquee" aria-hidden="true" hidden></div>
-    </section>
-    <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
-      <label for="scene-layer">Selected layer</label>
-      <select id="scene-layer"><option value="">Select a layer</option></select>
-      <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
-      <button type="button" data-flip="flipX" aria-pressed="false" disabled title="Izquierda / derecha · Flip horizontal">↔ Izq. / der.</button>
-      <button type="button" data-flip="flipY" aria-pressed="false" disabled title="Arriba / abajo · Flip vertical">↕ Vertical</button>
-      <div class="buttons">
-        <button type="button" data-layer-move="front" disabled>Bring to front</button>
-        <button type="button" data-layer-move="forward" disabled>Move forward</button>
-        <button type="button" data-layer-move="backward" disabled>Move backward</button>
-        <button type="button" data-layer-move="back" disabled>Send to back</button>
-      </div>
-      <output id="scene-group-count" hidden></output>
-    </div>
-      <p>Drag the avatar to move it. Drag a corner to resize. Double-click the avatar in Avatar Capture for full screen.</p>
-      </div>
-      <aside class="panel" id="accessories" hidden aria-label="Accessory editor">
+        <button type="button" id="edit-accessories" aria-controls="accessories" aria-expanded="false">Accessories</button>
+</section>
+      <aside class="panel" id="accessories" data-tools="accessories" hidden aria-label="Accessory editor">
         <button type="button" id="close-accessories" aria-label="Close accessories">×</button>
         <h2>Accessories</h2>
         <strong id="accessory-owner"></strong>
@@ -171,13 +95,7 @@
         <button type="button" id="preset-save">Save preset</button>
         <small role="status" id="preset-status"></small>
       </aside>
-      <section class="panel widgets-panel">
-        <div class="widget-board-header">
-          <h2>Scene widgets</h2>
-        </div>
-        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
-        <ul id="widget-board" class="widget-board"></ul>
-      </section>
+<section data-tools="scene">
       <section class="panel background-panel">
         <h2>Background</h2>
         <div class="background-controls">
@@ -208,9 +126,114 @@
         </div>
         <p id="background-status" role="status" hidden></p>
       </section>
+</section>
+<section data-tools="widgets">
+      <section class="panel widgets-panel">
+        <div class="widget-board-header">
+          <h2>Scene widgets</h2>
+        </div>
+        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
+        <ul id="widget-board" class="widget-board"></ul>
+      </section>
+</section>
+<section data-tools="transformations" class="panel avatar-panel">
+        <h2>Transformations</h2>
+        <div id="like-simulator">
+          <label for="sequence">Sequence</label>
+          <select id="sequence"></select>
+          <div class="sequence-actions">
+            <button id="sequence-new">New</button><button id="sequence-copy">Duplicate</button>
+            <button id="sequence-up" aria-label="Move sequence up">↑</button><button id="sequence-down" aria-label="Move sequence down">↓</button>
+            <button id="sequence-delete">Delete</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sequence-enabled"> Enabled</label>
+<details id="simulation"><summary>Simulation</summary>
+          <div class="like-actions">
+            <button type="button" data-power="1">+1</button>
+            <button type="button" data-power="10">+10</button>
+            <button type="button" data-power="99">+99</button>
+            <button type="button" data-power="1000">+1k</button>
+          </div>
+          <div class="buttons">
+            <button type="button" data-power="transform">Transform</button>
+            <button type="button" data-power="reset">Reset likes</button>
+          </div>
+</details>
+          <details id="power-settings">
+            <summary>Edit sequence · goals &amp; effects</summary>
+            <label>Name <input id="sequence-name" maxlength="48"></label>
+            <label>Platform <select id="sequence-platform"><option>TikTok</option><option>Kick</option></select></label>
+            <label>Event <select id="sequence-event"></select></label>
+            <label>Unit <select id="sequence-unit"></select></label>
+            <label>Priority · highest first <input id="sequence-priority" type="number" step="1"></label>
+            <small>Manual first. Equal priority follows list order.</small>
+            <div id="power-rows"></div>
+            <button id="phase-add">+ Phase</button>
+            <button type="button" id="power-save">Save settings</button>
+            <small id="power-status" role="status"></small>
+          </details>
+        </div>
+</section>
+<section class="panel layer-panel">
+    <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
+      <label for="scene-layer">Selected layer</label>
+      <select id="scene-layer"><option value="">Select a layer</option></select>
+      <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
+      <button type="button" data-flip="flipX" aria-pressed="false" disabled title="Izquierda / derecha · Flip horizontal">↔ Izq. / der.</button>
+      <button type="button" data-flip="flipY" aria-pressed="false" disabled title="Arriba / abajo · Flip vertical">↕ Vertical</button>
+      <div class="buttons">
+        <button type="button" data-layer-move="front" disabled>Bring to front</button>
+        <button type="button" data-layer-move="forward" disabled>Move forward</button>
+        <button type="button" data-layer-move="backward" disabled>Move backward</button>
+        <button type="button" data-layer-move="back" disabled>Send to back</button>
+      </div>
+      <output id="scene-group-count" hidden></output>
     </div>
+      <p>Drag the avatar to move it. Drag a corner to resize. Double-click the avatar in Avatar Capture for full screen.</p>
+</section></section>
+<section id="settings-panel" class="panel avatar-panel" hidden><h2>Language</h2>
+<select data-language aria-label="Language"><option value="es">Español</option><option value="en">English</option></select>
+<h2>Avatar Capture</h2>
+        <select id="capture-format" aria-label="Avatar capture format">
+          <option value="landscape">Landscape (16:9)</option>
+          <option value="portrait">Portrait (9:16)</option>
+        </select>
+        <select id="capture-quality" aria-label="Avatar Capture quality" title="Avatar Capture quality">
+          <option value="balanced">1080p · 30 fps</option>
+          <option value="smooth">1080p · 60 fps</option>
+          <option value="light">720p · 30 fps</option>
+        </select>
+    <div class="preview-heading">
+      <h2>Avatar Capture preview</h2>
+      <p id="broadcast-link-status" role="status">Checking the local Broadcast link…</p>
+    </div>
+        <h2>Tracking</h2>
+        <label class="toggle" title="30 fps preview and lighter face and hand tracking. Avatar Capture keeps its selected quality."><input id="live-mode" type="checkbox" checked> Live mode · lower CPU</label>
+        <div class="buttons">
+          <button id="camera" type="button">Starting camera…</button>
+          <button id="demo" type="button" aria-pressed="false">Demo motion</button>
+          <button id="mic-sync" type="button" aria-pressed="false">Mic lip sync</button>
+        </div>
+        <label class="toggle"><input id="track-hands" type="checkbox" checked> Track hands</label>
+        <p id="tracking" role="status">Starting camera…</p>
+        <p id="hands" role="status" hidden></p>
+        <p id="mic-status" role="status" hidden></p>
+        <fieldset id="tikfinity-controls">
+          <legend>Live sources</legend>
+          <div class="likes-source">
+            <label class="toggle"><input id="tikfinity" type="checkbox" autocomplete="off" aria-describedby="tikfinity-status"> TikFinity</label>
+            <small id="tikfinity-status" role="status">Off</small>
+          </div>
+          <div class="likes-source">
+            <label class="toggle"><input id="broadcast-likes" type="checkbox" autocomplete="off" aria-describedby="broadcast-likes-status"> Broadcast · TikTok &amp; Kick</label>
+            <small id="broadcast-likes-status" role="status">Off</small>
+          </div>
+        </fieldset>
+</section>
+</aside></div>
     <video id="webcam" muted playsinline hidden></video>
   </main>
+<dialog class="panel" id="reaction-catalog" aria-labelledby="catalog-title"><form method="dialog"><h2 id="catalog-title">Reactions</h2><button aria-label="Close">×</button></form><div id="reaction-list"></div></dialog>
   <dialog id="widget-editor" class="panel widget-editor" aria-labelledby="widget-editor-title">
     <div class="widget-editor-header">
       <h2 id="widget-editor-title"></h2>

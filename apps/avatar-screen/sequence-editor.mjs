@@ -1,3 +1,4 @@
+import { t } from "./i18n.mjs";
 import { forms, defaults } from "./likes.mjs";
 import { validSequence } from "./transformations.mjs";
 
@@ -62,6 +63,7 @@ export function sequenceEditor(list, engine, storage, refresh) {
         button.disabled = offset ? !items[i + offset] : items.length === 1;
         button.onclick = () => {
           const next = phases(), j = i + offset;
+          if (!offset && !confirm(t("power.phase"))) return;
           if (!offset) next.splice(i, 1);
           else {
             [next[i], next[j]] = [next[j], next[i]];
@@ -121,14 +123,14 @@ export function sequenceEditor(list, engine, storage, refresh) {
   };
   field("delete").onclick = () => {
     const item = current();
-    if (list.length < 2 || !confirm("Delete " + item.name + "?")) return;
+    if (list.length < 2 || !confirm(t("power.delete", { name: item.name }))) return;
     engine.remove(item.id);
     list.splice(list.indexOf(item), 1);
     commit(list[0]);
   };
   for (const key of ["new", "copy"]) field(key).onclick = () => {
-    const item = key === "copy" ? { ...structuredClone(current()), name: current().name.slice(0, 41) + " · copy" } :
-      { name: "Sequence " + (list.length + 1), platform: "TikTok", event: "likes", unit: "likes", priority: 0,
+    const item = key === "copy" ? { ...structuredClone(current()), name: current().name.slice(0, 41) + " · " + t("phase.copy") } :
+      { name: t("Sequence") + (list.length + 1), platform: "TikTok", event: "likes", unit: "likes", priority: 0,
         phases: [1000, 5000, 10000].map((goal, i) => ({ ...defaults[i], goal, form: forms[i + 1] })) };
     item.id = crypto.randomUUID();
     item.enabled = true;
