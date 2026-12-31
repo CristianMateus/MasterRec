@@ -1,7 +1,8 @@
+import { useLegacyTikTok } from './legacy-tiktok.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +50,7 @@ try {
       return c.captureStream();
     };
   });
+  await useLegacyTikTok(p);
   await p.goto('http://127.0.0.1:24979');
   await p.click('#open-sources');
   await p.click('[data-add=device]');
@@ -165,6 +167,9 @@ try {
   assert.match(timing,/Lectura de pista/);
   assert.match(timing,/Cuadro utilizado/);
   if(inject) {
+    const log=await readFile(join(folder,'broadcast.log'),'utf8');
+    assert.ok(log.includes('preparación del codificador local WebCodecs'));
+    assert.ok(/lectura [78]\d\d ms, marcas \d+ ms/.test(log),'Falta el corte de entrada en el registro');
     assert.match(timing,/Lectura de pista .*corte a 1[23]\.\d+ s durante [78]\d\d ms/);
     assert.match(timing,/Windows .*pausas visuales indeterminadas con entrega continua ≥100 ms [3-9]/);
   }

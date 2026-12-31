@@ -1,8 +1,9 @@
-import { cadence, describe } from './cadence.mjs';
+import { cadence, describe, inputGaps } from './cadence.mjs';
 
 function timeline(start,classic) {
   const meters=new Map(), inputs=new Map();
   const segments=new Map(), ends=new Map();
+  const gaps=new Map();
   let serial=0;
   meters.set('Composición',cadence(start));
   if(classic) meters.set('Repintado estimado',cadence(start));
@@ -22,6 +23,7 @@ function timeline(start,classic) {
       if(stage==='begin') {
         inputs.set(track,++serial);
         const since=performance.now();
+        gaps.set(serial,inputGaps(start));
         meters.set('Lectura de pista '+serial,cadence(since));
         meters.set('Cuadro utilizado '+serial,cadence(since));
         return;
@@ -34,7 +36,11 @@ function timeline(start,classic) {
         inputs.delete(track);
         return;
       }
-      frame((stage==='delivery'?'Lectura de pista ':'Cuadro utilizado ')+id,undefined,key);
+      if(stage==='delivery') {
+        const now=performance.now();
+        gaps.get(id).frame(now,key);
+        frame('Lectura de pista '+id,now);
+      } else frame('Cuadro utilizado '+id,undefined,key);
     },
     finish(end) {
       const rows=[], alerts=[];
@@ -49,6 +55,10 @@ function timeline(start,classic) {
           const label=offset===undefined?name:name+' (desde '+((offset-start)/1000).toFixed(2)+' s)';
           rows.push(describe(label,stats));
         } catch { rows.push(name+' · muestra insuficiente'); }
+      }
+      for(const [id,trace] of gaps) {
+        if(trace.events.length) rows.push('Pista '+id+' · lectura / salto de timestamp en ms · '+
+          trace.events.map(e=>(e.at/1000).toFixed(3)+' s → '+e.delivery+' / '+(e.source??'—')).join(' · '));
       }
       if(ends.size) rows.push('Cambió una pista. Los tiempos de pista son relativos a su conexión durante el ensayo.');
       if(!serial) rows.push('Sin lectura individual de pistas en el motor.');

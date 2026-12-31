@@ -57,6 +57,8 @@ const messages = {
   projector_rate: 'Composición de la ventana vertical y mayor intervalo entre fotogramas.',
   projector_paint: 'Repintados estimados de la ventana vertical.',
   projector_gpu: 'Cuadros entregados al reproductor nativo TikTok GPU.',
+  encoder_prepare: 'Duración del intento de preparación del codificador local WebCodecs.',
+  input_gaps: 'Máximos independientes en las pistas de vídeo del programa durante la muestra.',
   projector_input: 'Fotogramas recibidos de la capturadora o cámara visible en vertical.',
   projector_drops: 'Fotogramas descartados según las estadísticas de la pista de entrada.',
   dns: 'No se pudo resolver el nombre del servidor.',
@@ -86,7 +88,7 @@ export function createBroadcastLog(directory) {
   let pending = Promise.resolve();
   let available = true;
   let size;
-  function record(event, { format, platform, target, count, protocol, encoder, decoder, quality, streamQuality, bitrate, frames, duplicate, dropped, transport, gap, fps, pauses } = {}) {
+  function record(event, { format, platform, target, count, protocol, encoder, decoder, quality, streamQuality, bitrate, frames, duplicate, dropped, transport, gap, fps, pauses, readMs, sourceMs } = {}) {
     if (!Object.hasOwn(messages, event)) return;
     const tags = [
       ['horizontal', 'vertical'].includes(format) ? format : null,
@@ -105,6 +107,8 @@ export function createBroadcastLog(directory) {
       Number.isSafeInteger(pauses) && pauses >= 0 ? `${pauses} pausas de 50 ms o más` : null,
       Number.isSafeInteger(duplicate) && duplicate >= 0 ? `${duplicate} duplicados` : null,
       Number.isSafeInteger(dropped) && dropped >= 0 ? `${dropped} descartados` : null,
+      Number.isSafeInteger(readMs) && readMs>=0 ? `lectura ${readMs} ms` : null,
+      Number.isSafeInteger(sourceMs) && sourceMs>=0 ? `marcas ${sourceMs} ms` : null,
       Number.isSafeInteger(gap) && gap > 0 ? `${gap} ms` : null
     ].filter(Boolean);
     // Only known messages and allowlisted tags reach disk. FFmpeg stderr and URLs stay out of the log.

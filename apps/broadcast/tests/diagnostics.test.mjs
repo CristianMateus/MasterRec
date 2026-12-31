@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { samples } from '../stream-diagnostics.mjs';
-import {cadence,describe} from '../web/cadence.mjs';
+import {cadence,describe,inputGaps} from '../web/cadence.mjs';
 import { advice } from '../web/diagnostics.mjs';
 import { deviceFrames } from '../web/device-frames.mjs';
 
@@ -42,9 +42,11 @@ test('a camera burst is shared across both renders and released when closing',as
   frames.observe((track,stage)=>stages.push(stage));
   frames.advance(true);
   assert.equal(frames.get(media),media);
-  for(const n of [1,2,3]) controller.enqueue({n,displayWidth:100,displayHeight:50,close:()=>closed.push(n)});
+  for(const n of [1,2,3]) controller.enqueue({n,timestamp:n===3?300000:n*33000,displayWidth:100,displayHeight:50,close:()=>closed.push(n)});
   await new Promise(done=>setImmediate(done));
   frames.advance(true);
+  assert.equal(frames.takeGaps().sourceMs,234);
+  assert.equal(frames.takeGaps(),undefined);
   assert.equal(frames.get(media).n,2);
   assert.equal(frames.get(media).n,2);
   frames.advance(true);
@@ -106,4 +108,17 @@ test('late frames, delivery gaps and visual stalls stay separate with bounded de
   assert.equal(s.gaps,40);
   assert.equal(s.events.length,24);
   assert.match(describe('test',s),/limitado/);
+});
+
+test('compare late reads and source gaps without assuming a shared clock',()=>{
+  const trace=inputGaps(1000);
+  trace.frame(1010,7000000);
+  trace.frame(1210,7033333);
+  trace.frame(1243,7233333);
+  trace.frame(1443,7433333);
+  assert.deepEqual(trace.events,[
+    {at:10,delivery:200,source:33},
+    {at:210,delivery:33,source:200},
+    {at:243,delivery:200,source:200}
+  ]);
 });

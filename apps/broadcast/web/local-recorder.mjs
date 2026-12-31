@@ -155,7 +155,20 @@ export async function prepareRecorder(canvas,bitrate) {
       }
     })().catch(fail);
   };
-  recorder.stop=()=>{
+  // Retain only a flushed encoder. A new take starts with a keyframe,
+  // a new Matroska header and a newly bound audio track.
+  let reusable=false;
+  recorder.rearm=()=>{
+    if (!reusable || closed || failure || encoder.state!=='configured') return false;
+    reusable=false;
+    reader=audioLoop=audioTrack=start=firstAudio=undefined;
+    lastKey=-Infinity;
+    lastVideo=-1;
+    packets=[];
+    sentHeader=false;
+    return true;
+  };
+  recorder.stop=(keep=false)=>{
     recorder.state='inactive';
     clearInterval(timer);
     void (async()=>{
@@ -165,8 +178,9 @@ export async function prepareRecorder(canvas,bitrate) {
         await encoder.flush();
         send(true);
         if (failure) throw failure;
+        reusable=keep===true;
       } catch(error) { recorder.dispatchEvent(new ErrorEvent('error',{error})); }
-      finally { close(); recorder.dispatchEvent(new Event('stop')); }
+      finally { if (!reusable) close(); recorder.dispatchEvent(new Event('stop')); }
     })();
   };
   return recorder;

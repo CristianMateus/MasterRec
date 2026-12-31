@@ -1,3 +1,4 @@
+import { useLegacyTikTok } from './legacy-tiktok.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, readdir } from 'node:fs/promises';
@@ -41,6 +42,7 @@ try {
       return c.captureStream();
     };
   });
+  await useLegacyTikTok(p);
   await p.goto('http://127.0.0.1:24957');
   await p.click('#open-sources');
   await p.click('[data-add=device]');

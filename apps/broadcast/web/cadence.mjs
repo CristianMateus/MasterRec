@@ -70,3 +70,22 @@ export function describe(label,s,moving=false) {
   if(s.gaps+s.stills>s.events.length) lines.push('Detalle limitado a 24 eventos');
   return lines.join(' · ');
 }
+
+// VideoFrame timestamps are microseconds on a source-specific clock.
+// Compare deltas only. A gap here cannot identify a particular USB component.
+export function inputGaps(start) {
+  const events=[];
+  let last,previous;
+  return {
+    frame(now,timestamp) {
+      const delivery=now-last,source=(timestamp-previous)/1000;
+      if(events.length<24 && (delivery>=99.9 || source>=99.9)) {
+        events.push({at:Math.round(last-start),delivery:Math.round(delivery),
+          source:Number.isFinite(source) && source>=0?Math.round(source):null});
+      }
+      last=now;
+      previous=timestamp;
+    },
+    events
+  };
+}

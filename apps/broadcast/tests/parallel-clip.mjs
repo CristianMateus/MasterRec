@@ -10,6 +10,7 @@ export async function installParallelClip(page) {
         window.extraClip.requestFrame(canvas);
       }`);
     await route.fulfill({response,body:body+`
+      window.observeReader=()=>devicesInProgram.observe((...args)=>window.observeInput?.(...args));
       window.startExtra=async()=>{
         const v=layouts.get('vertical');
         const track=v.recordBus.stream.getAudioTracks()[0].clone();
