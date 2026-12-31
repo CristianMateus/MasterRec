@@ -1,7 +1,9 @@
+import { trackPeak } from './audio-peaks.mjs';
 import { drawIntro, introClock } from './potaje-news.mjs';
+import { trimButton, trimMedia } from './audio-trim.mjs';
 
 export function introOptions(value={}) {
-  return {seconds:Math.min(10859,Math.max(0,Math.round(Number(value.seconds)||0))),
+  return {...(value.trim ? {trim:value.trim} : {}), seconds:Math.min(10859,Math.max(0,Math.round(Number(value.seconds)||0))),
     mute:value.mute===true,live:value.live===true,track:typeof value.track==='string'?value.track:'',
     level:Number.isFinite(value.level)?Math.max(0,Math.min(100,value.level)):25};
 }
@@ -10,11 +12,23 @@ export function introEditor({library,addMedia,feedback}) {
   const select=document.getElementById('scene-intro-track');
   const dialog=document.getElementById('scene-dialog');
   let revision=0;
-  function tracks(id) {
+  let trim, editor;
+  function updateTrim(value) {
+    trim=value;
+    editor?.remove();
+    const file=library.get(select.value)?.file;
+    if (file) {
+      editor=trimButton(file,trim,next=>{trim=next;});
+      el('upload').after(editor);
+    }
+  }
+  select.onchange=()=>updateTrim();
+  function tracks(id, value) {
     select.replaceChildren(new Option('Sin música',''));
     for (const asset of library.values()) if (asset.type?.startsWith('audio/')) select.add(new Option(asset.name,asset.id));
     if (id && ![...select.options].some(o=>o.value===id)) select.add(new Option('Pista no disponible',id));
     select.value=id;
+    updateTrim(value);
   }
   el('timed').onchange=()=>{el('time').hidden=!el('timed').checked;};
   el('upload').onclick=()=>el('file').click();
@@ -32,7 +46,7 @@ export function introEditor({library,addMedia,feedback}) {
     load(value) {
       revision++;
       const options=introOptions(value);
-      tracks(options.track);
+      tracks(options.track,options.trim);
       el('level').value=options.level;
       el('mute').checked=options.mute;
       el('timed').checked=options.seconds>0;
@@ -41,7 +55,7 @@ export function introEditor({library,addMedia,feedback}) {
       el('seconds').value=options.seconds%60;
       document.getElementById('scene-live-intro').checked=options.live;
     },
-    read:()=>introOptions({level:+el('level').value,track:select.value,mute:el('mute').checked,
+    read:()=>introOptions({trim,level:+el('level').value,track:select.value,mute:el('mute').checked,
       live:document.getElementById('scene-live-intro').checked,
       seconds:el('timed').checked?+el('minutes').value*60 + +el('seconds').value:0})
   };
@@ -83,6 +97,7 @@ export function createIntros({library,layouts,prepareAudio,context,volume,feedba
       }
       setTimeout(()=>{
         player.pause();player.removeAttribute('src');player.load();
+        intro.stopPeak?.();
         node.disconnect();gain.disconnect();URL.revokeObjectURL(url);
       },fade?600:0);
     }
@@ -111,8 +126,10 @@ export function createIntros({library,layouts,prepareAudio,context,volume,feedba
       const gain=audio.createGain();
       const url=URL.createObjectURL(file);
       Object.assign(intro,{player,node,gain,url});
-      player.loop=true;player.src=url;
+      player.src=url;
+      trimMedia(player,options.trim,true);
       node.connect(gain);
+      intro.stopPeak = trackPeak(gain, 'Intro · ' + (layout?.format ?? 'común'));
       if (session) gain.connect(session.introBus??layout.audioOutput);
       else for (const output of layouts.values()) {
         if (!output.program && owner.outputs[output.format].enabled) gain.connect(output.audioOutput);

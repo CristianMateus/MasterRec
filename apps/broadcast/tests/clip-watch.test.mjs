@@ -51,3 +51,20 @@ test('Los informes distinguen preparación, inicio y parada',t=>{
   assert.equal(results[0].ready,true);
   assert.equal(results[1].stopping,true);
 });
+
+test('Una reserva recuperada se entrega una vez y se cierra al cambiar el tamaño',async()=>{
+  const slot=clipStandby(()=>{throw Error('No debe crear otro codificador');});
+  const canvas={width:1920,height:1080};
+  let closed=0, rearmed=0;
+  const recorder={rearm:()=>++rearmed>0,close:()=>closed++};
+  assert.equal(slot.offer(canvas,{rearm:()=>false}),false);
+  assert.equal(slot.offer(canvas,recorder),true);
+  assert.equal(slot.offer(canvas,recorder),false);
+  assert.equal(rearmed,1);
+  assert.equal((await slot.take(1920,1080)).recorder,recorder);
+  assert.equal(slot.take(1920,1080),null);
+  assert.equal(slot.offer(canvas,recorder),true);
+  assert.equal(slot.take(1280,720),null);
+  await new Promise(setImmediate);
+  assert.equal(closed,1);
+});

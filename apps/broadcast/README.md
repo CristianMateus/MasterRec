@@ -28,7 +28,11 @@ Los avisos junto al micrófono y el último aviso de Mezcla señalan picos, cort
 
 **Fuentes → Liberar capturas** detiene las pantallas, ventanas y pestañas compartidas sin borrar el contenido de los episodios. Está disponible con las salidas y la ventana vertical detenidas. Detener solo la grabación conserva las conexiones para otra toma. Cerrar Broadcast libera las capturas.
 
-En Windows se utiliza por defecto la agrupación nativa de ventanas. El auxiliar de iconos personalizados queda desactivado para aislar un problema intermitente de la búsqueda y el reproductor. La causa sigue sin confirmarse. Solo se activa con `MASTERREC_WINDOW_ICONS=1`. Las aplicaciones no reinician el Explorador ni cambian los servicios de Windows.
+En Windows, los lanzadores separan los grupos de la barra de tareas mediante los AppUserModelID `MasterRec.Windows.Broadcast` y `MasterRec.Windows.AvatarStudio`. Cada grupo incluye las ventanas auxiliares de su perfil dedicado. El navegador conserva los iconos que recibe de cada aplicación. La agrupación puede tardar unos segundos.
+
+Para volver a la agrupación del navegador, cierra ambas aplicaciones y vuelve a abrirlas con `MASTERREC_WINDOW_GROUPS=0` y `MASTERREC_WINDOW_ICONS` sin definir. El antiguo auxiliar de iconos sigue reservado a `MASTERREC_WINDOW_ICONS=1` por el antecedente intermitente de la búsqueda y el reproductor, cuya causa sigue sin confirmarse. No se reinicia el Explorador ni se cambian servicios.
+
+Prueba desde la raíz con `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/windows/Test-WindowGroups.ps1`. En Edge con perfiles temporales se comprobaron ambos órdenes, cierre, reapertura, lectura de los identificadores de ventanas principales y auxiliares y reutilización maximizada del estudio minimizado. La prueba usa páginas sintéticas. Quedan pendientes la apariencia de los iconos y la comprobación interactiva de búsqueda y reproducción. El reproductor ya figuraba sin respuesta antes de la prueba.
 
 ## Producción
 
@@ -114,7 +118,16 @@ Abre **Acciones rápidas → Modo sorpresa**. Escribe un reto por línea y pulsa
 
 ### TikTok LIVE experimental
 
-Fuera del directo, reinicia Broadcast, recarga la extensión local MasterRec 1.8.0 de `apps/broadcast/tab-extension` en Chrome o Edge y actualiza la pestaña silenciada de tu directo en `https://www.tiktok.com/@usuario/live`. En **Acciones rápidas → TikTok LIVE**, copia el código y pégalo en la extensión en esa pestaña antes de 90 segundos.
+Abre **TikTok** en la barra de Broadcast. Escribe tu @usuario o pega el enlace del LIVE y pulsa **Guardar usuario**. Puedes guardar varios y elegir el habitual en la lista. Broadcast recuerda el último elegido en ese navegador. **Olvidar** quita el seleccionado. Para probar otro canal una vez, escríbelo y pulsa **Conectar** sin guardarlo.
+
+En **Origen del chat de TikTok** puedes elegir conexión directa, extensión o TikFinity. La directa se selecciona al iniciar y requiere pulsar **Conectar**. Recibe chat público, likes, nuevos seguidores y regalos sin abrir una pestaña de TikTok. Usa la firma de Euler Stream y está sujeta a sus límites. Para instalar el conector en otra copia, ejecuta `npm ci --ignore-scripts` desde `apps/broadcast` con Node 24. **Probar comentario en privado** funciona sin LIVE. Para leer al aire elige **Frases aprobadas** o **Todos los aptos**.
+
+<details>
+<summary>Conexión por extensión o TikFinity</summary>
+
+En el perfil de Chrome que usas para TikTok, abre `chrome://extensions/`, activa **Modo de desarrollador** y selecciona **Cargar descomprimida → apps/broadcast/tab-extension**. Fija **MasterRec · Enfocar pestaña**. Si ya tienes la 1.8.0, recárgala y actualiza la pestaña. Para usar Edge, el procedimiento equivalente está en `edge://extensions/`.
+
+Cuando ya exista un LIVE, mantén silenciada su pestaña `https://www.tiktok.com/@usuario/live`. En **Acciones rápidas → TikTok LIVE**, copia el código y usa **Vincular esta pestaña** en menos de 90 segundos. Comprueba **Vínculo guardado** en Broadcast. La vista previa de LIVE Studio por sí sola no proporciona el chat web.
 
 **Conectar automáticamente** está en las secciones de TikTok LIVE, Kick y Ahora suena. Tras la primera vinculación, si falta la pestaña, pulsa solo el botón del servicio que quieras usar. Se abre el LIVE del usuario guardado, el chat emergente del canal de Kick o la portada de YouTube Music. Broadcast espera a que responda la extensión. Arrancar Broadcast no abre estas páginas. Si ya están abiertas, la reconexión sigue funcionando sin pulsar el botón.
 
@@ -124,17 +137,33 @@ Con **Start Broadcast.cmd** se utiliza el navegador predeterminado de Windows. S
 
 **Desconectar y olvidar** elimina la autorización en Broadcast. Cerrar la pestaña o el navegador conserva la vinculación. Al cambiar la pestaña vinculada a otro LIVE se corta el enlace. Para cambiar de cuenta, navegador o perfil, borrar los datos locales o sustituir la extensión, vuelve a vincular con un código nuevo. El vínculo es local, para un canal de TikTok por perfil. El proyecto no contiene la clave privada, el código ni el historial del lector.
 
-Mantén abierta la página del LIVE al final del chat mientras lees mensajes. Si el monitor indica **Reconectando TikTok**, espera unos segundos. Si el navegador suspende la página o TikTok deja de actualizar las filas, vuelve a mostrar la pestaña o déjala en una ventana aparte. No se recuperan comentarios publicados mientras el lector estaba cerrado.
+Mantén abiertas la página de Broadcast y la pestaña del LIVE al final del chat. Pueden permanecer detrás de otra ventana o minimizadas mientras el navegador siga ejecutando ambas páginas. El servidor local marca el ritmo de lectura del chat y de **Ahora suena** cuando YouTube Music está vinculado con la extensión. Si el navegador suspende una página o TikTok deja de actualizar las filas, vuelve a mostrar la pestaña y comprueba **Último evento**. La recuperación continúa desde las filas disponibles en ese momento.
 
-En **Sonidos y música → Texto a voz**, activa por separado **Anunciar nuevos seguidores** y **Dar la bienvenida al entrar**. Elige voz automática en **Voz del chat** para oír los avisos. En **Frases aprobadas** son genéricos. En **Todos los aptos** puedes activar **Incluir nombres filtrados**. Un nombre largo, numérico o incompatible con el filtro produce un aviso genérico. La voz comprueba también palabras fragmentadas con espacios, signos, letras mudas y algunos nombres de letras. Los mensajes bloqueados aparecen como **Filtrado** y tampoco se pueden leer con el botón del chat. El filtro puede equivocarse. Para limitar la voz automática a textos conocidos, usa **Frases aprobadas**. Cada sesión empieza en **Manual**, aunque recuerda tus preferencias de avisos. **Cortar voz y vaciar** detiene la lectura automática.
+En **Acciones rápidas → Texto a voz → Ajustes de voz y mensajes**, activa por separado **Anunciar nuevos seguidores** y **Dar la bienvenida al entrar**. Elige voz automática en **Voz del chat** para oír los avisos. En **Frases aprobadas** son genéricos. En **Todos los aptos** puedes activar **Incluir nombres filtrados**. Un nombre largo, numérico o incompatible con el filtro produce un aviso genérico. La voz comprueba también palabras fragmentadas con espacios, signos, letras mudas y algunos nombres de letras. Los mensajes bloqueados aparecen como **Filtrado** y tampoco se pueden leer con el botón del chat. El filtro puede equivocarse. Para limitar la voz automática a textos conocidos, usa **Frases aprobadas**. Cada sesión empieza en **Manual**, aunque recuerda tus preferencias de avisos. **Cortar voz y vaciar** detiene la lectura automática.
 
 Los saludos se limitan a uno cada 20 s y los seguidores a uno cada 5 s. Se evita repetir el mismo aviso para un nombre durante dos minutos. Si se acumulan lecturas, los comentarios tienen prioridad sobre los avisos. Las entradas no cuentan como mensajes, votos ni nuevos seguidores. Solo se reconocen avisos compatibles que TikTok muestra en el chat.
 
+Puedes cerrar el panel de Texto a voz y cambiar a la pestaña de música. Mantén abierta la página de Broadcast, que aloja el mezclador y la cola. Antes de cambiar de pestaña, pulsa **Probar voz en privado** en Broadcast para activar el audio de esa página. Si la voz se interrumpe, comprueba primero **Último evento**. Cuando siguen llegando comentarios, revisa el modo de voz, el estado de TTS y **Escuchar a la par** para el monitor local.
+
 El lector compara filas visibles en la página vinculada. Los comentarios alimentan el chat y las encuestas y los avisos compatibles de seguimiento activan las alertas. Añade esas fuentes si quieres mostrarlas. Desactiva TikTok en Social Stream Ninja para evitar duplicados. **Probar panel** solo muestra un ejemplo privado. No se solicitan credenciales, cookies ni control de LIVE Studio. Los eventos recientes se mantienen en memoria. La extensión no confirma la identidad del votante, usa el nombre visible. Una pestaña conectada no garantiza que la página muestre eventos compatibles. Pueden perderse filas rápidas, aparecer duplicados al reconstruir la página o cambiar los selectores. No hay conteo fiable de regalos, likes o audiencia.
+
+El panel distingue vínculo guardado, pestaña conectada, comentarios, seguidores y hora del último evento. Si la pestaña responde y los contadores de eventos siguen en cero mientras el chat se mueve, comprueba el acceso de la extensión al sitio, recarga la pestaña y deja el chat al final. Usa **Probar voz en privado** para verificar el audio de esta ventana. Para activar lectura automática, elige **Frases aprobadas** o **Todos los aptos** en **Voz del chat**.
+
+Si indica **Likes · sin dato**, pulsa **Elegir likes** en la extensión y señala la cifra visible. Los formatos abreviados como 9.2K, 10K y 1,2 mil se muestran como estimaciones. Solo los totales exactos alimentan las metas y el avatar. Si TikTok sustituye el contador al recargar, puede ser necesario seleccionarlo otra vez.
+
+#### Comentarios con TikFinity Desktop
+
+En **TikTok → Origen del chat de TikTok**, elige **TikFinity Desktop**. La aplicación de escritorio debe estar abierta en este equipo y recibir comentarios del LIVE que quieres leer. Broadcast se conecta al WebSocket local `ws://localhost:21213/` y muestra el estado y los comentarios recibidos. Puedes minimizar o cerrar la pestaña web de TikTok mientras TikFinity siga entregando eventos. Mantén abierta la página de Broadcast para mezclar la voz.
+
+Elige **Frases aprobadas** o **Todos los aptos** en **Voz del chat** tras cambiar de fuente. El cambio vuelve a Manual y vacía las lecturas automáticas pendientes. TikFinity aporta los comentarios y MasterRec conserva su filtro, voz, mezcla, encuestas y peticiones musicales. Si tienes activada la voz de TikFinity, páusala allí para escuchar solo la de MasterRec. [API de TikTok LIVE de TikFinity](https://tikfinity.zerody.one/es/tiktok/dapi)
+
+Mientras esa opción está activa, Broadcast usa TikFinity como única fuente de comentarios de TikTok. La extensión puede seguir aportando likes y avisos de la pestaña. Si TikFinity se cierra, Broadcast reintenta la conexión. Elige **Extensión MasterRec** para volver al lector inicial.
+
+</details>
 
 ### Avatar Control Center
 
-Con **Buñuelo Celestial**, el simulador local comparte el contador con Avatar Studio. **Automático · likes** utiliza la forma más alta alcanzada. **Manual** permite fijar la base o cualquiera de las cinco transformaciones sin detener el contador. Pulsa **+1k** para simular 1000 likes. **Reiniciar** vuelve a cero y al modo automático. Edita las metas y efectos en **Goals & effects** y los accesorios de la forma activa en **Accessories** de Avatar Studio. El resultado se aplica a todas las salidas que comparten ese avatar.
+Conecta TikTok en Broadcast. Avatar Studio escucha por defecto con cualquier personaje y el primer total exacto incluye los likes acumulados de la sala. Solo se activa un proveedor externo a la vez. **Ninguna** muestra el avatar base sin frenar los contadores habilitados. **Automático · likes** aplica las metas alcanzadas y **Manual** fija una forma. Pulsa **+1k** para simular 1000 likes. **Reiniciar** pone a cero la secuencia seleccionada. El resultado se aplica a todas las salidas que comparten ese avatar.
 
 Elige **Buñuelo Celestial** en **Personaje** o en **Episodios → Personaje de Avatar Studio**. Al dar paso al segmento, el personaje cambia en el estudio compartido. Con Celestial activo y el enlace directo actualizado, **Alas de ángel** y **Aureola** se sincronizan con Avatar Studio. El cambio se guarda allí y se aplica a todas las salidas que usan ese avatar. Una captura manual de ventana solo lleva imagen.
 
@@ -146,7 +175,7 @@ Selecciona **Animación base** en Broadcast. Avatar Studio guarda la elección e
 
 Para verificar desde la raíz con Node 24, Edge y Playwright, ejecuta `node --test apps/broadcast/tests/*.test.mjs` y luego `node apps/broadcast/tests/avatar-browser.mjs`, `node apps/broadcast/tests/episodes-browser.mjs`, `node apps/broadcast/tests/direction-browser.mjs` y `node apps/broadcast/tests/tab-focus-browser.mjs`. Usan perfiles temporales y datos sintéticos. No validan una emisión real, la carga de GPU durante el juego ni los atajos físicos de Windows.
 
-Pulsa **Abrir Avatar Studio** en la barra de aplicaciones. Desde Broadcast, Avatar Studio arranca minimizado sin abrir las ventanas auxiliares de captura y controles. Si necesitas autorizar la cámara o el micrófono, restaura el estudio desde la barra de tareas. Déjalo abierto mientras usas el avatar.
+Pulsa **Abrir Avatar Studio** en la barra de aplicaciones para abrir o reutilizar el estudio maximizado, sin abrir las ventanas auxiliares de captura y controles. El inicio automático en segundo plano sigue minimizado. Déjalo abierto mientras usas el avatar.
 
 Si tu escena todavía no tiene el avatar, elige **Fuentes → Añadir fuente → Avatar Capture**. Con una fuente guardada, Broadcast intenta reconectar automáticamente. Pulsa **Avatar** en los accesos rápidos para abrir **Avatar Control Center**. Pulsa el nombre de una reacción para reproducirla una vez o **∞** para repetirla. **Detener efecto** la cancela y **Centrar rostro** está disponible cuando se detecta tu cara.
 
@@ -162,9 +191,23 @@ Al mover una fuente, verás las distancias desde el contenido visible a los bord
 
 Al reabrir la app, Broadcast restaura las escenas, los archivos locales y las entradas físicas que Windows siga detectando y que ya tengan permiso en el navegador. **Avatar Capture** se conecta directamente cuando Avatar Studio está abierto con una versión compatible. Para una captura de pantalla, una ventana normal o la salida de B-roll, pulsa **Conectar fuente** y confirma el permiso de Chromium. La fila te avisa cuando una señal está pendiente. Para tu primera prueba, graba ambos formatos a 720p y revisa video y audio antes de emitir.
 
+### Sonido de nuevos seguidores
+
+Selecciona la fuente de alertas de seguidores. En **Sonido de seguidores** elige **Campanilla** o importa MIDI o audio de hasta 10 MB y ajusta el volumen. **Probar alerta** muestra la tarjeta en la vista previa y reproduce el sonido localmente. **Escuchar en privado** prueba solo el audio. El ajuste empieza en **Sin sonido**, se comparte entre escenas y es independiente de regalos y de la voz. Al aparecer la tarjeta suenan los primeros 3,3 segundos o el tramo elegido en las salidas donde está visible, incluido el programa retenido.
+
 ## Mezclador y soundboard
 
 Encima de cada volumen, la onda muestra los últimos cinco segundos de señal. La barra más reciente aparece a la derecha. El verde indica señal, el ámbar indica picos a partir del 80 % y el rojo avisa al llegar al 98 %. En **Yo** y **Público** la forma refleja cada ajuste de volumen y silencio. La onda representa esa fuente antes de la mezcla final, no el nivel recibido por una aplicación externa. Solo se dibuja en el editor.
+
+### Alertas de volumen · sesión 16
+
+En **Mezcla → Avisar desde** elige el umbral del proyecto, de −60 a −0,1 dBFS. El valor inicial es −3 dBFS. La lectura numérica se muestra en verde por debajo del umbral, amarillo al alcanzarlo y rojo desde 0 dBFS. **−∞** indica silencio. El aviso conserva el máximo durante 1,5 s y el amarillo se apaga al bajar 1 dB del umbral. Los colores de las ondas históricas siguen su propia escala.
+
+Se mide el máximo absoluto de las muestras de ambos canales. Las entradas de micrófono (tras el procesamiento de voz), capturadora, archivos y escritorio se leen antes del volumen y del silencio. Una entrada puede avisar aunque esté fuera de programa. Música de fondo, TTS, intro y efectos se leen tras su volumen. Cada mezcla suma los envíos reales de su formato, incluido el programa retenido, antes de la protección existente. El rojo indica que la señal alcanzó la escala completa en ese punto. No demuestra distorsión en el archivo final. Los indicadores solo aparecen en el editor y no ajustan el sonido.
+
+YouTube Music requiere capturar el audio de la pestaña o del escritorio. El enlace de metadatos por sí solo no entrega muestras. La captura del PC incluye todos los sonidos compartidos. Quedan fuera las escuchas privadas independientes, el volumen físico, las entradas externas de LIVE Studio y el audio tras codificar. Si una intro usa un bus exclusivo de grabación, se mide por separado. Sin AudioWorklet aparece **Sin medición**.
+
+Verificación local desde apps/broadcast con Node 24 y Playwright en PLAYWRIGHT_PATH. Ejecutar `node --test tests/audio-peaks.test.mjs tests/voice.test.mjs tests/direction.test.mjs tests/music-widget.test.mjs` (14 correctas), `node tests/audio-peaks-browser.mjs` y `node tests/quick-audio-browser.mjs`. Edge con perfil temporal comprobó persistencia, silencio, suma horizontal de dos señales de −4,4 dBFS (+1,6 dBFS), vertical independiente, ambas y programa retenido. En esta máquina el cálculo estéreo a 48 kHz consumió 0,45 ms por segundo por medidor en Node y la actualización estable de cinco filas en Edge unos 0,005 ms por ciclo a 10 Hz. Son micropruebas, sin transporte de mensajes ni repintado. Quedan pendientes las entradas físicas y la carga durante un directo real.
 
 ### Escuchar la PS5 en privado
 
@@ -180,19 +223,25 @@ La conexión empieza silenciada. Ajusta el volumen y pulsa **Mudo** para activar
 
 ### Ahora suena
 
+En **Acciones → Música y peticiones**, los botones **Pausar / Reanudar** y **Saltar canción** controlan la pestaña de YouTube Music vinculada, incluso sin un widget en escena. Requieren **MasterRec · Enfocar pestaña 1.8.8**. Tras actualizar, recarga la pestaña cuando puedas interrumpir la reproducción y reinicia Broadcast. El salto utiliza el botón Siguiente del reproductor. Si no está disponible, se desactiva. Los controles esperan la confirmación de la pestaña y no reintentan automáticamente. Al pausar se oculta la ficha en pantalla y se conservan las peticiones.
+
+La tarjeta dedica dos líneas al título y al artista junto a las barras animadas. Si falta el artista, centra el título en vertical. Los textos largos terminan en puntos suspensivos. Para ganar legibilidad en el teléfono, aumenta la altura del recuadro además del ancho.
+
 En **Fuentes → Añadir fuente → Ahora suena · YouTube Music**, elige el formato. En **Acciones → Ahora suena** introduce el título y el artista y pulsa **Mostrar**. Arrastra o redimensiona la tarjeta como cualquier fuente. **Quitar canción** limpia el rótulo. Solo se guarda su posición y visibilidad. No captura ni reproduce música.
 
 **YouTube Music en tu navegador habitual.** Broadcast usa su propio perfil. Puedes vincular la pestaña en otro perfil de Chrome o Edge con la misma [extensión de Multimedia](tab-extension/).
 
-1. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.8.0 o posterior. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Después del directo, recarga la pestaña de YouTube Music y Broadcast para activar los cambios.
+1. En el navegador de YouTube Music abre `chrome://extensions` o `edge://extensions`. Recarga **MasterRec · Enfocar pestaña** y comprueba que sea la versión 1.8.1 o posterior para controlar el volumen. Si todavía no la tienes, activa el modo de desarrollador y carga la carpeta `apps/broadcast/tab-extension` sin empaquetar. Después del directo, reinicia Broadcast y recarga la pestaña de YouTube Music para activar los cambios.
 2. En **Acciones → Ahora suena**, marca **Leer la pestaña de YouTube Music** y pulsa **Copiar código de Ahora suena**. Si se bloquea el portapapeles, copia el texto seleccionado. El código empieza por **MR-MUSIC-** y vence en 90 segundos.
 3. En la pestaña de YouTube Music abre **MasterRec · Multimedia y música**, pega el código y pulsa **Vincular esta pestaña**. Cada dos segundos se consultan títulos y artistas de la canción actual y hasta diez siguientes. No cambia el foco, no comparte audio y no necesita una captura de pantalla. La tarjeta se oculta en pausa. Espera el aviso **vínculo guardado**. Al reiniciar Broadcast se reactiva la lectura. Abre YouTube Music en el mismo perfil. Se reconoce el sitio, sin comprobar la cuenta ni la lista de reproducción. Si tienes varias pestañas, la primera que se reconecte aporta los metadatos. Desmarca la lectura para olvidar el vínculo.
 
 Puedes vincular en pausa. El lector se inicia al abrir la página y la extensión espera hasta diez segundos antes de indicar que no responde. Si ocurre, comprueba el acceso de la extensión a `music.youtube.com` y recarga esa pestaña. Si falla la conexión local, comprueba el acceso a `127.0.0.1`. Un código vencido o utilizado requiere copiar uno nuevo.
 
-Busca en la misma pestaña. Si falta temporalmente el lector o el título, **Reconectando** conserva la última tarjeta durante unos seis segundos y después la oculta. Broadcast espera hasta un minuto antes de pedir otro código. Una pausa explícita oculta la tarjeta en la siguiente lectura. La extensión reintenta fallos locales breves mientras siga vigente el enlace del servidor. El cierre de la pestaña o del servidor requiere volver a vincular.
+**Volumen de YouTube Music.** En **Ahora suena**, ajusta de 0 a 100 y suelta el control para aplicar el cambio. **Silenciar** conserva el nivel y **Activar sonido** recupera el sonido al nivel indicado. Los cambios hechos en el reproductor aparecen en la siguiente lectura, también en pausa. El ajuste afecta a la escucha de esa pestaña y a cualquier captura que ya la incluya. Por eso está separado de las ganancias por salida del mezclador. No añade capturas, permisos ni ajustes al proyecto y deja intacto el volumen de Windows.
 
-`node apps/broadcast/tests/tab-focus-browser.mjs` simula una búsqueda sin título durante más de ocho segundos, un segundo vídeo y un fallo de comunicación local. Usa perfiles temporales de Edge y no reproduce canciones reales.
+Busca en la misma pestaña. Si falta temporalmente el lector o el título, **Reconectando** conserva la última tarjeta durante unos seis segundos y después la oculta. Una pausa explícita oculta la tarjeta en la siguiente lectura. Los controles se deshabilitan al perder el vínculo, si no se identifica un único reproductor o si la extensión solo envía metadatos. Al recuperar un vínculo guardado se lee el nivel de la pestaña reconectada. Si se vinculó otra pestaña, pulsa **Vincular otra pestaña** para elegir la deseada.
+
+**Verificación de M16 desde la raíz** con Node 24 y Playwright local. Pasaron las 140 pruebas de `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/tab-focus-browser.mjs` y su variante `--background`. En perfiles temporales de Edge se comprobaron 0, 100, silencio y restauración, cambios desde ambos lados, otra pestaña y otro vídeo, cola de peticiones, cambio de tema, fallo local, recarga, cierre, reconexión y desvinculación. El ensayo en segundo plano respeta la pausa antispam entre mensajes del mismo autor. Queda comprobar en YouTube Music real que su interfaz refleja los cambios del elemento multimedia. Las pruebas usan un reproductor simulado sin canciones reales.
 
 Si ya usas [music-extension](music-extension/) en el mismo perfil que Broadcast, se conserva la lectura directa en el puerto 4790. No hace falta instalar ambas extensiones. Si cambia el reproductor o no se puede leer, usa el modo manual.
 
@@ -201,6 +250,7 @@ Verificación desde la raíz con `node apps/broadcast/tests/quick-audio-browser.
 - El **Mezclador** separa micrófono, capturadora, entradas físicas y archivos. El micrófono principal se activa al abrir Broadcast si el navegador tiene permiso, y puedes desactivarlo desde la barra superior. Los archivos de audio y video nuevos, la capturadora y las entradas físicas se oyen por defecto en el computador cuando están en la mezcla. El icono de altavoz controla la escucha local. El retorno del micrófono principal y de las capturas de pantalla o ventana empieza desactivado.
 - Si dos capas usan la misma entrada física, Broadcast la mezcla una sola vez por formato y una sola vez en la salida de audio local. El selector de pantalla solicita audio de la ventana o pestaña elegida para evitar recapturar la mezcla completa del equipo.
 - En **Soundboard**, añade un audio y ajusta volumen y bucle. **Reproducir** incorpora el sonido a la mezcla y al computador. **Escuchar en privado** solo lo envía a la salida de audio local. El icono de altavoz del soundboard controla la escucha de los efectos que se disparan al aire.
+- Cada sonido admite una reacción y un **Accesorio** opcionales. Conecta Avatar Capture por enlace directo y abre [Accesorios con efectos de sonido](../avatar-screen/README.md#accesorios-con-efectos-de-sonido) para consultar la duración, las pruebas y la cancelación.
 - En **+ Añadir sonido** o **Cambiar sonido**, elige uno de los últimos 32 efectos asignados, otro audio de la biblioteca o un archivo local. Cambiar conserva el atajo, el volumen, el bucle, el nombre personalizado y las referencias de las secuencias. El efecto anterior se detiene al confirmar el cambio y el nuevo espera a que lo dispares. Quitar un botón conserva el archivo.
 - Pulsa **Buscar en mi PC** para abrir el selector de Windows. Puedes explorar tus carpetas o pegar una ruta como `D:\Sonidos\Aplausos.wav` en **Nombre** y pulsar **Abrir**. Broadcast guarda una copia local del archivo elegido. Para reutilizarla, escribe parte del nombre en **Buscar en mi biblioteca** y pulsa el resultado. La búsqueda ignora mayúsculas y tildes.
 - Usa **Asignar atajo** para disparar sonidos desde otra ventana. Broadcast activa los atajos al asignarlos, los recupera al volver a abrir y permite pausarlos. Un atajo en bucle alterna entre iniciar y detener. Si Windows rechaza una combinación, el panel identifica el atajo afectado. **Detener sonidos** detiene los efectos y bucles del soundboard.
@@ -213,19 +263,38 @@ Prueba desde la raíz con `node --test apps/broadcast/tests/song-bars.test.mjs`.
 
 ## Peticiones musicales
 
-Para evitar teclear la cola, recarga **MasterRec · Enfocar pestaña 1.8.0** y la pestaña de YouTube Music. Vincula **Ahora suena**, abre la cola del reproductor y comprueba el rótulo **Sigue**. Si utilizas la extensión del mismo perfil, recarga **Ahora suena 1.1.0**. Se leen títulos y artistas de hasta diez filas posteriores a la canción seleccionada. La selección debe coincidir con el título actual. En pausa o sin una selección identificable se ocultan las próximas canciones.
+### Aprobar solicitudes del chat
 
-Añade **Peticiones musicales** y activa **Mostrar la cola de YouTube Music en pantalla**. La primera canción queda fija y las otras dos filas avanzan cada seis segundos. Al desmarcar se recuperan tus peticiones manuales. La cola vinculada no se guarda ni controla la reproducción.
+1. Recarga **MasterRec · Enfocar pestaña 1.8.8** desde la gestión de extensiones de Edge o Chrome y actualiza la pestaña de YouTube Music. Reinicia Broadcast y vincula esa pestaña en **Música y peticiones → YouTube Music**. Abre la cola del reproductor. No hace falta añadir fuentes a la escena.
+2. Para probar sin chat, escribe el título y, si quieres, el artista en **Peticiones → Nueva petición** y pulsa **Crear petición pendiente**. La prueba se guarda y usa la misma aprobación que un pedido del chat. Aprobarla puede modificar la cola real vinculada.
+3. En **Música y peticiones → Peticiones**, las nuevas solicitudes del chat se guardan como **Pendiente**. El widget musical no muestra esas filas. **Rechazar** las retira y admite deshacer. Las filas manuales y las guardadas por versiones anteriores mantienen su comportamiento.
+4. **Al aprobar** permite elegir entre añadir al final de la cola (por defecto) o reproducir a continuación. Esta segunda opción da prioridad a la última canción aceptada. No equivale a crear una playlist guardada. La extensión solo intenta la acción elegida. **Aprobar** envía el título al buscador de la pestaña vinculada. Si encuentra una única pista la intenta añadir directamente. Si hay varias, elige una de las coincidencias mostradas. Puedes ajustar la búsqueda antes de elegir. **Cancelar** conserva el pedido. La elección caduca a los dos minutos o si cambias la búsqueda en la pestaña.
+5. Con el reproductor vacío o al terminar la última pista, la extensión intenta iniciar directamente la versión aprobada. Si hay varias coincidencias, espera tu elección. Al confirmar la reproducción, muestra quién la pidió y retira la solicitud. Si la pestaña bloquea el inicio, la petición sigue pendiente y Broadcast muestra un aviso.
+6. Si ya hay música o una pausa manual, la extensión usa el menú para añadir la pista a la cola sin cambiar la reproducción. En el menú en inglés, **Play next** coloca la pista justo después de la actual y **Add to queue** la añade a la cola. Para confirmar **Reproducir a continuación**, Broadcast verifica que la pista aparezca inmediatamente después de la marcada como actual. Si figura en otra posición, avisa y mantiene la solicitud pendiente sin volver a enviarla. **Ahora suena** puede mostrar quién la pidió si coinciden título y artista. Tras confirmar la inserción, Broadcast vuelve a consultar el orden del reproductor.
 
-En **Fuentes → Añadir fuente → Peticiones musicales** selecciona el formato o ambos. En **Acciones → Peticiones musicales** escribe la canción y, si quieres, el artista y el nombre público del seguidor. Pulsa Enter o **Añadir a la cola**. El editor muestra hasta tres filas con desplazamiento. En pantalla queda fija la primera canción y las demás suben cada seis segundos si hay más de tres. Se oculta al vaciarse.
+Si la búsqueda automática falla, busca el mismo texto en la pestaña vinculada, deja los resultados abiertos y pulsa **Buscar** en Broadcast. La extensión puede leer esa página sin volver a enviar la consulta. El buscador y el menú dependen de la interfaz web de YouTube Music. Se reconocen acciones de añadir a la cola en español e inglés. La extensión busca los textos de las acciones visibles incluso si el menú no recibe el foco. Si no reconoce la acción o hay varias coincidencias, no pulsa ninguna. Si el clic no se confirma, el panel indica si la opción seguía visible. La extensión comprueba duplicados en las filas cargadas. Si la pestaña cambia, la cola no está disponible o falta confirmación, el pedido queda pendiente. Comprueba la cola antes de reintentar si hubo un fallo tras el envío. Quitar o terminar una fila confirmada en Broadcast solo cambia el widget. La cola del reproductor se administra en YouTube Music.
 
-Usa las flechas para ordenar. **Suena** fija un pedido arriba y **Terminada** lo retira. **Quitar** elimina un pendiente. Puedes deshacer el último cambio. Las marcas son manuales e independientes de YouTube Music y de **Ahora suena**. Las peticiones no inician audio.
+### Mostrar próximas canciones
 
-**Peticiones desde TikTok y Kick.** Con el chat conectado, escribe `-musica:cancion:"Nombre de la canción"`. Broadcast añade el título y el nombre público al final de la cola. Admite tildes y comillas tipográficas. Rechaza títulos vacíos, de más de 120 caracteres o sin comillas. No lee el comando automáticamente por voz. Para pausar la recepción, desmarca **Aceptar peticiones de TikTok y Kick** en **Acciones → Peticiones musicales**. La opción está activa por defecto y se guarda con el proyecto. Puedes gestionar la cola sin añadir la fuente a la escena. Si muestras la lista de YouTube Music, las peticiones se guardan aparte y puedes verlas al desmarcar esa vista. Los títulos y nombres pueden aparecer en pantalla en cuanto llegan si muestras la fuente de peticiones.
+Para ver las siguientes pistas, recarga **MasterRec · Enfocar pestaña 1.8.8** y la pestaña de YouTube Music. Vincula **Ahora suena**, abre la cola del reproductor y comprueba el rótulo **Sigue**. Si utilizas la extensión del mismo perfil, recarga **Ahora suena 1.1.0**. Se leen títulos y artistas de hasta diez filas posteriores a la canción seleccionada. La selección debe coincidir con el título actual. En pausa o sin una selección identificable se ocultan las próximas canciones.
+
+En **Acciones → Música y peticiones → En pantalla**, la presentación predeterminada es **Todo en Ahora suena**. El botón **Añadir Ahora suena a esta escena** completa los formatos activos. Si la escena ya tiene la lista independiente, se conserva su posición y se evita dibujarla dos veces cuando el reproductor está visible en esa salida.
+
+- **Siguiente real + peticiones aprobadas** muestra en **Sigue** la primera fila después de la pista activa, sea de una playlist, una recomendación o un pedido. Sin datos fiables, esa línea se oculta. **Peticiones extra** añade entre cero y tres solicitudes aprobadas (una por defecto), sin repetir la que ya figura en **Sigue**. El nombre personalizable corresponde a las peticiones.
+- **Solo cola de YouTube Music** sigue el orden de las filas del reproductor. **Solo peticiones aprobadas** filtra los pedidos. **Solo la canción actual** oculta ambas líneas.
+- **Dos widgets separados** permite colocar la lista en otra posición con **Añadir lista de peticiones a esta escena** o reutilizar la fuente existente. Puedes mantener la siguiente pista debajo de la actual u ocultarla.
+
+Cuando YouTube Music comunica que ha empezado una pista con el mismo título y artista que una solicitud confirmada, Broadcast retira el pedido del proyecto y conserva el nombre del solicitante mientras suena. La comprobación funciona con el panel cerrado y sin fuentes. Si faltan datos o se ha reproducido otra versión, revisa el pedido manualmente. Ni las solicitudes pendientes de aprobación ni las entradas manuales se retiran por coincidencia. La cola de YouTube Music es temporal y no se guarda en el proyecto.
+
+En **Peticiones → Nueva petición** puedes añadir una fila a la lista independiente manualmente, sin enviarla al reproductor. Usa las flechas para ordenar. **Suena** fija un pedido arriba y **Terminada** lo retira. **Quitar** elimina un pendiente. Puedes deshacer el último cambio. Las marcas son manuales e independientes de YouTube Music y de **Ahora suena**. Las peticiones no inician audio.
+
+**Peticiones desde TikTok y Kick.** Usa /musica:Mud, /music:Phill collins o /cancion:Till the bell tows, con comillas opcionales. Para el formato anterior, escribe `musica-cancion:"Nombre de la canción"`. El comando `-musica:cancion:"Nombre de la canción"` también funciona. Broadcast guarda el título y el nombre público entre las peticiones pendientes. Admite tildes y comillas tipográficas. Rechaza títulos vacíos, de más de 120 caracteres o sin comillas en el formato anterior. No lee el comando automáticamente por voz. Para pausar la recepción, desmarca **Aceptar peticiones de TikTok y Kick** en **Acciones → Música y peticiones → Peticiones**. La opción está activa por defecto y se guarda con el proyecto. Puedes gestionar la cola sin añadir la fuente a la escena. El TTS puede estar apagado. Broadcast procesa también los comentarios del titular del canal que entrega el origen. Las peticiones del chat quedan privadas hasta que se aprueban y se confirma su inserción.
+
+En **Peticiones** se muestra el número de pedido recibido en esta sesión, su origen y el último resultado. Una petición rechazada indica el motivo, como duplicado, recepción en pausa o título vacío. Si el número no cambia, revisa que aumenten los comentarios del origen elegido y que el mensaje empiece por el comando. El diagnóstico es temporal y no guarda nombres ni mensajes. Cambiar el origen interrumpe la conexión directa y detiene la lectura automática.
 
 La cola se guarda localmente con el proyecto y se comparte entre escenas que incluyan la fuente, incluso si un formato conserva una escena al aire. Cada salida mantiene su posición y visibilidad. Al reabrir, la primera canción sigue en la lista sin marcarse como activa.
 
-Verifica desde la raíz con `node --test apps/broadcast/tests/song-requests.test.mjs` y `node apps/broadcast/tests/workspace-browser.mjs`. Las pruebas usan datos ficticios y no comprueban el aspecto en una transmisión real.
+Verifica desde la raíz con Node 24 y Playwright en Edge. Ejecuta `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/music-routing-browser.mjs`, `node apps/broadcast/tests/music-menu-browser.mjs`, `node apps/broadcast/tests/tiktok-resume-browser.mjs`, `node apps/broadcast/tests/tts-antispam-browser.mjs` y `node apps/broadcast/tests/mobile-cards-browser.mjs`. Se usan perfiles temporales, eventos sintéticos y una página simulada de YouTube Music con la extensión real. No se comprueban la interfaz en producción, la entrega de comentarios por las plataformas reales ni las salidas físicas.
 
 ## Deshacer y rehacer
 
@@ -241,6 +310,32 @@ Usa **Importar PNG** para añadir un marco encima de la fuente o elígelo de la 
 
 Añade **Texto** y escribe hasta 280 caracteres. Enter separa líneas. El tamaño se ajusta al cuadro sin comprimir las letras. Para agrandar un título largo, dale más altura o acorta el mensaje. El texto se comparte entre formatos. Selecciona cada formato para elegir alineación y estilo por separado. **Solo contorno y texto** deja ver el juego detrás de las letras.
 
+## Neon Sign y control de capas
+
+En **Fuentes → Añadir fuente → Neon Sign** agrega tantos rótulos como necesites. Selecciona horizontal o vertical en **Composición de fuentes** para editar el texto, el aspecto y el encuadre de esa salida. En Avatar Studio hay dos rótulos en **Scene widgets** y se guardan con la escena del personaje. Si llegan por **Avatar Capture**, ya forman parte del vídeo. Broadcast solo crea otra fuente si la añades expresamente.
+
+Escribe hasta 100 caracteres en una línea. El texto se reduce para que quepa. Para conservar las proporciones originales, usa un cuadro de 10 × 3 en píxeles. Elige rosa neón, azul eléctrico, morado, rojo, blanco cálido o RGB animado. Cambiar el color activa el modo personalizado. Ajusta tipografía, grosor, brillo, marco, parpadeo y pulso suave. Apagar el rótulo conserva sus ajustes. Los servidores sirven el mismo módulo local `apps/neon-sign.mjs`, que guarda en caché hasta diez imágenes de tubos y resplandor. Cada aplicación arranca por separado.
+
+Con el enlace directo, **Avatar Control Center** permite mostrar cada gato y elegir la capa gráfica en **Voltear capa**. Horizontal y vertical son independientes. El estado se sincroniza con Avatar Studio y los controles se ocultan si el emisor no ofrece esa función.
+
+[Avatar Studio con y sin marco](../avatar-screen/comparativas/neon-avatar.png) · [Dos fuentes en Broadcast](../avatar-screen/comparativas/neon-broadcast.png) · [Vertical retenida](../avatar-screen/comparativas/neon-held.png)
+
+**Verificación de la sesión 11**. Desde la raíz con Node 24, Edge y PLAYWRIGHT_PATH apuntando a Playwright, se usaron perfiles temporales, datos sintéticos y WebRTC local. Pasaron 150 pruebas unitarias, la edición y recarga, los dos ejes de volteo, H, V, ambas salidas y la retención vertical. El borde exterior del lienzo de prueba de 800 × 240 tuvo alfa cero con 100 caracteres y grosor máximo. En intervalos de 20 s el receptor decodificó 29,99/30,04 fps en H/V sin rótulos y 30,03/29,98 con dos, uno con RGB y pulso. Cero fotogramas descartados. Quedan fuera de la medición la cámara física, la carga con juego y las emisiones a plataformas reales.
+
+```powershell
+node --test --test-reporter=dot apps/broadcast/tests/*.test.mjs apps/avatar-screen/accessories.test.mjs apps/avatar-screen/likes.test.mjs
+node apps/avatar-screen/preview.test.mjs
+node apps/avatar-screen/cats.test.mjs
+node apps/broadcast/tests/workspace-browser.mjs
+node apps/broadcast/tests/direction-browser.mjs
+node apps/broadcast/tests/avatar-browser.mjs
+$env:AVATAR_NEON='1'
+node apps/broadcast/tests/avatar-browser.mjs
+$env:PREVIEW_DIR='apps/avatar-screen/comparativas'
+node apps/broadcast/tests/neon-browser.mjs
+git diff --check
+```
+
 ## Cinta de noticias
 
 En **Fuentes → Añadir fuente**, busca un tipo, archivo o fuente de otra escena por nombre. Para **Cinta de noticias**, elige uno o ambos formatos. Escribe hasta 2.000 caracteres, con un mensaje por línea. El texto se publica tras 400 ms sin escribir o al pulsar **Publicar ahora**. Si dejas el campo vacío, la cinta queda en blanco. También puedes ocultarla con el ojo sin borrar los mensajes. En [Episodios](EPISODIOS.md) puedes preparar mensajes y estilos por segmento.
@@ -254,7 +349,7 @@ En **Audio · Yo y público**, la fila **Yo** controla los audífonos. **Públic
 ### Vincular Kick directamente
 
 1. En Chrome o Edge abre la página de extensiones. Recarga la extensión local de la carpeta `apps/broadcast/tab-extension` o usa **Cargar descomprimida** si es la primera vez. Usa la versión 1.8.0 y recarga la pestaña del chat.
-2. Abre el chat emergente de tu canal en `https://kick.com/popout/canal/chat` y espera a que cargue. En **Stream Tools → Encuesta por chat → Vincular Kick** o **Sonidos y música → Texto a voz → Kick** pulsa **Copiar nuevo código**. Pégalo en la extensión en la pestaña de Kick antes de 90 s. Cuando veas **vínculo guardado**, puedes cerrar el navegador o Broadcast y volver a abrirlos en cualquier orden. Carga el chat emergente del mismo canal en ese perfil. Cambiar de canal en la pestaña vinculada o pulsar **Desconectar y olvidar** requiere otro código.
+2. Abre el chat emergente de tu canal en `https://kick.com/popout/canal/chat` y espera a que cargue. En **Stream Tools → Encuesta por chat → Vincular Kick** o **Acciones rápidas → Texto a voz → Ajustes de voz y mensajes → Kick** pulsa **Copiar nuevo código**. Pégalo en la extensión en la pestaña de Kick antes de 90 s. Cuando veas **vínculo guardado**, puedes cerrar el navegador o Broadcast y volver a abrirlos en cualquier orden. Carga el chat emergente del mismo canal en ese perfil. Cambiar de canal en la pestaña vinculada o pulsar **Desconectar y olvidar** requiere otro código.
 3. Mantén la pestaña abierta al final del chat. Comprueba que un comentario nuevo aparezca en **Kick · Chat y encuestas** y en **Texto a voz**. Activa la lectura automática solo si quieres que los mensajes aptos suenen al aire. Evita duplicar Kick en Social Stream Ninja.
 4. Abre una encuesta con dos a seis opciones. Cada usuario puede votar una vez por plataforma escribiendo el número o `!voto 2`. Los votos se reciben con la voz desactivada y sin mostrar el widget de chat. Añade el widget de encuesta para mostrar los resultados en pantalla.
 
@@ -262,23 +357,67 @@ La extensión lee nombres y texto visibles y los entrega a Broadcast local. El i
 
 ## Texto a voz
 
-El widget **Chat combinado** solo hace falta si quieres mostrar mensajes en pantalla. Puedes usar la voz sin añadirlo. En **Sonidos y música → Texto a voz → Voz**, elige **Clásica** o **Clara** (voces robóticas de eSpeak NG en español latino) o **Ald** (español de México). Prueba **Escuchar en privado** con «Sí», «Hi» y «Host prueba». La selección queda en el perfil. La voz Clásica se selecciona inicialmente si está disponible. Las palabras cortas aisladas se articulan más despacio. Un diccionario adapta términos del chat como «hi», «host», «stream» y «raid» al habla en español sin cambiar el texto en pantalla. Otros anglicismos pueden requerir escribir su pronunciación.
+Broadcast empieza en **Manual**. Al conectar TikTok, elige **Activar TTS** para abrir los ajustes en **Todos los aptos** con **Escuchar a la par** marcado. Los mensajes que pasen el filtro se leerán para ti y para el público. **Seguir sin voz** o Escape conserva la conexión sin lecturas automáticas. Una reconexión automática mantiene la elección. Una conexión manual nueva vuelve a preguntar.
 
-Para TikTok usa **Acciones → TikTok LIVE** y vincula la pestaña del directo con el código de la extensión. No hace falta Social Stream Ninja para esa ruta. **Sonidos y música → Texto a voz → TikTok LIVE · extensión MasterRec** lleva al mismo panel. **Probar panel** es una demostración visual y no genera voz.
+**Frases aprobadas** solo lee coincidencias como «Hola» o «Gracias», una cada 8 s como máximo. «Lectura manual» requiere pulsar **Leer al aire**. «Filtrado» bloquea la lectura. **Detener voz y vaciar cola** vuelve a Manual. **Probar en privado** permite comprobar la voz actual sin esperar un mensaje.
+
+En **Acciones rápidas → Texto a voz** elige el modo de lectura y la pausa. Desde ahí puedes detener la voz y vaciar la cola. Despliega **Ajustes de voz y mensajes** para cambiar la voz, ajustar velocidad y volumen, escribir una frase o revisar el historial. El botón **Ajustes de voz** de TikTok abre este mismo bloque lateral. La pausa se mide desde el final de la lectura anterior y se puede ajustar entre 2 y 20 segundos. Los perfiles con pausas inferiores pasan a 2 segundos.
+
+En **Añadir widget → Últimos mensajes leídos**, selecciona el widget y ajusta **Mensajes anteriores** por formato. **Ninguno** muestra solo el más reciente. Puedes añadir hasta cuatro anteriores. Por defecto aparece uno anterior. Las tarjetas mantienen el mismo ancho. Amplía la altura para dar espacio a más filas. Los mensajes cortos usan letra grande y los largos ocupan hasta dos líneas. Puedes ocultar **Chat combinado** sin interrumpir los comentarios ni la voz.
+
+Para verificar estos controles desde la raíz con Node 24, Edge y Playwright en `PLAYWRIGHT_PATH`, ejecuta `node apps/broadcast/tests/mobile-cards-browser.mjs`, `node apps/broadcast/tests/direct-avatar-browser.mjs` y `node apps/broadcast/tests/avatar-browser.mjs --controls-only`. Usan datos sintéticos y no verifican un teléfono físico ni un directo real.
+
+En **Ajustes de voz y mensajes → Límites de voz automática**, el perfil guarda cinco valores. Los predeterminados son 5 s entre admisiones del mismo autor, 10 lecturas en cualquier minuto, 3 comentarios en espera, 12 s de vigencia desde la recepción y 30 s para detectar repeticiones. **Frases aprobadas** también conserva su intervalo mínimo de 8 s y solo admite comentarios con la voz libre.
+
+Cada autor puede tener un comentario en espera. Broadcast usa la cuenta por plataforma cuando el proveedor la entrega y el nombre visible como respaldo. En una ráfaga se conserva el orden de los comentarios admitidos que sigan vigentes. La voz compara variantes con cambios de mayúsculas, tildes, signos, emojis o letras alargadas. Durante la ventana de repetición acepta saludos breves de autores distintos y omite la tercera copia de un mismo mensaje de cuatro palabras o más. También omite cadenas de seis caracteres iguales, palabras o frases cortas repetidas en exceso y pedidos musicales. Antes de sintetizar comprueba si el comentario aún se podrá leer a tiempo. Puedes seguir seleccionando mensajes en el historial según las reglas de moderación de siempre. Las lecturas manuales tienen prioridad en la cola y los agradecimientos conservan sus propios controles.
+
+Para verificar los filtros desde la raíz, ejecuta `node --test apps/broadcast/tests/tts-antispam.test.mjs` y `node apps/broadcast/tests/tts-antispam-browser.mjs` con Node 24, Playwright y Edge. El ensayo de navegador usa reloj y voz simulados, mensajes de TikTok y Kick, y revisa qué textos llegan a síntesis tras una ráfaga, una reconexión o una pausa. Las regresiones se comprueban con `chat-window-browser.mjs --voice`, `tab-focus-browser.mjs`, `tiktok-resume-browser.mjs`, `chat-requests-layout-browser.mjs`, `gifts-browser.mjs` y `direction-browser.mjs` en `apps/broadcast/tests`. Las pruebas usan perfiles temporales y datos sintéticos. Quedan fuera las plataformas en directo y los dispositivos de audio físicos.
+
+El widget **Chat combinado** solo hace falta si quieres mostrar mensajes en pantalla. Puedes usar la voz sin añadirlo. En **Acciones rápidas → Texto a voz → Ajustes de voz y mensajes → Voz**, elige **Clásica** o **Clara** (voces robóticas de eSpeak NG en español latino) o **Ald** (español de México). Prueba **Escuchar en privado** con «Sí», «Hi» y «Host prueba». La selección queda en el perfil. La voz Clásica se selecciona inicialmente si está disponible. Las palabras cortas aisladas se articulan más despacio. Un diccionario adapta términos del chat como «hi», «host», «stream» y «raid» al habla en español sin cambiar el texto en pantalla. Otros anglicismos pueden requerir escribir su pronunciación.
+
+En **TikTok → Chat y alertas** puedes recuperar el usuario guardado o probar un comentario en privado. La conexión directa no necesita Social Stream Ninja.
 
 El panel de voz conserva los últimos 30 mensajes del chat aunque esté cerrado. Indica cuáles requieren revisión manual y cuáles están filtrados. Puedes tener YouTube Music y TikTok vinculados a la vez. Recarga ambas pestañas tras actualizar la extensión y vuelve a vincularlas.
 
 **Leer al aire solo frases aprobadas** comienza desactivado y solo procesa mensajes nuevos. La lista exacta se muestra bajo la casilla. Si llega una coincidencia se pronuncia la frase predefinida sin nombre. Se admite una cada ocho segundos como máximo y se omiten las que llegan con la voz ocupada. El filtro de lectura manual bloquea algunos insultos, enlaces y datos de contacto, pero puede equivocarse. Revisa siempre el texto antes de pulsar **Leer al aire**. El filtro de voz no oculta texto en el widget. **Detener y vaciar** también desactiva la lectura automática. Si usas la ventana sin bordes, LIVE Studio necesita su propia entrada de audio. Evita capturar una misma señal dos veces.
 
-Abre **Sonidos y música → Texto a voz**. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. Cada mensaje conserva la voz y velocidad elegidas al añadirlo a la cola. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa, el volumen y la escucha local se guardan en el perfil. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
+Abre **Acciones rápidas → Texto a voz → Ajustes de voz y mensajes**. Puedes escribir una frase o pulsar **Leer al aire** junto a un mensaje del chat combinado. Cada mensaje conserva la voz y velocidad elegidas al añadirlo a la cola. La pausa se cuenta desde que termina una lectura. La velocidad, la pausa y el volumen se guardan en el perfil. La escucha local empieza marcada aunque la hubieras desactivado antes. **Escuchar en privado** reproduce el texto solo en el computador y **Detener y vaciar** corta la voz y limpia la cola.
 
 La voz Ald (español de México) se sintetiza en tu PC con [Piper](https://github.com/OHF-Voice/piper1-gpl) y se mezcla en las salidas horizontal y vertical. Para instalarla en otra copia de MasterRec, usa PowerShell con Python 3.10 de 64 bits y ejecuta `powershell -ExecutionPolicy Bypass -File "apps/broadcast/Install TTS.ps1"` desde la raíz del repositorio. La descarga inicial queda en `apps/broadcast/.tts`. Se puede consultar la atribución y la procedencia de la voz en la [ficha del modelo Ald](https://huggingface.co/rhasspy/piper-voices/blob/4a409e3/es/es_MX/ald/medium/MODEL_CARD).
 
+## Coin Jar
+
+En **Fuentes → Coin Jar** ajusta la meta común y elige **Por directo** o **General**. Ambos saldos se actualizan al recibir regalos por la conexión directa de TikTok, incluso con el frasco oculto. Cambiar de sala pone a cero el saldo del directo. Reconectar a la misma sala, recargar, cambiar de escena o añadir otra salida conserva los importes. **Reiniciar saldo…** pide confirmación y afecta solo al contador seleccionado.
+
+Elige horizontal o vertical para ajustar título, celebración, colores, tamaño y posición. La barra se llena hasta el 100 %. El total y el porcentaje entero pueden superar la meta. Hay un máximo de 24 monedas en caída. **Simular +100** y **Completar meta** muestran una prueba de cinco segundos en todas las salidas donde aparece el frasco, también al aire. La prueba termina si entra un regalo válido y nunca cambia el saldo.
+
+**Conecta TikTok → Conexión directa**. El frasco avisa en pantalla si falta la conexión o el catálogo. El panel indica cuántos regalos tienen precio. La meta inicial es de 50 monedas y se respetan las metas guardadas. Cada racha suma al cerrarse. Si el catálogo falla, se reintenta automáticamente y se acreditan los regalos pendientes cuando se conoce su precio. Se necesita identificador estable y cantidad válida. El coste en monedas no mide tus ingresos. Los saldos, la meta, el modo y las últimas 4096 claves de evento se guardan en el perfil local de Broadcast. Una repetición anterior a esa ventana podría volver a sumar. Consulta [el contrato de regalos](TIKTOK-GIFTS.md).
+
+Verificación M11 desde la raíz con Node 24, Edge y PLAYWRIGHT_PATH configurado. Pasaron las 138 pruebas de `node --test "apps/broadcast/tests/*.test.mjs"`, `node apps/broadcast/tests/coin-jar-browser.mjs` y `node apps/broadcast/tests/gifts-browser.mjs`. Se probaron H, V, ambas, programa vertical retenido, cambio de escena, recarga, reconexión, reinicio, ráfagas y recuperación del catálogo con datos sintéticos. La prueba del frasco guarda PNG en la carpeta temporal indicada al terminar. Queda pendiente contrastar precios en un LIVE real. Sin emisión pública ni hardware de captura.
+
+## Alertas de regalos
+
+En la fuente, abre **Sonido de regalos**. Elige silencio (predeterminado), campanilla o tu archivo de audio o MIDI de hasta 10 MB. Ajusta el volumen y usa **Escuchar en privado**. La configuración se comparte entre escenas y es independiente de la ruleta. Se reproducen los primeros 3,3 s o el tramo elegido al aparecer la tarjeta, una vez por regalo o racha, en los formatos que la muestran. La escucha local sigue el monitor de sonidos.
+
+En **Fuentes → Alertas de regalos**, elige ambos formatos o uno solo. Coloca la tarjeta y elige foto o iniciales en cada formato. Con las salidas detenidas, usa **Probar en privado** para simular un corazón, una racha de doce rosas, una caja, monedas o una estrella. La prueba no requiere una cuenta ni suma monedas.
+
+En las alertas de seguidores y regalos, **Bailarín en este formato** permite elegir pequeño, mediano (predeterminado), grande o desactivado. El personaje comparte los 5,5 segundos de la tarjeta. Ambos se ajustan al área de la fuente. Si el nombre queda pequeño, aumenta la altura del área o reduce el bailarín. Desactivarlo recupera las proporciones anteriores. Para ver el saludo de celebración usa **Probar alerta** en seguidores.
+
+El catálogo de [bailarines](web/alert-dancers.mjs) elige el personaje según el seguimiento o el nombre del regalo. Los regalos desconocidos usan el baile genérico. El precio en monedas de una rosa no cambia su tema. Los abonos tardíos de Coin Jar no generan otra tarjeta.
+
+![Seis ejemplos sintéticos de alertas](alert-dancers.png)
+
+Verificación M12 desde la raíz con Node 24 y Edge. Pasaron `node --test apps/broadcast/tests/*.test.mjs` (139 pruebas) y `node apps/broadcast/tests/NOMBRE.mjs` para `gifts-browser`, `workspace-browser` y `direction-browser`. Se comprobaron seis tarjetas simultáneas, límites en H y V, desactivación, fin, persistencia, salida doble, V retenida y grabación local. En tres segundos de ráfaga sintética, el intervalo p95 entre repintados de Edge fue de 16,8 ms. Queda sin medir la carga con juego y LIVE Studio en hardware real.
+
+Para recibir regalos elige **TikTok → Conexión directa**. En **Ajustes de voz**, marca **Agradecer regalos** para escuchar la prueba. Al aire también hace falta un modo de voz automática. La frase es fija, sin nombres. Las rachas se anuncian al cierre. Con mucha actividad se descartan avisos para dejar paso al chat. Las metas de regalos siguen siendo manuales.
+
 ## Alertas de seguidores
 
-Añade **Alertas de seguidores** como fuente. Elige **Ambos formatos** si quieres usarla en las dos salidas y cambia la posición desde **Composición de fuentes** en cada formato. En las propiedades de la fuente, elige Kick o TikTok y pulsa **Probar alerta** con las salidas detenidas.
+En conexión directa, el contador de seguidores registra nuevas altas desde la conexión, no el total de la cuenta. Los avisos entran en la misma fuente de seguidores y en las metas. Para anunciarlos activa **Acciones rápidas → Texto a voz → Ajustes de voz y mensajes → Anunciar nuevos seguidores** y un modo automático.
 
-Las alertas reales usan la conexión de **Chat combinado** de Social Stream Ninja. Para Kick, activa su captura WebSocket autenticada. Para TikTok, activa una fuente de LIVE que capture los seguimientos. La tarjeta muestra el nombre y el logo de la plataforma, y usa las iniciales si el evento no trae una foto que se pueda cargar. [Eventos de Social Stream Ninja](https://socialstream.ninja/docs/event-reference.html)
+Añade **Alertas de seguidores** como fuente. Elige **Ambos formatos** si quieres usarla en las dos salidas y cambia la posición desde **Composición de fuentes** en cada formato. En las propiedades de la fuente, elige Kick o TikTok y pulsa **Probar alerta** con las salidas detenidas. La muestra es privada, dura 5,5 s y usa la posición de cada formato en su escena. Las tarjetas reales comparten una cola y repiten un nombre de la misma plataforma como máximo una vez por minuto. Las tarjetas que esperan más de 45 s se descartan.
+
+La extensión vinculada a la pestaña web de TikTok LIVE puede activar la tarjeta si detecta un aviso de seguimiento compatible en el chat. **Texto a voz → Anunciar nuevos seguidores** controla la voz por separado. **Probar panel** no dispara una alerta real. También puedes usar **Chat combinado** de Social Stream Ninja. Evita conectar TikTok por las dos vías a la vez. Para Kick, activa su captura WebSocket autenticada. Para TikTok, activa una fuente de LIVE que capture los seguimientos. La tarjeta muestra el nombre y el logo de la plataforma, y usa las iniciales si el evento no trae una foto que se pueda cargar. [Eventos de Social Stream Ninja](https://socialstream.ninja/docs/event-reference.html)
 
 ## Stream Tools
 
@@ -358,11 +497,30 @@ La cámara puede funcionar junto a las salidas de grabación o transmisión de a
 
 Al grabar sin transmitir, Broadcast guarda el H.264 y AAC del navegador directamente en MKV cuando ese formato está disponible. Esto evita recodificar las grabaciones mientras la cámara está activa. Una salida que deja de producir video se cierra por separado.
 
+## Recortar un archivo de audio
+
+Pulsa **Recortar** junto al sonido. Arrastra los dos marcadores sobre la onda o escribe **Inicio** y **Fin** en segundos. Para conservar del segundo 12 al 18, escribe 12 y 18. Comprueba los seis segundos con **Escuchar en privado** y pulsa **Aplicar recorte**. La escucha va al dispositivo local y podría oírse en una captura de audio del escritorio. **Cancelar** o Escape descarta la edición.
+
+Para volver a editar, pulsa **Recortado**. Para quitar el recorte, usa **Restablecer audio completo** y aplica el cambio. Cada uso guarda sus propios límites. El archivo de biblioteca permanece intacto.
+
+- En **Sonidos y música** se ajusta cada botón del Soundboard y cada pista de la lista de escena. Al terminar el tramo, la lista avanza según sus ajustes. El bucle de un sonido repite la selección.
+- En **Mezclador**, busca la fila de la fuente de archivo de audio. En **Configurar escena**, elige la música de la intro, ajusta el tramo y guarda la escena.
+- En el editor de episodios puedes ajustar tanto la música del segmento como cada capa de tipo **Música**.
+- En **Ruleta**, **Regalos** y **Seguidores**, el botón aparece al elegir un archivo. Se conservan los primeros 3,3 s por defecto. Puedes elegir otro intervalo o usar el audio completo. El sintetizador MIDI de estos efectos admite hasta 120 s y 512 notas.
+
+Los tiempos de las pistas reproducidas por el navegador pueden variar ligeramente al buscar o repetir bajo carga. Los micrófonos, el audio del escritorio y los reproductores externos en directo carecen de un archivo local que recortar.
+
+Desde `apps/broadcast`, con Node 24, Edge y Playwright en `PLAYWRIGHT_PATH`, ejecuta `node tests/audio-trim-browser.mjs` para verificar los nueve puntos de edición, persistencia, escucha, arrastre, cancelación, restauración, bucle y avance con un WAV sintético. Para regresión usa `node --test tests/*.test.mjs`, `node tests/quick-audio-browser.mjs`, `node tests/direction-browser.mjs` y `node tests/episodes-browser.mjs`. Las pruebas locales no validan hardware de audio ni canales reales.
+
 ## Música de fondo
 
 En **Música de fondo**, cada escena guarda su lista, volumen, repetición y orden aleatorio. Puedes añadir varias pistas y marcar cuáles quieres incluir. El modo aleatorio recorre las pistas activas antes de repetir y **Repetir lista** permite continuar cuando termina el recorrido. Si la música está sonando al cambiar de escena, Broadcast inicia la lista de la nueva escena si tiene pistas activas. Una escena sin pistas activas queda sin música. Cuando un formato mantiene una escena anterior al aire, conserva el audio de esa escena. La escucha local sigue la escena seleccionada. TikTok LIVE Studio necesita su propia entrada de audio si ahí también quieres oírla.
 
 ## Chat combinado
+
+El widget ajusta el texto al ancho de cada salida y conserva los saltos de línea. Si el último mensaje supera la altura disponible, aparece una elipsis. Amplía la fuente para mostrar más líneas. El panel de mensajes conserva el texto para su revisión.
+
+**Verificación M02 y M03**. Desde la raíz con Node 24, Playwright y Edge, ejecuta `node --test apps/broadcast/tests/*.test.mjs`, `node apps/broadcast/tests/chat-requests-layout-browser.mjs` y `node apps/broadcast/tests/tiktok-resume-browser.mjs`. Con mensajes sintéticos, las filas cortas pasaron de 71 a 65 px en un widget de 640 × 400 y de 39 a 36 px en uno de 360 × 640. Los mensajes largos que antes se abreviaban y los de varias líneas se mostraron completos en esas muestras. Se verificaron pedidos repetidos, pausa y exclusión de voz automática sin emitir ni usar dispositivos físicos.
 
 **Chat compacto** limita cada formato a tres mensajes. Los paneles de chat, voz y cola musical tienen desplazamiento interno. Se descartan repeticiones por identificador y, cuando falta el identificador, por plataforma, nombre y texto durante doce segundos. Dos comentarios idénticos de la misma persona en ese intervalo pueden aparecer como uno. Usa una sola conexión de TikTok si también tienes Social Stream Ninja.
 

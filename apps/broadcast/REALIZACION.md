@@ -370,9 +370,20 @@ En el Ryzen 5 3400G con GTX 1660 SUPER y pantalla horizontal de 1920 × 1080, la
 
 Antes del programa, elige qué lectores usar. En cada sección vinculada pulsa **Conectar automáticamente** para abrir solo su página. Si Windows usa un perfil distinto, pulsa **Copiar enlace** y ábrelo en el perfil vinculado. No hace falta pulsar nada si el lector ya está conectado. Mantén el mismo perfil y puerto local de Broadcast. Con la extensión 1.8.0, vincula Kick y Ahora suena una vez y comprueba **vínculo guardado** en ambos. TikTok conserva el vínculo de 1.7.0. Al reiniciar, verifica un comentario nuevo de cada chat y el título del reproductor. La voz sigue en Manual. Para olvidar un solo lector, pulsa **Desconectar y olvidar** en su chat o desmarca **Leer la pestaña de YouTube Music**.
 
+Para ensayar **TikFinity Desktop** como fuente local de comentarios, selecciona la opción en TikTok LIVE y comprueba que aparece **TikFinity conectado**. Espera un comentario nuevo para validar la recepción. Elige el modo de voz y minimiza Chrome durante la lectura. Cambiar de proveedor vuelve a Manual. En modo TikFinity, los comentarios de TikTok por extensión o Social Stream Ninja quedan fuera de la cola y de las encuestas.
+
+### Verificación local M01–M03
+
+Con Node 24 pasaron `node --test apps/broadcast/tests/*.test.mjs apps/avatar-screen/*.test.mjs` y `node apps/broadcast/tests/NOMBRE.mjs` para `avatar-browser`, `tiktok-resume-browser`, `gifts-browser` y `chat-window-browser` (este último con `--voice`). Se usaron perfiles temporales, entradas sintéticas y salidas H, V, ambas y V retenida.
+
+- M01. En Edge con página local de prueba, el lanzador y `-Broadcast -ShowStudio` maximizaron el estudio. `-Broadcast` lo minimizó. Se reutilizó la ventana y se restauraron 800 × 600. Scroll a 1280 y 520 px. La captura dio 25,8 fps con pruebas simultáneas y 29,98/29,95 fps H/V al repetirla sola.
+- M02. Tres comandos enviados dos veces dejaron tres filas sin lectura ni reproducción. Se comprobaron pausa, cola vinculada y persistencia.
+- M03. En 640 × 360 y 320 × 570, las filas cortas pasaron de 71 a 65 y de 37 a 34 px. Los textos largos y multilínea de prueba conservaron palabras y emojis. Si el último mensaje supera el alto disponible se indican las líneas restantes con puntos suspensivos.
+- Quedan sin verificar Chrome, captura física y canales reales.
+
 ### Peticiones y filtro de voz
 
-En **Acciones → Peticiones musicales**, confirma que aceptas peticiones antes de mostrar la fuente. Un comentario de TikTok o Kick como `-musica:cancion:"Tema de prueba"` añade una fila con el nombre público. Comprueba **Quitar**, **Deshacer** y la pausa de peticiones. La lista vinculada de YouTube Music puede seguir visible mientras llegan pedidos. Para limitar el riesgo de lenguaje ofensivo, usa **Frases aprobadas** y deja desactivados los nombres. **Todos los aptos** usa un filtro que puede dejar pasar variantes nuevas.
+En **Acciones → Peticiones musicales**, confirma que aceptas peticiones. Un comentario de TikTok o Kick como `musica-cancion:"Tema de prueba"` añade una fila con el nombre público. Pulsa **Añadir widget a esta escena** para mostrar la cola en los formatos activos y comprueba que el botón queda desactivado cuando ya están cubiertos. Comprueba **Quitar**, **Deshacer** y la pausa de peticiones. La lista vinculada de YouTube Music puede seguir visible mientras llegan pedidos. Para limitar el riesgo de lenguaje ofensivo, usa **Frases aprobadas** y deja desactivados los nombres. **Todos los aptos** usa un filtro que puede dejar pasar variantes nuevas.
 
 ### Chat, voz, cola vinculada y pausas
 
@@ -466,6 +477,22 @@ Verificar con `node --test apps/broadcast/tests/video-profile.test.mjs` y `node 
 
 Con la PS5 real y entrega directa de texturas a NVIDIA se recibieron 1800 cuadros. Hubo dos intervalos de al menos 100 ms sin cambios en MasterRec y nueve en la vista previa de LIVE Studio. El receptor FFmpeg informó un error de lectura al terminar la conexión. El envío local no mide la codificación interna de TikTok ni el servicio remoto. La comparación entre partidas con distinto movimiento no permite atribuir una mejora al cambio de reloj.
 
+## Preparación de la grabación doble y entrada USB
+
+Con la ventana clásica lista y los dos formatos en **Grabar**, Broadcast prepara también el codificador horizontal. Abre la ventana y deja estabilizar la imagen antes del programa. Crear codificadores por hardware puede interrumpir temporalmente la entrega USB. La reserva consume una sesión adicional del codificador y memoria mientras está disponible. No graba audio ni vídeo antes de pulsar el botón. Si falta una reserva, se conserva el arranque habitual.
+
+Al detener, Broadcast vacía el codificador local y puede conservarlo para otra toma compatible. Cada archivo vuelve a empezar con una cabecera, un cuadro clave, reloj y pista de audio propios. Cerrar la ventana libera las reservas. Un cambio de resolución las invalida. Si Windows detecta la capturadora pero no permite abrirla, comprueba que LIVE Studio esté capturando la ventana de MasterRec y no tenga abierta también la entrada USB.
+
+En **Diagnóstico**, cada par de tiempos de pista expresa los ms entre lecturas y los ms entre las marcas de los cuadros recibidos. Una lectura tardía con marca cercana puede preceder a una ráfaga o un salto posterior. El timestamp que proporciona Chromium no identifica por sí solo un fallo de la consola o del dispositivo.
+
+Para repetir el ensayo físico, con USB2 Video libre, usa `node apps/broadcast/tests/ps5-window.mjs 20 --usb2-video --input-probe`. Reserva espacio para doce MKV temporales y mantén la misma escena. La sonda alterna tres veces consola sola, doble y doble con un tercer codificador de ensayo. Las series arrival, pts y used muestran FPS, p95, p99, máximo, número de cortes y repeticiones. Las tareas largas y los cortes se indican en ms desde cada fase. La prueba analiza los archivos tras las tomas. No abre LIVE Studio ni inicia transmisiones.
+
+### Aislar cortes espontáneos de entrada
+
+Con la ventana vertical abierta, **Ver registro** muestra los máximos de lectura y de separación entre marcas cuando alguno alcanza 100 ms. La entrada se escribe al resumir unos dos segundos de actividad. Los máximos pueden proceder de cuadros o pistas diferentes y se calculan al recibir el siguiente cuadro. Si deja de llegar vídeo definitivamente no se puede calcular ese último intervalo. El registro también indica cuándo acaba cada intento de preparar el grabador local WebCodecs y cuánto duró. Una reserva reutilizada no necesita otra preparación. Para ver el detalle por pista, usar **Diagnóstico**. El registro local no mide aperturas de codificadores de otras aplicaciones.
+
+Para las sondas de S03, cerrar antes las aplicaciones que usen USB2 Video. Desde la raíz, con Node 24 y Playwright, ejecutar por separado `node apps/broadcast/tests/usb-delivery.mjs dshow 90 --usb2-video`, `node apps/broadcast/tests/usb-delivery.mjs edge 90 --usb2-video` y `node apps/broadcast/tests/ps5-window.mjs 90 --usb2-video --input-only`. La primera mide paquetes sin decodificar, la segunda lee VideoFrame en una página aislada y la tercera añade Broadcast y la ventana clásica. Descartan tres segundos de preparación. No miden movimiento. Para ensayar la apertura del codificador ejecutar `node apps/broadcast/tests/ps5-window.mjs 10 --usb2-video --cold-encoder`. Alterna tres controles y tres preparaciones sobre negro sin grabar. Evitar estas pruebas durante un directo.
+
 ## Diagnóstico de congelaciones
 
 Abre **TikTok sin bordes** y **Diagnóstico → Medir 30 s**. En **Cadencia por tramo** se muestran intervalos en ms y cortes de al menos 100 ms. Marca **Ensayo con movimiento continuo conocido** solo si puedes garantizarlo durante toda la toma. El informe se descarga localmente con **Guardar informe**. Para revisar un MKV de una salida, clip o grabación local de LIVE Studio, analiza una copia una vez terminadas las tomas. El análisis usa hasta los primeros 120 s.
@@ -510,3 +537,15 @@ node apps/broadcast/tests/diagnostics-browser.mjs --gpu --clip
 ```
 
 La opción adicional `--hold` en modo `--window-only` deja la ventana de ensayo abierta 80 segundos antes de medir. La barra sintética sale del centro de la imagen una vez por recorrido. Para una comparación externa medir el cuadro completo y descartar pruebas con recorte central de esa barra. La simulación RTMP se limita a un receptor en la dirección de bucle local, sin iniciar un LIVE.
+
+### S03 · Serie automática de grabaciones locales
+
+Con Node 24, Playwright y Edge, ejecutar desde la raíz una sola serie a la vez.
+
+```powershell
+node apps/broadcast/tests/ps5-window.mjs 10 --dual-series --synthetic
+```
+
+Usa perfil temporal, cámara simulada con movimiento a 30 Hz y lienzo real de 1080 × 1920. En Edge sin interfaz se sustituye únicamente el ajuste Win32 de la ventana por un tamaño controlado. La primera doble detiene H y después V para detectar preparaciones innecesarias. Las dos siguientes paran juntas. Se comprueban los codificadores iniciales y su reutilización en el ensayo sintético. El lector informa FPS, p95, p99, máximo, cortes y repeticiones. Los MKV temporales se analizan en serie después de cerrar Edge. Las imágenes parecidas también pueden indicar quietud.
+
+Para validar físicamente, sustituir el comando por `node apps/broadcast/tests/ps5-window.mjs 90 --dual-series --usb2-video` con USB2 Video libre y movimiento continuo. Usa la PS5 centrada, sin micrófono ni proyecto habitual. Hay 90 s desde la apertura para seleccionar la ventana en la vista previa local de Studio si se quiere comprobar esa condición. Mantenerla fija durante las tres dobles. No emitir. El ensayo solo acepta grabación local AVC/PCM a 1080, con cero destinos. No utiliza la sonda WGC ni mide la recepción interna de Studio. La carpeta temporal impresa contiene las grabaciones, que deben tratarse como privadas.

@@ -294,7 +294,7 @@ export function createStreamTools({ save, recordEdit, configureChat, fire, sound
       challenges.activate(active);
       surprise.activate(active);
       noRepeat.checked = scene.streamTools.noRepeat !== false;
-      sound.activate(scene);
+      sound.configure(scene.streamTools);
       active.pollGraphic = undefined;
       for (const field of fields) field.value = scene.streamTools[field.name] ?? '';
       delay.value = scene.streamTools.wheelDelay ?? '5';

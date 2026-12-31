@@ -25,7 +25,12 @@ export function clipStandby(prepare) {
     const ready=!!entry.ready;
     return entry.pending.then(result=>result && {...result,ready});
   }
-  return {schedule,clear,take,get ready(){return !!slot?.ready;}};
+  function offer(canvas,recorder) {
+    if (slot || !recorder.rearm?.()) return false;
+    slot={width:canvas.width,height:canvas.height,ready:true,pending:Promise.resolve({canvas,recorder})};
+    return true;
+  }
+  return {schedule,clear,take,offer,get ready(){return !!slot?.ready;}};
 }
 
 export function intervalSummary(times,from,to) {

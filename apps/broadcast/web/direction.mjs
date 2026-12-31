@@ -1,3 +1,4 @@
+import { trackPeak } from './audio-peaks.mjs';
 import { createDesk } from './desk.mjs';
 import { resolveEntry } from './episodes.mjs';
 import { animations, clamp, composite, interpolateBox, participates, progress, smooth, titleCard, transitions, withMotion } from './motion.mjs';
@@ -231,12 +232,14 @@ export function createDirection({ scene, scenes, layouts, sources, ordered, visu
     const gain = context.createGain();
     gain.gain.value = slot.volume / 100;
     node.connect(gain);
+    const stopPeak = trackPeak(gain, slot.name || 'Secuencia');
     for (const layout of active().filter(affects)) gain.connect(layout.audioOutput);
     if (soundboard.serialize().monitor) gain.connect(context.destination);
     const ended = new Promise(resolve => {
       node.onended = () => {
         sounds.delete(node);
         node.disconnect();
+        stopPeak?.();
         gain.disconnect();
         resolve();
       };

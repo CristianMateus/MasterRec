@@ -297,7 +297,7 @@
               <label>Volumen<input type="range" id="wheel-volume" min="0" max="100" value="50"></label>
               <button id="wheel-listen">Probar en privado</button>
             </div>
-            <small>Suena al iniciar el giro durante un máximo de 3,3 segundos. El MIDI se reproduce con un sintetizador local.</small>
+            <small>Al girar suenan los primeros 3,3 segundos o el tramo elegido. El sintetizador local admite hasta 2 minutos de MIDI.</small>
             <p id="wheel-sound-status" role="status"></p>
           </details>
 
@@ -441,6 +441,16 @@
         <div class="sound-slot">
           <label>Nombre<input type="text" data-sound="name" maxlength="100"></label>
           <label>Reacción al reproducir<select data-sound="reaction"></select></label>
+          <div class="config">
+            <label>Accesorio<select data-sound="piece">
+              <option value="">Ninguno</option><option value="glasses">Gafas</option><option value="hat">Gorro de Santa</option>
+              <option value="beard">Barba de Santa</option><option value="horns">Cuernos</option><option value="wings">Alas</option>
+              <option value="halo">Aureola</option><option value="bruises">Moretones</option><option value="orbit">Ángeles en órbita</option>
+              <option value="angel">Angelito</option><option value="devil">Diablito</option>
+            </select></label>
+            <label>Duración (s)<input type="number" data-sound="seconds" min="0.1" max="60" step="0.1"></label>
+          </div>
+          <small data-sound="hint">La prueba muestra el accesorio solo en Avatar Studio.</small>
           <label>Volumen<input type="range" data-sound="volume" min="0" max="100"></label>
           <label class="check"><input type="checkbox" data-sound="loop"> Bucle</label>
           <div class="actions">
@@ -453,50 +463,6 @@
         </div>
       </template>
     </section>
-    <details class="panel audio-panel" id="tts">
-      <summary>Texto a voz</summary>
-      <label>Voz<select id="tts-voice" disabled>
-        <option value="classic">Clásica · Español latino (robótica)</option>
-        <option value="clara">Clara · Español latino (robótica femenina)</option>
-        <option value="ald">Ald · Español de México</option>
-      </select></label>
-      <div class="config">
-        <label>Velocidad (×)<input type="number" data-tts-setting="rate" min="0.65" max="1.5" step="0.05" value="1"></label>
-        <label>Pausa entre mensajes (s)<input type="number" data-tts-setting="pause" min="0" max="20" step="0.5" value="0.5"></label>
-        <label>Volumen<input type="range" data-tts-setting="volume" min="0" max="100" value="65"></label>
-        <label class="tts-monitor"><input type="checkbox" id="tts-monitor" checked> Escuchar a la par</label>
-      </div>
-      <form>
-        <label>Texto para leer<textarea rows="2" maxlength="250" required></textarea></label>
-        <div class="actions">
-          <button type="submit" value="public" disabled>Leer al aire</button>
-          <button type="submit" value="private" disabled>Escuchar en privado</button>
-          <button type="button" id="tts-stop" disabled>Detener y vaciar</button>
-        </div>
-      </form>
-      <p id="tts-status" role="status">Comprobando voz local…</p>
-      <h3>Chat combinado</h3>
-      <div class="actions">
-        <button type="button" id="tts-tiktok">TikTok LIVE · extensión MasterRec</button>
-        <button type="button" id="tts-kick">Kick · extensión MasterRec</button>
-        <button type="button" id="tts-chat-configure">Social Stream Ninja · opcional</button>
-      </div>
-      <small>Si ya vinculaste TikTok con la extensión, sus mensajes llegan aquí. Usa una sola conexión por plataforma.</small>
-      <label class="check"><input type="checkbox" id="tts-auto" disabled autocomplete="off">Leer al aire solo frases aprobadas</label>
-      <label class="check"><input type="checkbox" id="tts-all" disabled autocomplete="off">Leer al aire todos los mensajes aptos</label>
-      <fieldset>
-        <legend>Avisos de TikTok al aire</legend>
-        <label class="check"><input type="checkbox" id="tts-follow" disabled autocomplete="off">Anunciar nuevos seguidores</label>
-        <label class="check"><input type="checkbox" id="tts-join" disabled autocomplete="off">Dar la bienvenida al entrar</label>
-        <label class="check"><input type="checkbox" id="tts-names" disabled autocomplete="off">Incluir nombres filtrados en «Todos los aptos»</label>
-        <small>Con voz automática. En Frases aprobadas se omiten los nombres. Máximo un saludo cada 20 s y un aviso de seguidor cada 5 s.</small>
-      </fieldset>
-      <small>El filtro local puede equivocarse. Omite enlaces, usuarios y lenguaje ofensivo conocido. Si llegan muchos mensajes, se priorizan los 3 aptos más recientes. Las lecturas manuales tienen prioridad.</small>
-      <small id="tts-timing"></small>
-      <small id="tts-policy">El resto requiere revisión. Las frases aprobadas no incluyen nombres.</small>
-      <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
-      <ol id="tts-messages"></ol>
-    </details>
     <section class="panel audio-panel" aria-labelledby="music-title">
       <div class="row"><h2 id="music-title">Música de fondo</h2><button id="music-choose" type="button">Añadir pistas</button></div>
       <input id="music-file" type="file" accept="audio/*" multiple hidden>
@@ -585,6 +551,7 @@
         <button data-jump="sources-panel">Fuentes</button>
         <button data-jump="avatar-controls">Avatar</button>
         <button data-jump="preview-controls">Acciones</button>
+        <button data-jump="live-monitor" aria-controls="live-monitor">TikTok</button>
         <button data-jump="mixer-panel">Mezcla</button>
       </nav>
     <section class="panel" id="presenter" hidden>
@@ -603,8 +570,8 @@
       <div class="actions"><button id="ep-back">Anterior</button><button id="ep-pause">Pausar tiempo</button><button id="ep-next" class="ep-primary">Siguiente</button><button id="ep-close">Cerrar presentador</button><span role="status" id="ep-status"></span></div>
       <div class="actions" id="ep-recover" hidden></div>
     </section>
-    <section class="panel" id="preview-controls" aria-label="Realización junto a las vistas">
-      <h2>Acciones rápidas</h2>
+    <section class="panel" id="preview-controls" aria-labelledby="quick-title">
+      <h2 id="quick-title">Acciones rápidas</h2>
       <div class="live-buttons" id="quick-wheel">
         <button id="quick-settings" title="Editar la ruleta">Ruleta ⚙</button>
         <label id="quick-wheel-time">Ruleta tras el giro<select id="quick-wheel-delay"></select></label>
@@ -635,8 +602,68 @@
         <div id="goal-list"></div>
         <small id="goal-info" role="status"></small>
       </section>
-      <div class="live-buttons"><label>Voz del chat<select id="quick-voice" disabled autocomplete="off"><option value="off">Manual</option><option value="fixed">Frases aprobadas</option><option value="all">Todos los aptos</option></select></label>
-        <button type="button" id="quick-silence">Cortar voz y vaciar</button></div>
+      <section class="voice-controls" id="quick-tts" aria-label="Texto a voz">
+        <div class="live-buttons"><strong>Texto a voz</strong><small id="tts-status" role="status">Comprobando voz local…</small></div>
+        <div class="live-buttons">
+          <label>Voz del chat<select id="quick-voice" disabled autocomplete="off"><option value="off">Manual</option><option value="fixed">Frases aprobadas</option><option value="all">Todos los aptos</option></select></label>
+          <label>Pausa (s)<input data-tts-setting="pause" data-voice-pause type="number" min="2" max="20" step="0.5" value="2"></label>
+          <button type="button" id="quick-silence">Detener voz y vaciar cola</button>
+          <button type="button" id="quick-voice-test" disabled>Probar en privado</button>
+        </div>
+        <small id="quick-voice-hint"></small>
+        <details id="tts">
+          <summary>Ajustes de voz y mensajes</summary>
+          <label>Voz<select id="tts-voice" disabled>
+            <option value="classic">Clásica · Español latino (robótica)</option>
+            <option value="clara">Clara · Español latino (robótica femenina)</option>
+            <option value="ald">Ald · Español de México</option>
+          </select></label>
+          <div class="config">
+            <label>Velocidad (×)<input type="number" data-tts-setting="rate" min="0.65" max="1.5" step="0.05" value="1"></label>
+            <label>Volumen<input type="range" data-tts-setting="volume" min="0" max="100" value="65"></label>
+            <label class="tts-monitor"><input type="checkbox" id="tts-monitor" checked autocomplete="off"> Escuchar a la par</label>
+          </div>
+          <form>
+            <label>Texto para leer<textarea rows="2" maxlength="250" required></textarea></label>
+            <div class="actions">
+              <button type="submit" value="public" disabled>Leer al aire</button>
+              <button type="submit" value="private" disabled>Escuchar en privado</button>
+            </div>
+          </form>
+          <h3>Mensajes recientes</h3>
+          <div class="voice-history">
+            <p id="tts-empty">Los mensajes nuevos aparecen aquí cuando el chat esté conectado.</p>
+            <ol id="tts-messages" aria-label="Mensajes recientes"></ol>
+          </div>
+          <h3>Conexiones de chat</h3>
+          <div class="actions">
+            <button type="button" id="tts-tiktok">TikTok · conexión directa</button>
+            <button type="button" id="tts-kick">Kick · extensión MasterRec</button>
+            <button type="button" id="tts-chat-configure">Social Stream Ninja · opcional</button>
+          </div>
+          <fieldset>
+            <legend>Avisos de TikTok al aire</legend>
+            <label class="check"><input type="checkbox" id="tts-follow" disabled autocomplete="off">Anunciar nuevos seguidores</label>
+            <label class="check"><input type="checkbox" id="tts-gift" disabled autocomplete="off">Agradecer regalos · conexión directa</label>
+            <label class="check"><input type="checkbox" id="tts-join" disabled autocomplete="off">Dar la bienvenida al entrar</label>
+            <label class="check"><input type="checkbox" id="tts-names" disabled autocomplete="off">Incluir nombres filtrados en «Todos los aptos»</label>
+            <small>Con voz automática. En Frases aprobadas se omiten los nombres. Máximo un saludo cada 20 s y un aviso de seguidor cada 5 s.</small>
+          </fieldset>
+          <fieldset>
+            <legend>Límites de voz automática</legend>
+            <div class="config">
+              <label>Pausa por autor (s)<input type="number" data-tts-limit="cooldown"></label>
+              <label>Lecturas por minuto<input type="number" data-tts-limit="perMinute"></label>
+              <label>Comentarios en espera<input type="number" data-tts-limit="queue"></label>
+              <label>Caducidad (s)<input type="number" data-tts-limit="maxAge"></label>
+              <label>Ventana de repetición (s)<input type="number" data-tts-limit="duplicateWindow"></label>
+            </div>
+          </fieldset>
+          <small>El filtro local puede equivocarse. Omite enlaces, usuarios y lenguaje ofensivo conocido. Las lecturas manuales tienen prioridad.</small>
+          <small id="tts-timing"></small>
+          <small id="tts-policy">El resto requiere revisión. Las frases aprobadas no incluyen nombres.</small>
+        </details>
+      </section>
       <div class="live-buttons" id="quick-cues">
         <select id="quick-sequence" aria-label="Secuencia en directo"></select>
         <button id="quick-run">Ejecutar</button>
@@ -669,7 +696,37 @@
         <p id="kick-info" role="status">Desconectado</p>
         <ol id="kick-recent"></ol>
       </details>
-      <details id="live-monitor"><summary>TikTok LIVE · experimental</summary>
+      <details id="live-monitor"><summary>TikTok · Chat y alertas</summary>
+        <label>Origen del chat de TikTok
+          <select id="live-source" autocomplete="off">
+            <option value="extension">Extensión MasterRec</option>
+            <option value="direct" selected>Conexión directa · experimental</option>
+            <option value="tikfinity">TikFinity Desktop</option>
+          </select>
+        </label>
+        <div id="live-direct">
+          <p>Conexión directa · Chat, likes, seguidores y regalos con firma de Euler Stream.</p>
+          <div id="live-saved-row" class="live-buttons" hidden>
+            <select id="live-saved" aria-label="Mis usuarios de TikTok" autocomplete="off"></select>
+            <button type="button" id="live-forget">Olvidar</button>
+          </div>
+          <div class="live-buttons">
+            <input type="text" id="live-channel" placeholder="@usuario o enlace del LIVE" aria-label="Usuario o enlace de TikTok" autocomplete="off" spellcheck="false" maxlength="512" required>
+            <button type="button" id="live-direct-connect">Conectar</button>
+          </div>
+          <div class="live-buttons">
+            <button type="button" id="live-save">Guardar usuario</button>
+            <small id="live-saved-status" role="status"></small>
+          </div>
+          <p id="live-direct-status" role="status"></p>
+          <small id="live-direct-counts" hidden></small>
+          <small>Para transformar el avatar, activa «TikTok · Broadcast» y «Automatic · likes» en Avatar Studio.</small>
+          <p>Para mostrar regalos, añade «Alertas de regalos» en Fuentes. Puedes probarla sin conectar.</p>
+          <button type="button" id="live-voice-settings" aria-controls="tts">Ajustes de voz</button>
+          <button type="button" id="live-comment-test">Probar comentario en privado</button>
+        </div>
+        <p id="live-tikfinity-status" role="status" hidden></p>
+        <div id="live-extension" hidden>
         <p>Abre tu directo en www.tiktok.com/@usuario/live, silencia la pestaña y pega el código una vez en la extensión MasterRec 1.8. Al reabrir el mismo LIVE y Broadcast se recupera el vínculo. Desconectar lo borra. Para oír entradas y seguidores, activa los avisos en Texto a voz. Evita duplicar TikTok en Social Stream Ninja.</p>
         <small id="live-stats"></small>
         <button type="button" id="live-connect" disabled title="Vincula primero con un código">Conectar automáticamente</button>
@@ -680,6 +737,10 @@
         <button type="button" id="live-test">Probar panel</button>
         <input id="live-code" aria-label="Código de TikTok LIVE" readonly hidden>
         <p id="live-info" role="status">Desconectado</p>
+        <p id="live-activity"></p>
+        </div>
+        <button type="button" id="live-voice-test" disabled>Probar voz en privado</button>
+        <output id="live-voice-status"></output>
         <ol id="live-recent"></ol>
       </details>
       <details id="quick-audio" open>
@@ -693,25 +754,53 @@
         <small>La mezcla del público se usa en grabaciones y directos de Broadcast. Revisa las entradas de TikTok LIVE Studio por separado.</small>
       </details>
       <details id="song-requests">
-        <summary>Peticiones musicales (<span id="request-count">0</span>)</summary>
-        <label class="check"><input id="request-chat" type="checkbox" autocomplete="off" checked>Aceptar peticiones de TikTok y Kick</label>
-        <small>Escribe en el chat <code>-musica:cancion:"Nombre de la canción"</code>. Se añade a la cola sin reproducirla.</small>
-        <small id="request-chat-status" role="status"></small>
-        <label class="check"><input id="request-auto" type="checkbox" autocomplete="off">Mostrar la cola de YouTube Music en pantalla</label>
-        <small id="request-help" hidden></small>
-        <form id="request-form" autocomplete="off">
+        <summary>Música y peticiones <span id="request-count">0</span></summary>
+        <div class="music-current">
+          <span class="music-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <div><strong>Ahora suena</strong><p id="song-info" role="status">Sin canción</p><p id="song-next" hidden></p></div>
+        </div>
+        <div class="music-transport">
+          <button type="button" id="song-pause" disabled>Pausar</button>
+          <button type="button" id="song-skip" disabled>Saltar canción</button>
+        </div>
+        <small id="song-transport-status" role="status" hidden></small>
+        <div class="music-switch" role="group" aria-label="Panel de música">
+          <button type="button" aria-controls="music-orders" aria-pressed="true">Peticiones</button>
+          <button type="button" aria-controls="now-playing" aria-pressed="false">YouTube Music</button>
+          <button type="button" aria-controls="music-screen" aria-pressed="false">En pantalla</button>
+        </div>
+        <section id="music-orders">
+          <label class="check"><input id="request-chat" type="checkbox" autocomplete="off" checked>Aceptar peticiones de TikTok y Kick</label>
+          <label>Al aprobar<select id="request-placement" autocomplete="off">
+            <option value="end">Añadir al final de la cola</option>
+            <option value="next">Reproducir a continuación</option>
+          </select></label>
+          <small>Si el reproductor está vacío, la primera petición aprobada empieza a sonar. Se respeta la pausa manual.</small>
+          <small id="request-chat-status" role="status"></small>
+          <div id="request-review" hidden>
+          <strong id="request-review-title"></strong>
+          <label>Buscar en YouTube Music<input id="request-query" maxlength="120" autocomplete="off"></label>
+          <div class="row"><button type="button" id="request-search">Buscar</button>
+            <button type="button" id="request-cancel">Cancelar</button></div>
+          <small id="request-result" role="status"></small>
+          <div id="request-matches"></div>
+        </div>
+        <ol id="request-list"></ol>
+        <button type="button" id="request-undo" hidden>Deshacer último cambio</button>
+          <details id="music-create">
+            <summary>Nueva petición</summary>
+            <form id="request-form" autocomplete="off">
           <input id="request-title" aria-label="Canción solicitada" placeholder="Canción" required maxlength="120" pattern=".*\S.*">
           <input name="artist" aria-label="Artista solicitado" placeholder="Artista (opcional)" maxlength="80">
           <input name="fan" aria-label="Quién la pidió" placeholder="@seguidor (opcional)" maxlength="50">
-          <button type="submit" class="primary">Añadir a la cola</button>
+          <button type="submit" class="primary">Añadir solo a la lista independiente</button>
+          <button type="submit" id="request-local">Crear petición pendiente</button>
         </form>
-        <small id="request-manual">Hasta 3 filas en pantalla. La primera queda fija y el resto se desplaza. «Suena» marca la canción actual.</small>
-        <ol id="request-list"></ol>
-        <button type="button" id="request-undo" hidden>Deshacer último cambio</button>
-      </details>
-      <details id="now-playing" hidden>
-        <summary>Ahora suena · YouTube Music</summary>
-        <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
+          </details>
+          <small id="request-manual">Usa <code>/musica:Título</code>, <code>/music:Título</code> o <code>/cancion:Título</code>. Solo tú ves las pendientes.</small>
+        </section>
+        <section id="now-playing" hidden>
+          <label class="check"><input type="checkbox" id="song-auto" autocomplete="off">Leer la pestaña de YouTube Music</label>
         <div id="song-link" hidden>
           <small>Vincula una vez con MasterRec 1.8. Al volver a abrir YouTube Music en este perfil se reanudará la lectura. Desmarca para olvidar. Abre la cola en YouTube Music para leer los títulos y artistas siguientes.</small>
           <button type="button" id="song-connect" disabled title="Vincula primero con un código">Conectar automáticamente</button>
@@ -720,21 +809,50 @@
           <button type="button" id="song-pair">Copiar código de Ahora suena</button>
           <input id="song-code" readonly hidden aria-label="Código de Ahora suena" autocomplete="off">
           <small id="song-help" role="status"></small>
+          <label for="song-volume">Volumen de YouTube Music · <output id="song-level" for="song-volume">—</output></label>
+          <div class="row">
+            <input id="song-volume" type="range" min="0" max="100" disabled autocomplete="off">
+            <button type="button" id="song-mute" disabled>Silenciar</button>
+          </div>
         </div>
         <form id="song-form">
           <input id="song-title" placeholder="Título" aria-label="Título de canción" maxlength="120" required>
           <input id="song-artist" placeholder="Artista" aria-label="Artista" maxlength="100">
           <button>Mostrar</button>
         </form>
-        <p id="song-info" role="status">Sin canción</p>
-        <p id="song-next" hidden></p>
-        <label>Movimiento de las barras
+          <button type="button" id="song-clear">Quitar canción</button>
+        </section>
+        <section id="music-screen" hidden>
+          <label>Presentación<select id="song-layout" autocomplete="off">
+            <option value="combined">Todo en Ahora suena</option>
+            <option value="separate">Dos widgets separados</option>
+          </select></label>
+          <label>Debajo de Ahora suena<select id="song-content" autocomplete="off">
+            <option value="both">Siguiente real + peticiones aprobadas</option>
+            <option value="youtube">Solo cola de YouTube Music</option>
+            <option value="approved">Solo peticiones aprobadas</option>
+            <option value="none">Solo la canción actual</option>
+          </select></label>
+          <div class="music-fields" id="song-fields">
+            <label>Nombre de la cola<input id="song-caption" placeholder="Automático" maxlength="30" autocomplete="off"></label>
+            <label><span id="song-lines-label">Peticiones extra</span><select id="song-lines" autocomplete="off">
+              <option value="0">Ninguna</option><option value="1" selected>1 canción</option>
+              <option value="2">2 canciones</option><option value="3">3 canciones</option>
+            </select></label>
+          </div>
+          <small id="song-layout-help">«Sigue» respeta el orden real de YouTube Music, incluidas las recomendaciones. Las peticiones se retiran al empezar a sonar.</small>
+          <label>Movimiento de las barras
           <select id="song-meter" autocomplete="off">
             <option value="">Animación según el título</option>
             <option value="desktop">Audio del escritorio</option>
           </select>
         </label>
-        <button type="button" id="song-clear">Quitar canción</button>
+          <button id="request-widget" class="primary" type="button" disabled>Añadir Ahora suena a esta escena</button>
+          <small id="request-widget-status" role="status"></small>
+          <button id="request-separate" type="button" hidden>Añadir lista de peticiones a esta escena</button>
+          <small id="request-help" hidden></small>
+          <ol id="request-upcoming" hidden></ol>
+        </section>
       </details>
       <div id="quick-widgets"></div>
       <div class="live-buttons" id="quick-poll" hidden>
@@ -746,11 +864,66 @@
     <details class="panel" id="avatar-controls" open>
       <summary>Avatar Control Center</summary>
       <p id="avatar-status" role="status"></p>
+      <details id="avatar-plaza">
+        <summary>Plaza de visitantes</summary>
+        <small>Hasta 6 visitantes de TikTok directo caminan al pie de Avatar Capture con su foto o una cara genérica.</small>
+        <canvas id="plaza-sample" width="600" height="144" hidden aria-label="Demostración privada de visitantes"></canvas>
+        <div class="actions">
+          <button type="button" id="plaza-demo" aria-controls="plaza-sample" aria-expanded="false">Prueba privada</button>
+          <button type="button" id="plaza-clear">Vaciar</button>
+        </div>
+        <small>Mostrar en programa</small>
+        <div class="actions">
+          <label class="check"><input type="checkbox" id="plaza-v"> Vertical</label>
+          <label class="check"><input type="checkbox" id="plaza-h"> Horizontal</label>
+        </div>
+        <label class="check"><input type="checkbox" id="plaza-names"> Mostrar apodos filtrados</label>
+        <small id="plaza-status" role="status"></small>
+        <div class="actions">
+          <button type="button" id="plaza-edit-walk" aria-controls="plaza-walk-editor" aria-expanded="false">Editar zona de paseo</button>
+        </div>
+        <small id="plaza-walk-status" role="status"></small>
+        <section id="plaza-walk-editor" aria-label="Zona de paseo" hidden>
+          <p>Arrastra los extremos de la línea en la vista previa. Mueve el punto del centro para ajustar la altura.</p>
+          <div class="plaza-walk-fields">
+            <label>Inicio % <input type="number" id="plaza-walk-start" min="0" max="100" step="1"></label>
+            <label>Fin % <input type="number" id="plaza-walk-end" min="0" max="100" step="1"></label>
+            <label>Desde arriba % <input type="number" id="plaza-walk-floor" min="0" max="100" step="1"></label>
+          </div>
+          <fieldset>
+            <legend>Puntos de interacción</legend>
+            <p>Activa un punto y arrástralo sobre el mueble. Los cambios se aplican al formato actual.</p>
+            <div>
+              <label class="check"><input type="checkbox" id="plaza-walk-sofa"> Sofá · sentarse</label>
+              <div class="plaza-walk-fields" id="plaza-walk-sofa-fields" hidden>
+                <label>X sofá % <input type="number" id="plaza-walk-sofa-x" min="0" max="100" step="1"></label>
+                <label>Y sofá % <input type="number" id="plaza-walk-sofa-y" min="0" max="100" step="1"></label>
+              </div>
+            </div>
+            <div>
+              <label class="check"><input type="checkbox" id="plaza-walk-tv"> TV · asomarse</label>
+              <div class="plaza-walk-fields" id="plaza-walk-tv-fields" hidden>
+                <label>X TV % <input type="number" id="plaza-walk-tv-x" min="0" max="100" step="1"></label>
+                <label>Y TV % <input type="number" id="plaza-walk-tv-y" min="0" max="100" step="1"></label>
+              </div>
+            </div>
+          </fieldset>
+          <div class="actions">
+            <button type="button" id="plaza-walk-apply" class="primary">Aplicar</button>
+            <button type="button" id="plaza-walk-cancel">Cancelar</button>
+            <button type="button" id="plaza-walk-reset">Usar borde inferior</button>
+          </div>
+        </section>
+      </details>
       <label>Personaje<select id="avatar-character"></select></label>
       <div id="avatar-celestial" hidden>
         <label class="check"><input id="avatar-wings" type="checkbox"> Alas de ángel</label>
         <label class="check"><input id="avatar-halo" type="checkbox"> Aureola</label>
-        <div id="avatar-power" hidden>
+      </div>
+      <div id="avatar-power" hidden>
+          <strong>Transformaciones</strong>
+          <select id="avatar-sequence" aria-label="Secuencia de transformación" hidden></select>
+          <label class="check" hidden><input id="avatar-enabled" type="checkbox"> Activada</label>
           <small id="avatar-form">Super Saiyajin · Simulador local</small>
           <select id="avatar-mode" aria-label="Modo de transformación" hidden></select>
           <div id="avatar-likes" role="status"></div>
@@ -764,10 +937,18 @@
             <button type="button" data-power="transform">Transformar</button>
             <button type="button" data-power="reset">Reiniciar</button>
           </div>
-        </div>
       </div>
       <label class="check"><input id="avatar-keep" type="checkbox"> Mantener escena de Avatar Studio</label>
       <small id="avatar-owner"></small>
+      <div id="avatar-cats" hidden>
+        <label class="check"><input type="checkbox" id="avatar-cat"> Gato 1</label>
+        <label class="check"><input type="checkbox" id="avatar-cat2"> Gato 2</label>
+      </div>
+      <div id="avatar-flips" hidden>
+        <label>Voltear capa<select id="avatar-graphic"></select></label>
+        <label class="check"><input type="checkbox" id="avatar-flipX"> ↔ Horizontal</label>
+        <label class="check"><input type="checkbox" id="avatar-flipY"> ↕ Vertical</label>
+      </div>
       <label>Animación base<select id="avatar-base"></select></label>
       <label>Fondo de Avatar Studio<select id="avatar-background" disabled></select></label>
       <small>Una reacción breve vuelve a la base. El bucle ∞ continúa hasta pulsar Detener.</small>
@@ -817,11 +998,85 @@
           <button id="chat-configure" type="button">Configurar chat combinado</button>
           <p id="chat-source-status" role="status"></p>
         </div>
+        <div id="spoken-options" hidden>
+          <label>Mensajes anteriores<select id="spoken-history">
+            <option value="0">Ninguno · solo el último</option>
+            <option value="1" selected>1 anterior · 2 en total</option>
+            <option value="2">2 anteriores · 3 en total</option>
+            <option value="3">3 anteriores · 4 en total</option>
+            <option value="4">4 anteriores · 5 en total</option>
+          </select></label>
+        </div>
+        <div id="neon-options" hidden></div>
+        <div id="jar-options" hidden>
+          <label>Saldo compartido<select id="jar-mode"><option value="live">Por directo</option><option value="general">General</option></select></label>
+          <label>Meta en monedas<input id="jar-goal" type="number" min="1" max="9007199254740991" step="1"></label>
+          <p id="jar-connection" role="status">Conecta TikTok en Conexión directa para contar regalos.</p>
+          <p id="jar-status" role="status"></p>
+          <button type="button" id="jar-reset">Reiniciar saldo…</button>
+          <p>Diseño del formato seleccionado</p>
+          <label>Título<input id="jar-title" maxlength="36"></label>
+          <label>Celebración<input id="jar-success" maxlength="36"></label>
+          <label>Cristal y progreso<input type="color" id="jar-color"></label>
+          <label>Texto<input type="color" id="jar-ink"></label>
+          <p>Prueba visible en programa durante 5 s</p>
+          <button type="button" id="jar-sample">Simular +100</button>
+          <button type="button" id="jar-finish">Completar meta</button>
+        </div>
+        <div id="dancer-options" hidden>
+          <label>Bailarín en este formato
+            <select id="dancer-size">
+              <option value="0">Desactivado</option><option value="64">Pequeño</option>
+              <option value="96" selected>Mediano</option><option value="128">Grande</option>
+            </select>
+          </label>
+        </div>
+        <div id="gift-options" hidden>
+          <label class="check"><input type="checkbox" id="gift-initials">Usar iniciales en lugar de foto en este formato</label>
+          <label>Simular un regalo de Nora
+            <select id="gift-sample"><option value="1">Corazón ×1</option><option value="12">Racha de rosas ×12</option>
+              <option value="box">Caja de regalo</option><option value="coins">Monedas</option>
+              <option value="dance">Estrella · baile genérico</option>
+            </select>
+          </label>
+          <button type="button" id="gift-test">Probar en privado</button>
+          <button type="button" id="gift-voice">Ajustes de voz</button>
+          <p>Solo conexión directa. Activa «Agradecer regalos» y la voz automática para dar las gracias al aire. La prueba usa la escucha privada si marcas la casilla.</p>
+          <p id="gift-status" role="status"></p>
+          <fieldset>
+            <legend>Sonido de regalos · todas las escenas</legend>
+            <div class="config">
+              <label>Sonido<select id="gift-sound"><option value="off">Sin sonido</option><option value="chime">Campanilla</option><option value="file" disabled>Mi archivo</option></select></label>
+              <label>Volumen<input type="range" id="gift-volume" min="0" max="100" value="50"></label>
+            </div>
+            <input type="file" id="gift-sound-file" accept=".mid,.midi,.wav,.mp3,.ogg,.m4a,audio/*" hidden>
+            <div class="live-buttons">
+              <button type="button" id="gift-upload">Elegir MIDI o audio</button>
+              <button type="button" id="gift-listen">Escuchar en privado</button>
+            </div>
+            <small>Hasta 10 MB. Suenan los primeros 3,3 s o el tramo elegido. MIDI hasta 2 minutos.</small>
+            <p id="gift-sound-status" role="status"></p>
+          </fieldset>
+        </div>
         <div id="follower-options" hidden>
           <div class="config">
             <label>Plataforma de prueba<select id="follower-platform"><option value="kick">Kick</option><option value="tiktok">TikTok</option></select></label>
             <button id="follower-test" type="button">Probar alerta</button>
           </div>
+          <fieldset>
+            <legend>Sonido de seguidores · todas las escenas</legend>
+            <div class="config">
+              <label>Sonido<select id="follower-sound"><option value="off">Sin sonido</option><option value="chime">Campanilla</option><option value="file" disabled>Mi archivo</option></select></label>
+              <label>Volumen<input type="range" id="follower-volume" min="0" max="100" value="50"></label>
+            </div>
+            <input type="file" id="follower-sound-file" accept=".mid,.midi,.wav,.mp3,.ogg,.m4a,audio/*" hidden>
+            <div class="live-buttons">
+              <button type="button" id="follower-upload">Elegir MIDI o audio</button>
+              <button type="button" id="follower-listen">Escuchar en privado</button>
+            </div>
+            <small>Hasta 10 MB. Suenan los primeros 3,3 s o el tramo elegido. MIDI hasta 2 minutos.</small>
+            <p id="follower-sound-status" role="status"></p>
+          </fieldset>
           <button id="follower-configure" type="button">Configurar chat combinado</button>
           <p id="follower-status" role="status"></p>
         </div>
@@ -854,6 +1109,11 @@
     </aside>
     <section class="panel audio-panel" id="mixer-panel" aria-labelledby="mixer-title">
       <h2 id="mixer-title">Mezclador</h2>
+      <label class="row">Avisar desde
+        <input id="peak-limit" type="number" min="-60" max="-0.1" step="0.1" value="-3"> dBFS
+      </label>
+      <small>Entradas antes del volumen, incluso en mudo. Mezclas antes de la protección. Rojo desde 0 dBFS.</small>
+      <div id="audio-peaks"></div>
       <section class="voice" aria-label="Voz del micrófono principal">
         <div class="row"><strong>Micrófono principal</strong><span id="voice-db">Sin señal</span></div>
         <label><input type="checkbox" id="voice-auto" checked> Nivelar voz y reducir picos</label>
@@ -876,6 +1136,15 @@
       <div><p id="feedback" role="status"></p><p id="recordings"></p></div>
     </footer>
   </main>
+  <dialog id="live-tts-prompt" class="studio-question" aria-labelledby="live-tts-title" aria-describedby="live-tts-description">
+    <h2 id="live-tts-title">¿Activar la voz del chat?</h2>
+    <p id="live-tts-description">TikTok está conectado. Con «Todos los aptos», los mensajes que pasen el filtro se leerán para el público y también los escucharás tú.</p>
+    <div class="actions">
+      <button type="button" id="live-tts-skip" autofocus>Seguir sin voz</button>
+      <button type="button" id="live-tts-enable" class="primary" disabled>Activar TTS</button>
+    </div>
+  </dialog>
+
   <dialog id="manual-goal" aria-labelledby="manual-heading">
     <form id="manual-form">
       <h2 id="manual-heading">Objetivo manual</h2>
@@ -938,7 +1207,7 @@
   </dialog>
   <dialog id="chat-dialog" aria-labelledby="chat-title">
     <form method="dialog" class="row"><h2 id="chat-title">Chat combinado · Social Stream Ninja</h2><button value="close">Cerrar</button></form>
-    <p>Para TikTok puedes usar solo la extensión MasterRec. Cierra esta ventana y abre Acciones → TikTok LIVE. El estado de abajo corresponde a Social Stream Ninja.</p>
+    <p>Para conectar el chat de TikTok, cierra esta ventana y abre TikTok en la barra de herramientas. El estado de abajo corresponde a Social Stream Ninja.</p>
     <form id="chat-form">
       <label>Enlace del Dock o ID de sesión de Social Stream Ninja
         <input id="chat-session" type="password" maxlength="2048" spellcheck="false" autocomplete="off" required>
@@ -1035,11 +1304,15 @@
       <button type="button" data-add="text">Texto</button>
       <button type="button" data-add="social">Redes sociales · Usuario y logo</button>
       <button type="button" data-add="ticker">Cinta de noticias</button>
-      <button type="button" data-add="nowPlaying">Ahora suena · YouTube Music</button>
-      <button type="button" data-add="songRequests">Peticiones musicales</button>
+      <button type="button" data-add="nowPlaying">Música · Ahora suena y cola</button>
+      <button type="button" data-add="songRequests">Solo lista de peticiones</button>
       <button type="button" data-add="goals">Metas LIVE · TikTok</button>
       <button type="button" data-add="chat">Chat combinado</button>
+      <button type="button" data-add="spokenChat">Últimos mensajes leídos</button>
       <button type="button" data-add="followers">Alertas de seguidores</button>
+      <button type="button" data-add="neon">Neon Sign</button>
+      <button type="button" data-add="coinJar">Coin Jar</button>
+      <button type="button" data-add="giftAlerts">Alertas de regalos</button>
       <button type="button" data-add="poll">Encuesta por chat</button>
       <button type="button" data-add="wheel">Ruleta</button>
     </div>

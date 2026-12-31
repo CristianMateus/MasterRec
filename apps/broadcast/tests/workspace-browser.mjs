@@ -62,12 +62,16 @@ try {
   await p.mouse.move(after.x + after.width/2,after.y + after.height/2,{steps:6});
   await p.mouse.up();
   const topBefore = await frame.boundingBox();
+  const scroll = await p.evaluate(() => [scrollX, scrollY]);
   const relativeBox = () => frame.evaluate(el => [el.style.left,el.style.top,el.style.width,el.style.height]);
   const topPosition = await relativeBox();
   await p.locator('#sources .source').filter({hasText:'Banner'}).click();
+  // Selecting a row can scroll the viewport. Compare both layers at the same scroll offset.
+  await p.evaluate(([x,y]) => window.scrollTo(x,y), scroll);
   const bottomBefore = await frame.boundingBox();
   const x = bottomBefore.x + bottomBefore.width/2, y = bottomBefore.y + bottomBefore.height/2;
-  assert.ok(x>topBefore.x && x<topBefore.x+topBefore.width && y>topBefore.y && y<topBefore.y+topBefore.height);
+  assert.ok(x>topBefore.x && x<topBefore.x+topBefore.width && y>topBefore.y && y<topBefore.y+topBefore.height,
+    JSON.stringify({ topBefore, bottomBefore, after, topInitial }));
   await p.mouse.move(x,y);
   await p.mouse.down();
   await p.mouse.move(x+27,y+18,{steps:5});

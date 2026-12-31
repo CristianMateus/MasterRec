@@ -1,10 +1,12 @@
 import { createTicker } from './ticker.mjs';
+import { trimMedia } from './audio-trim.mjs';
 import { emptyCrop } from './transforms.mjs';
 
 export const kinds = {
   multimedia:'Imagen o video', presentation:'Presentación', capture:'Ventana o pestaña',
   text:'Texto', countdown:'Cuenta atrás', ticker:'Cinta de noticias', music:'Música', chat:'Chat',
-  poll:'Encuesta', wheel:'Ruleta', goals:'Metas', followers:'Seguidores',
+  coinJar:'Coin Jar',
+  poll:'Encuesta', wheel:'Ruleta', goals:'Metas', followers:'Seguidores', giftAlerts:'Alertas de regalos',
   social:'Redes sociales', nowPlaying:'Ahora suena', songRequests:'Peticiones'
 };
 export const formats = ['horizontal','vertical'];
@@ -114,9 +116,10 @@ export function createProgramContent({media,layouts,currentScene,volume,drawLaye
     layer.level = file.level ?? layer.defaultLevel;
     layer.index = index;
     layer.hidden = false;
+    if (layer.kind==='music') trimMedia(resource.media,file.trim,true);
     media.apply(layer,{key:file.key,fade:layer.transition==='fade',autoplay:true},resource);
     layer.changed = clock();
-    if (layer.media instanceof HTMLVideoElement) layer.media.loop = layer.kind==='music';
+    if (layer.media instanceof HTMLVideoElement && layer.kind!=='music') layer.media.loop = false;
     if (layer.kind==='music') {
       layer.media.addEventListener('playing',musicChanged);
       layer.media.addEventListener('pause',musicChanged);

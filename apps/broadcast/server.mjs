@@ -14,6 +14,7 @@ import { streamClock } from './stream-clock.mjs';
 import { launchApp } from './launch-app.mjs';
 import { createHotkeys } from './hotkeys.mjs';
 import { createTabFocus } from './tab-focus.mjs';
+import { channelName, streamTikTok } from './tiktok-direct.mjs';
 import { transformDestination, transformDestinations } from './destinations.mjs';
 import { offerAvatar, getAvatarAnswer } from './avatar-link.mjs';
 import { classifyOutputError, createBroadcastLog, streamPlatform } from './broadcast-log.mjs';
@@ -69,6 +70,7 @@ function openReader(url) {
   });
 }
 const tabFocus = createTabFocus(desktop ? openReader : undefined);
+let directChat;
 let synthesizing = false;
 const sizes = { horizontal: { 720: [1280, 720], 1080: [1920, 1080] }, vertical: { 720: [720, 1280], 1080: [1080, 1920] } };
 const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
@@ -103,6 +105,9 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/intro-playback.mjs': ['intro-playback.mjs', 'text/javascript'],
   '/potaje-news.mjs': ['potaje-news.mjs', 'text/javascript'],
   '/live-monitor.mjs': ['live-monitor.mjs', 'text/javascript'],
+  '/tikfinity-chat.mjs': ['tikfinity-chat.mjs', 'text/javascript'],
+  '/tiktok-chat.mjs': ['tiktok-chat.mjs', 'text/javascript'],
+  '/tiktok-comment.mjs': ['tiktok-comment.mjs', 'text/javascript'],
   '/surprise.mjs': ['surprise.mjs', 'text/javascript'],
   '/multimedia.mjs': ['multimedia.mjs', 'text/javascript'],
   '/tab-focus-client.mjs': ['tab-focus-client.mjs', 'text/javascript'],
@@ -113,11 +118,18 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/media-effects.mjs': ['media-effects.mjs', 'text/javascript'],
   '/stream-destinations.mjs': ['stream-destinations.mjs', 'text/javascript'],
   '/chat-widget.mjs': ['chat-widget.mjs', 'text/javascript'],
+  '/spoken-chat.mjs': ['spoken-chat.mjs', 'text/javascript'],
   '/chat-policy.mjs': ['chat-policy.mjs', 'text/javascript'],
+  '/automatic-chat-speech.mjs': ['automatic-chat-speech.mjs', 'text/javascript'],
+  '/neon-sign.mjs': ['../../neon-sign.mjs', 'text/javascript'],
+  '/coin-jar.mjs': ['coin-jar.mjs', 'text/javascript'],
+  '/alert-dancers.mjs': ['alert-dancers.mjs', 'text/javascript'],
   '/follower-alerts.mjs': ['follower-alerts.mjs', 'text/javascript'],
   '/wheel-midi.mjs': ['wheel-midi.mjs', 'text/javascript'],
   '/wheel-sound.mjs': ['wheel-sound.mjs', 'text/javascript'],
+  '/audio-peaks.mjs': ['audio-peaks.mjs', 'text/javascript'],
   '/audio-wave.mjs': ['audio-wave.mjs', 'text/javascript'],
+  '/audio-trim.mjs': ['audio-trim.mjs', 'text/javascript'],
   '/wheel-csv.mjs': ['wheel-csv.mjs', 'text/javascript'],
   '/alert-description.mjs': ['alert-description.mjs', 'text/javascript'],
   '/challenges.mjs': ['challenges.mjs', 'text/javascript'],
@@ -128,6 +140,8 @@ const assets = { '/': ['index.html', 'text/html'], '/studio.mjs': ['studio.mjs',
   '/gpu-window.mjs': ['gpu-window.mjs', 'text/javascript'],
   '/background-music.mjs': ['background-music.mjs', 'text/javascript'],
   '/avatar-link.mjs': ['avatar-link.mjs', 'text/javascript'],
+  '/avatar-plaza.mjs': ['avatar-plaza.mjs', 'text/javascript'],
+  '/plaza-editor.mjs': ['plaza-editor.mjs', 'text/javascript'],
   '/favicon.ico': ['../../../tools/windows/icons/Broadcast.ico', 'image/x-icon'] };
 // Keep the UI and its API on the same version while an older server is still running.
 const frontend = new Map(await Promise.all(Object.entries(assets).filter(([, [, mime]]) => mime.startsWith('text/'))
@@ -617,7 +631,7 @@ function openProjectorHost({ id, width, inset, border, direct }) {
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' wss://io.socialstream.ninja; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' wss://io.socialstream.ninja ws://localhost:21213; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'");
   try {
     if (req.headers.host !== host) throw new RequestError(403, 'Usa la dirección local de Broadcast.');
     const [route, query = ''] = req.url.split('?');
@@ -635,6 +649,11 @@ const server = createServer(async (req, res) => {
       const result = await tabFocus.extension(message, req.headers.origin, res);
       if (!res.destroyed) json(res, 200, result);
       return;
+    }
+    // Local server-to-server read. Never combine the direct room and a paired reader.
+    if (route === '/avatar-likes' && req.method === 'GET' &&
+        req.headers['x-masterrec-link'] === 'receiver' && !req.headers.origin) {
+      return json(res, 200, { ...(directChat ? directChat.avatarLikes() : tabFocus.avatarLikes()), kick: tabFocus.avatarKick() });
     }
     if (req.headers['x-masterrec-token'] !== token || (req.method === 'POST' && req.headers.origin !== origin)) throw new RequestError(403, 'Sesión local inválida.');
     if (route === '/api/diagnostics/gpu' && req.method === 'GET') return json(res,200,{load:gpuSample()});
@@ -696,11 +715,16 @@ const server = createServer(async (req, res) => {
     if (route==='/api/projector-sample' && req.method==='POST') {
       const sample=JSON.parse((await body(req,512)).toString());
       const tag={format:'vertical'};
-      if (['clip_before','clip_after','clip_ready','clip_cold','clip_stop','clip_failed'].includes(sample.event)) {
+      if (sample.event==='encoder_prepare') {
+        log.record('encoder_prepare',{format:sample.format,gap:sample.gap});
+      } else if (['clip_before','clip_after','clip_ready','clip_cold','clip_stop','clip_failed'].includes(sample.event)) {
         log.record(sample.event,{...tag,frames:sample.frames, fps:sample.fps, gap:sample.gap,pauses:sample.pauses});
       } else if (['scene','missing','blocked'].includes(sample.event)) log.record('projector_'+sample.event,tag);
       else if (Number.isFinite(sample.fps)) {
         log.record('projector_rate',{...tag,fps:sample.fps,gap:sample.gap,pauses:sample.pauses});
+        const {readMs,sourceMs}=sample.inputGaps??{};
+        if ([readMs,sourceMs].every(n=>Number.isSafeInteger(n) && n>=0) && Math.max(readMs,sourceMs)>=100)
+          log.record('input_gaps',{readMs,sourceMs});
         if (Number.isSafeInteger(sample.dropped) && sample.dropped>0) log.record('projector_drops',{...tag,dropped:sample.dropped});
         log.record(sample.native===true?'projector_gpu':'projector_paint',{...tag,fps:sample.paints});
         for (const fps of (Array.isArray(sample.inputs)?sample.inputs:[]).filter(Number.isFinite).slice(0,4))
@@ -722,8 +746,17 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    if (route === '/api/tiktok/chat' && req.method === 'POST') {
+      const name = channelName(JSON.parse((await body(req, 1024)).toString())?.channel);
+      if (!name) throw new RequestError(400, 'Usuario de TikTok inválido.');
+      if (directChat) throw new RequestError(409, 'Ya hay una conexión directa.');
+      if (res.destroyed) return;
+      directChat = streamTikTok(name, res);
+      res.once('close', () => { directChat = undefined; });
+      return;
+    }
     if (route === '/api/tab-focus' && req.method === 'POST') {
-      return json(res, 200, await tabFocus.studio(JSON.parse((await body(req, 512)).toString())));
+      return json(res, 200, await tabFocus.studio(JSON.parse((await body(req, 1024)).toString())));
     }
     if (req.method === 'GET' && route === '/api/info') return json(res, 200, { available, encoder, recordings, canLaunchApps: process.platform === 'win32' });
     if (req.method === 'POST' && route === '/api/follower-photo') {
@@ -931,6 +964,7 @@ async function shutdown() {
   stopGpu();
   if (projectorHost?.nativeId) projectorHost.kill();
   closeTts();
+  directChat?.();
   server.close();
   for (const session of sessions.values()) {
     if (session.active && !session.closing) log.record('stop_shutdown', { format: session.format });
@@ -981,10 +1015,10 @@ server.listen(port, '127.0.0.1', () => {
     const opener = spawn(browser || 'rundll32.exe', args, { detached: true, stdio: 'ignore', windowsHide: true });
     opener.on('error', () => {});
     opener.unref();
-    if (browser && process.env.MASTERREC_WINDOW_ICONS === '1') {
+    if (browser && (process.env.MASTERREC_WINDOW_GROUPS !== '0' || process.env.MASTERREC_WINDOW_ICONS === '1')) {
       const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const watcher = resolve(root, '../../tools/windows/Watch-MasterRecWindows.ps1');
-      const identity = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', watcher],
+      const identity = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', watcher, '-Application', 'Broadcast'],
         { detached: true, stdio: 'ignore', windowsHide: true });
       identity.on('error', error => console.error('Windows icons:', error.message));
       identity.unref();

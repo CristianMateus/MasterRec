@@ -95,7 +95,9 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
   function counters(data = {}) {
     if (kick) return;
     report(data);
-    const text = 'Espectadores · ' + (data.viewers ?? 'sin dato') + '   |   Likes · ' + (data.likes ?? 'sin dato');
+    const label = metric => data[metric] ?? (data[metric + 'Estimate'] !== undefined
+      ? '≈' + data[metric + 'Estimate'] + ' (estimación)' : 'sin dato');
+    const text = 'Espectadores · ' + label('viewers') + '   |   Likes · ' + label('likes');
     if (el('stats').textContent !== text) el('stats').textContent = text;
   }
   function disconnect(reason = 'Desconectado', forget = false) {
@@ -112,6 +114,7 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
     el('unlink').disabled = true;
     status.textContent = reason;
     recent.replaceChildren();
+    if (!kick) el('activity').textContent = '';
   }
   function show(text, target = recent) {
     const line = document.createElement('li');
@@ -132,7 +135,7 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
     current.waiting = false;
     buttons(current);
     if (current.binding && result && !result.ready) return restore(current);
-    if (result?.ok) counters(result.stats);
+    counters(result?.ok ? result.stats : undefined);
     if ((current.binding || current.connected || result?.ready) && (!result || (result.ready && !result.ok))) {
       current.connected = true;
       code.hidden = true;
@@ -142,7 +145,9 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
         return disconnect(service + ' no responde. Vuelve a vincular.');
       }
       status.textContent = 'Reconectando ' + service + '… Mantén abierta la pestaña del chat.';
-      timer = setTimeout(()=>poll(current), 750);
+      // The local server paces requests while a browser tab is linked.
+      if (result) void poll(current);
+      else timer = setTimeout(()=>poll(current), 750);
       return;
     }
     if (!result) {
@@ -161,6 +166,9 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
           const item = receive(event);
           if (!item) continue;
           current.count++;
+          if (item.follower) current.followers = (current.followers ?? 0) + 1;
+          else if (!item.join) current.comments = (current.comments ?? 0) + 1;
+          current.lastEvent = Date.now();
           show(item.name + ' · ' + (item.follower ? 'Nuevo seguidor' : item.join ? 'Se unió al LIVE' : item.message), batch);
         }
         if (batch.childElementCount) {
@@ -170,13 +178,20 @@ export function liveMonitor(request, receive, report, platform='tiktok') {
         const persistence = current.temporary ? ' · solo esta sesión' : current.binding ? ' · vínculo guardado' : '';
         const label = 'Pestaña conectada' + (result.background ? ' en segundo plano' : '') + ' · ' + current.count + ' eventos' + persistence + (!current.count ? ' · Esperando mensajes compatibles' : '');
         if (status.textContent !== label) status.textContent = label;
+        if (!kick) {
+          const summary = 'Comentarios · ' + (current.comments ?? 0) + ' | Seguidores · ' + (current.followers ?? 0) +
+            (current.lastEvent ? ' | Último evento · ' + new Date(current.lastEvent).toLocaleTimeString() :
+              ' | Si el chat ya se mueve, revisa el acceso al sitio, actualiza la pestaña y deja el chat al final.');
+          if (el('activity').textContent !== summary) el('activity').textContent = summary;
+        }
       } else {
         status.textContent = 'Sin respuesta de la pestaña…';
         if (++current.failures >= 3) return disconnect('Pestaña no disponible. Vuelve a vincular.');
       }
     }
-    // One outstanding request. Drain full batches before returning to the normal cadence.
-    timer = setTimeout(() => poll(current), result?.ok ? (result.events.length >= 12 ? 25 : 160) : 550);
+    // Let the local response trigger the next read even when Chromium delays page timers.
+    if (result?.ok) void poll(current);
+    else timer = setTimeout(() => poll(current), 550);
   }
   el('pair').onclick = async () => {
     disconnect('Creando código…',true);

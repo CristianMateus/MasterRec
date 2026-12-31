@@ -1,4 +1,5 @@
 import { confirmAction, requestName } from './dialogs.mjs';
+import { trimButton, trimMedia } from './audio-trim.mjs';
 import { kinds, newContent, contentAt, uid, validateBook, isMedia, countdown } from './episode-content.mjs';
 import { prepareImport, videoExtensions } from './local-video.mjs';
 import { drawSegmentTitle, titleFor } from './episodes.mjs';
@@ -33,7 +34,7 @@ const presets = {
 };
 const ref = asset => ({key:asset.id,name:asset.name});
 const cloneLayer = layer => ({...structuredClone(layer),id:uid()});
-const stageKeys = ['name','headline','detail','time','warning','priority','script','untimed','character','news','entry','caption','voice','banner','scene','content','omit','music','overlays','multimedia'];
+const stageKeys = ['name','headline','detail','time','warning','priority','script','untimed','character','news','entry','caption','voice','banner','scene','content','omit','music','musicTrim','overlays','multimedia'];
 const snapshot = item => structuredClone(Object.fromEntries(stageKeys.map(k=>[k,item[k]])));
 
 export function createEpisodeEditor({media,library,addMedia,request,drawLayer,liveSources,layers,currentScene,save}) {
@@ -206,6 +207,10 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       for (const a of library.values()) if (a.file && (layer.kind==='music'?a.type.startsWith('audio/'):/^(image|video)\//.test(a.type))) menu.add(new Option(a.name,a.id));
       menu.onchange=()=>{ if (menu.value) accept([library.get(menu.value)],layer.kind,layer); };
       panel.append(menu);
+      if (layer.kind==='music' && layer.files.length) {
+        const file=layer.files[0];
+        panel.append(trimButton(library.get(file.key)?.file,file.trim,value=>mutate(()=>{file.trim=value;})));
+      }
     }
     if (isMedia(layer.kind)) field('Volumen (%)',layer,'level',{min:0,max:100});
     if (layer.kind==='multimedia') {
@@ -329,6 +334,7 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
         positions.set(layer.id,pos);
         times.set(layer.id,performance.now());
         if (rehearsal && resource.media instanceof HTMLVideoElement) {
+          trimMedia(resource.media,layer.files?.[pos]?.trim ?? layer.trim,layer.kind==='music');
           resource.media.volume=clamp((layer.files?.[pos]?.level??layer.level??100)/100,0,1);
           resource.media.muted=!sound;
           resource.media.play().catch(()=>{});
@@ -356,7 +362,7 @@ export function createEpisodeEditor({media,library,addMedia,request,drawLayer,li
       if (layer.kind==='ticker') ticker.sync(layer,[layer],started);
       if (layer.files?.length) open(layer,layer.files[0].key);
     }
-    if (rehearsal && part.music && part.music!=='pause') open({id:'music',level:25},part.music);
+    if (rehearsal && part.music && part.music!=='pause') open({id:'music',level:25,trim:part.musicTrim},part.music);
     function jump(id,pos) {
       const layer=entries.find(c=>c.id===id);
       const key=layer?.files[pos]?.key;

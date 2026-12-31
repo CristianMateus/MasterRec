@@ -136,7 +136,7 @@ try {
   assert.equal(await p.inputValue('#entry-ms'), '450');
   await p.waitForFunction(() => {
     const item = JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.episodes?.[0];
-    return item && item.cursor === item.steps[1].id;
+    return item?.steps[1] && item.cursor === item.steps[1].id;
   });
   await p.reload();
   await p.waitForSelector('#scenes option', { state: 'attached' });
@@ -343,11 +343,12 @@ try {
   await p.click('#setup-nav [aria-controls="episodes"]');
   await p.click('#sources .source:text("Multimedia")');
   await p.click('.remove-widget');
-  if (await p.isVisible('.studio-question')) await p.click('.studio-question [data-cancel]');
+  await p.click('.studio-question[open] [data-cancel]');
+  await p.waitForSelector('.studio-question[open]', { state: 'detached' });
   assert.equal(await p.locator('.widget-tabs button').count(), 1);
   let warning;
   await p.click('.remove-widget');
-  warning=await p.textContent('.studio-question p');
+  warning=await p.textContent('.studio-question[open] p');
   await p.click('.studio-question [data-accept]');
   assert.match(warning, /2 segmentos/);
   await p.waitForFunction(() => {
@@ -459,6 +460,7 @@ try {
   await p.click('#ep-list button:last-child');
   await p.click('#ep-bulk-delete');
   await p.click('.studio-question [data-accept]');
+  await p.waitForFunction(() => document.querySelectorAll('#ep-list button').length === 1);
   assert.equal(await p.locator('#ep-list button').count(),1);
   await p.click('#ep-new');
   await p.click('#ep-widgets button:text("+ Multimedia Presenter")');
