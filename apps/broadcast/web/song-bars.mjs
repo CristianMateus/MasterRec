@@ -1,5 +1,62 @@
 const edges = [0, 1, 3, 8, 22, 64];
 
+export function createSongCard(fitText) {
+  const layouts = new Map();
+  return function draw(ctx, x, y, w, h, song, bars, lines = []) {
+    if (!song || w <= 0 || h <= 0) return;
+    const height = 88 + 32 * lines.length + (song.fan ? 26 : 0);
+    const unit = Math.min(w / 290, h / height);
+    const width = w / unit;
+    ctx.save();
+    try {
+      ctx.translate(x, y);
+      ctx.scale(unit, unit);
+      ctx.beginPath();
+      ctx.roundRect(0, 0, width, height, 16);
+      ctx.fillStyle = 'rgba(12,16,24,.96)';
+      ctx.fill();
+      ctx.fillStyle = '#ff617a';
+      for (let i = 0; i < bars.length; i++) ctx.fillRect(15 + i * 7, 44 - bars[i] / 2, 4, bars[i]);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const available = Math.floor(width - 76);
+      let labels = layouts.get(available);
+      if (!labels || labels.song.title !== song.title || labels.song.artist !== song.artist || labels.lines !== lines || labels.song.fan !== song.fan) {
+        ctx.font = '700 30px system-ui';
+        const title = fitText(ctx, song.title, available);
+        ctx.font = '500 24px system-ui';
+        const artist = fitText(ctx, song.artist, available);
+        ctx.font = '600 19px system-ui';
+        const fan = song.fan && fitText(ctx, 'Pidió ' + song.fan, available + 44);
+        labels = { song, title, artist, lines, fan, rows: lines.map(line => fitText(ctx,line,available + 44)) };
+        if (layouts.size >= 4) layouts.delete(layouts.keys().next().value);
+        layouts.set(available, labels);
+      }
+      ctx.font = '700 30px system-ui';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(labels.title, 60, labels.artist ? 27 : 43);
+      if (labels.artist) {
+        ctx.font = '500 24px system-ui';
+        ctx.fillStyle = '#ffacba';
+        ctx.fillText(labels.artist, 60, 61);
+      }
+      if (labels.fan) {
+        ctx.font = '600 19px system-ui';
+        ctx.fillStyle = '#ffacba';
+        ctx.fillText(labels.fan, 16, 94);
+      }
+      if (labels.rows.length) {
+        ctx.fillStyle = '#ffffff30';
+        const top = labels.fan ? 110 : 84;
+        ctx.fillRect(16, top, width - 32, 1);
+        ctx.font = '600 19px system-ui';
+        ctx.fillStyle = '#d9dfeb';
+        for (let i = 0; i < labels.rows.length; i++) ctx.fillText(labels.rows[i], 16, top + 17 + i * 32);
+      }
+    } finally { ctx.restore(); }
+  };
+}
+
 export function createSongBars() {
   const heights = new Float32Array(5).fill(6);
   const bins = new Uint8Array(128); // Mixer analysers use a 256-point FFT.

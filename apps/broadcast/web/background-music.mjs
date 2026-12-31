@@ -1,6 +1,8 @@
+import { trackPeak } from './audio-peaks.mjs';
 import { confirmAction } from './dialogs.mjs';
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
+import { trimButton, trimMedia } from './audio-trim.mjs';
 
 export function createBackgroundMusic({ library, getAudio, save, onPlayback = () => {} }) {
   const input = document.querySelector('#music-file');
@@ -91,18 +93,23 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         renderList();
         save();
       });
-      row.append(label, remove);
+      row.append(label, trimButton(asset?.file, item.trim, value => {
+        item.trim = value;
+        if (entry.track === item) trimMedia(entry.player, value, false, entry.advance);
+        save();
+      }), remove);
       return row;
     }));
   }
 
-  function setTrack(entry, id) {
+  function setTrack(entry, id, track = entry.scene.music.tracks.find(item => item.id === id)) {
     const { player } = entry;
     entry.revision++;
     entry.starting = false;
     player.pause();
     if (entry.url) URL.revokeObjectURL(entry.url);
     entry.trackId = id;
+    entry.track = track;
     entry.finished = false;
     entry.error = '';
     const asset = library.get(id);
@@ -110,6 +117,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
     if (entry.url) player.src = entry.url;
     else player.removeAttribute('src');
     player.load();
+    trimMedia(player, track?.trim, false, entry.advance);
     if (entry === active) renderList();
   }
 
@@ -142,7 +150,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         updatePlayback();
       });
     }
-    player.addEventListener('ended', () => {
+    entry.advance = () => {
       const id = nextTrack(entry);
       if (id) {
         setTrack(entry, id);
@@ -151,7 +159,8 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         entry.finished = true;
         render();
       }
-    });
+    };
+    player.addEventListener('ended', entry.advance);
     player.addEventListener('error', () => {
       entry.error = 'No se pudo reproducir la pista. Prueba con un archivo MP3, WAV u OGG.';
       render();
@@ -184,6 +193,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         entry.gain.gain.value = entry.scene.music.volume / 100;
         entry.source = audio.createMediaElementSource(entry.player);
         entry.source.connect(entry.gain);
+        entry.stopPeak = trackPeak(entry.gain, 'Música · ' + entry.scene.name);
       }
       connect(entry);
       await entry.player.play();
@@ -204,6 +214,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         entry.revision++;
         entry.player.pause();
         entry.source?.disconnect();
+        entry.stopPeak?.();
         entry.gain?.disconnect();
         if (entry.url) URL.revokeObjectURL(entry.url);
         entry.player.removeAttribute('src');
@@ -271,7 +282,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
   });
 
   return {
-    take(id) {
+    take(id, trim) {
       if (!active) return;
       if (id === 'pause') {
         active.revision++;
@@ -279,7 +290,7 @@ export function createBackgroundMusic({ library, getAudio, save, onPlayback = ()
         active.player.pause();
         render();
       } else if (library.get(id)?.type.startsWith('audio/')) {
-        setTrack(active,id);
+        setTrack(active,id,{trim});
         void play(active);
       }
     },

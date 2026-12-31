@@ -25,14 +25,15 @@ const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 export const platformIcon = type => Object.hasOwn(icons, type) ? icons[type] : ['#b9d0cb', null];
 
-function cleanText(value, limit, markup = false) {
+function cleanText(value, limit, markup = false, multiline = false) {
   if (typeof value !== 'string') return '';
   const text = markup ? value.slice(0, 8000).replace(/<[^>]*>/g, '').replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, code) => {
     if (!code.startsWith('#')) return Object.hasOwn(entities, code) ? entities[code] : whole;
     const point = code[1]?.toLowerCase() === 'x' ? Number.parseInt(code.slice(2), 16) : Number(code.slice(1));
     return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : '';
   }) : value.slice(0, 8000);
-  return text.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, limit);
+  const clean = line => line.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return (multiline ? text.split(/\r?\n/).map(clean).filter(Boolean).join('\n') : clean(text)).slice(0, limit);
 }
 
 function getSession(value) {
@@ -64,22 +65,23 @@ function readMessage(data) {
     const name = cleanText(item.chatname, 48);
     if (!name) return null;
     const id = typeof item.id === 'string' || typeof item.id === 'number' ? `${type}:${String(item.id).slice(0, 120)}` : null;
+    const photo = typeof item.chatimg === 'string' && item.chatimg.length <= 4096 ? item.chatimg : '';
     if (item.event) {
       if (!['kick', 'tiktok'].includes(type) || !['new_follower', 'followed', 'follow'].includes(item.event)) return null;
       const photo = typeof item.chatimg === 'string' && item.chatimg.length <= 56_000 ? item.chatimg : '';
       return { type, name, id, photo, follower: true };
     }
-    const message = cleanText(item.chatmessage, 250, item.textonly !== true);
+    const message = cleanText(item.chatmessage, 250, item.textonly !== true, true);
     if (!message) return null;
     const account = item.userid ?? item.userId ?? item.meta?.userId ?? item.username;
     const voter = typeof account === 'number' ? String(account) : cleanText(account, 120);
-    return { type, name, message, id, voter, time: Date.now() };
+    return { type, name, message, id, voter, photo, time: Date.now() };
   } catch { return null; }
 }
 
 export function fitText(context, text, max) {
   if (context.measureText(text).width <= max) return text;
-  const chars = Array.from(text);
+  const chars = Array.from(graphemes.segment(text), part => part.segment);
   let lo = 0;
   let hi = chars.length;
   while (lo < hi) {
@@ -90,21 +92,62 @@ export function fitText(context, text, max) {
   return chars.slice(0, lo).join('') + '…';
 }
 
-function paintRows(context, width, height, messages) {
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function messageLines(context, message, width) {
+  const lines = [];
+  for (const paragraph of message.split(/\r?\n/)) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const candidate = line ? line + ' ' + word : word;
+      if (context.measureText(candidate).width <= width) {
+        line = candidate;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = word;
+      if (context.measureText(word).width <= width) continue;
+      line = '';
+      for (const {segment} of graphemes.segment(word)) {
+        if (line && context.measureText(line + segment).width > width) {
+          lines.push(line);
+          line = '';
+        }
+        line += segment;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+export function paintRows(context, width, height, messages) {
   const size = Math.min(38, Math.max(13, Math.round(width / 22)));
-  const padding = size * .48;
-  const row = Math.ceil(size * 2.42);
-  const gap = Math.ceil(size * .24);
-  const count = Math.floor((height + gap) / (row + gap));
-  if (count < 1) return;
-  for (const [index, item] of messages.slice(-count).reverse().entries()) {
-    const top = height - row - index * (row + gap);
+  const padding = size * .32;
+  const gap = Math.ceil(size * .12);
+  const badge = size * 1.2;
+  const badgeX = width - padding - badge;
+  const maxText = badgeX - padding * 2;
+  const bodyFont = `500 ${size}px "Segoe UI", sans-serif`;
+  const step = size * 1.15;
+  const base = Math.ceil(size * 2.24);
+  if (maxText < size) return;
+  let bottom = height;
+  for (const item of messages.slice().reverse()) {
+    if (bottom < base) break;
+    context.font = bodyFont;
+    const lines = messageLines(context, item.message, maxText);
+    const capacity = 1 + Math.floor((bottom - base) / step);
+    if (lines.length > capacity) {
+      if (bottom < height) break;
+      lines.length = capacity;
+      lines[capacity - 1] = fitText(context, lines.at(-1) + '…', maxText);
+    }
+    const row = base + Math.ceil((lines.length - 1) * step);
+    const top = bottom - row;
+    bottom = top - gap;
     const [color, icon] = platformIcon(item.type);
     const iconSize = size * .73;
-    const badge = size * 1.2;
-    const badgeX = width - padding - badge;
-    const maxText = badgeX - padding * 2;
-    if (maxText < size) return;
     context.beginPath();
     context.roundRect(0, top, width, row, size * .43);
     context.fillStyle = '#111917eb';
@@ -113,10 +156,10 @@ function paintRows(context, width, height, messages) {
     context.textBaseline = 'middle';
     context.font = `700 ${Math.round(size * .78)}px "Segoe UI", sans-serif`;
     context.fillStyle = color;
-    context.fillText(fitText(context, item.name, maxText), padding, top + row * .31);
-    context.font = `500 ${size}px "Segoe UI", sans-serif`;
+    context.fillText(fitText(context, item.name, maxText), padding, top + base * .26);
+    context.font = bodyFont;
     context.fillStyle = '#f5faf8';
-    context.fillText(fitText(context, item.message, maxText), padding, top + row * .72);
+    lines.forEach((line, index) => context.fillText(line, padding, top + base * .70 + index * step));
 
     const badgeY = top + (row - badge) / 2;
     context.beginPath();
@@ -138,7 +181,7 @@ function paintRows(context, width, height, messages) {
   }
 }
 
-export function createChatWidget({ request, changed, messagesChanged, messageReceived, followerReceived, joinReceived, sessionChanged }) {
+export function createChatWidget({ request, changed, messagesChanged, messageReceived, messageRejected, followerReceived, joinReceived, sessionChanged, skipTikTok }) {
   const dialog = $('#chat-dialog');
   const form = $('#chat-form');
   const input = $('#chat-session');
@@ -185,7 +228,13 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     });
     client.addEventListener('message', event => {
       if (socket !== client) return;
-      const item = receive(readMessage(event.data));
+      const decoded = readMessage(event.data);
+      if (decoded) decoded.origin = 'Social Stream Ninja';
+      if (decoded?.type === 'tiktok' && skipTikTok(decoded)) {
+        messageRejected?.(decoded, 'otro origen de TikTok activo');
+        return;
+      }
+      const item = receive(decoded);
       if (!item) {
         if (!received) report('Llegan datos del servidor, pero aún no se ha reconocido ningún mensaje de chat.');
         return;
@@ -208,12 +257,12 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
     });
   }
 
-  function setSession(value) {
+  function setSession(value, restoring = false) {
     disconnect();
     session = value;
     gate.reset();
     messages = [];
-    sessionChanged();
+    if (!restoring) sessionChanged();
     messagesChanged(messages);
     cache.clear();
     delay = 1000;
@@ -260,9 +309,13 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
   let pendingList, rehearsal;
   function receive(item) {
     if (!item) return;
-    if (item.follower) followerReceived(item);
-    else {
-      if (!gate.accept(item)) return;
+    if (item.follower) {
+      if (followerReceived(item) === false) return;
+    } else {
+      if (!gate.accept(item)) {
+        messageRejected?.(item, 'mensaje duplicado');
+        return;
+      }
       messages.push(item);
       if (messages.length > 30) messages.shift();
       // Speech and votes are immediate. Reconcile the operator list once per burst.
@@ -281,18 +334,24 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
       revision++;
       if (!items) cache.clear();
     },
-    live({name, message, follow, join}) {
+    live({name, message, follow, join, id, photo, room, senderId}, origin = 'extensión') {
       if (join && !follow) {
         const item = {type:'tiktok',name:cleanText(name,48),join:true};
         if (!item.name) return;
         joinReceived?.(item);
         return item;
       }
-      return receive(readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,
-        textonly:true,event:follow ? 'follow' : undefined})));
+      const item = readMessage(JSON.stringify({type:'tiktok',chatname:name,chatmessage:message,id,chatimg:photo,
+        textonly:true,event:follow ? 'follow' : undefined}));
+      if (item) item.origin = origin;
+      if (item?.follower && room) item.followKey = JSON.stringify([room, senderId || item.name]);
+      if (item && !item.follower && senderId) item.senderId = senderId;
+      return receive(item);
     },
     kick({name,message}) {
-      return receive(readMessage(JSON.stringify({type:'kick',chatname:name,chatmessage:message,textonly:true})));
+      const item = readMessage(JSON.stringify({type:'kick',chatname:name,chatmessage:message,textonly:true}));
+      if (item) item.origin = 'extensión';
+      return receive(item);
     },
     open() { if (!dialog.open) dialog.showModal(); },
     serialize: () => encrypted,
@@ -302,7 +361,7 @@ export function createChatWidget({ request, changed, messagesChanged, messageRec
       encrypted = value;
       try {
         const result = await request('chat/unprotect', 'POST', { value });
-        if (previous === version) setSession(getSession(result.value));
+        if (previous === version) setSession(getSession(result.value), true);
       } catch {
         if (previous === version) report('No se pudo recuperar la sesión guardada. Pega el enlace de nuevo.');
       }

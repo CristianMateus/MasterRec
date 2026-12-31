@@ -26,12 +26,12 @@ function drop(key) {
     void chrome.tabs.update(item.tabId,{autoDiscardable:true}).catch(()=>{});
 }
 
-async function readLive(item,key) {
+async function readLive(item,key,chatProbe) {
   // A frozen tab must not block the worker past Broadcast's 2 s request deadline.
   let timer;
   try {
     return await Promise.race([
-      chrome.tabs.sendMessage(item.tabId,key ? {readLive:key,room:item.room,expires:Date.now()+1400} : 'live-ready',
+      chrome.tabs.sendMessage(item.tabId,key ? {readLive:key,room:item.room,expires:Date.now()+1400,chatProbe} : 'live-ready',
         {frameId:0}).catch(()=>null),
       new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);})
     ]);
@@ -71,18 +71,27 @@ async function listen(port, group, signal) {
       for (const key of keys) if (!active.includes(key)) drop(key);
       if (active.length !== keys.length) await chrome.storage.session.set({ links: [...links] });
       else if (!requests?.length) await chrome.storage.session.get('links');
-      for (const { key, serial } of requests ?? []) {
+      for (const { key, serial, chatProbe, musicControl, musicJob } of requests ?? []) {
         const item = links.get(key);
         if (!item || signal.aborted) continue;
+        if (item.music && musicJob) {
+          // Keep polling metadata while the page resolves the search or verifies the insertion.
+          void chrome.tabs.sendMessage(item.tabId, {musicJob}, {frameId:0}).then(musicResult => {
+            if (!signal.aborted && links.get(key) === item)
+              return send(port, {action:'music-result', key, serial:musicJob.token, musicResult}, signal);
+          }).catch(() => {});
+          continue;
+        }
         if (item.tiktok || item.kick) {
           const data = item.kick ? await chrome.tabs.sendMessage(item.tabId,{readKick:key,room:item.room},{frameId:0}).catch(()=>null)
-            : await readLive(item,key);
+            : await readLive(item,key,chatProbe === true);
           if (signal.aborted || !links.has(key)) continue;
           await send(port, { action: 'ack', key, serial, ok: !!data && !data.wrongRoom, wrongRoom:data?.wrongRoom,
-            background:data?.background, events: data?.events, stats: data?.stats }, signal);
+            background:data?.background, events: data?.events, stats: data?.stats,
+            ...(item.tiktok && chatProbe === true && {chatProbe:data?.chatProbe}) }, signal);
         } else if (item.music) {
-          const data = await chrome.tabs.sendMessage(item.tabId, 'song', { frameId: 0 }).catch(() => null);
-          await send(port, { action: 'ack', key, serial, ok: !!data && !data.loading, song: data?.song }, signal);
+          const data = await chrome.tabs.sendMessage(item.tabId, musicControl ? {musicControl} : 'song', { frameId: 0 }).catch(() => null);
+          await send(port, { action: 'ack', key, serial, ok: !!data && !data.loading, song: data?.song, player:data?.player }, signal);
         } else {
           const ok = await focus(item.tabId).catch(() => false);
           await send(port, { action: 'ack', key, serial, ok }, signal);

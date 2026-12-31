@@ -20,7 +20,7 @@ PRONUNCIATION = {
 def speech_input(text, rate, classic=False):
     # Only change whole words for speech. Never rewrite chat or match inside handles.
     text = re.sub(r"[\x00-\x1f]", " ", text).strip()
-    text = re.sub(r"(?<![@\w])\w+", lambda m: PRONUNCIATION.get(m[0].casefold(), m[0]), text)
+    text = re.sub(r"@\w+(?:[.-]\w+)*|\w+", lambda m: PRONUNCIATION.get(m[0].casefold(), m[0]), text)
     words = re.findall(r"\w+", text)
     if len(words) == 1 and len(words[0]) <= 5:
         if text[-1] not in ".!?":

@@ -156,6 +156,29 @@ export class MixLimiter {
 }
 
 if (typeof AudioWorkletProcessor !== 'undefined') {
+  registerProcessor('masterrec-peak', class extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.peak = this.frames = 0;
+      // A short effect can finish between two reports.
+      this.port.onmessage = () => { if (this.peak) this.port.postMessage(this.peak); };
+    }
+    process(inputs) {
+      const channels = inputs[0];
+      let peak = this.peak;
+      for (let c = 0; c < channels.length; c++) {
+        const samples = channels[c];
+        for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+      }
+      this.peak = peak;
+      this.frames += channels[0]?.length ?? 0;
+      if (this.frames >= sampleRate / 20 || (!channels.length && peak)) {
+        if (peak) this.port.postMessage(peak);
+        this.frames = this.peak = 0;
+      }
+      return false;
+    }
+  });
   registerProcessor('masterrec-mix', class extends AudioWorkletProcessor {
     constructor() {
       super();

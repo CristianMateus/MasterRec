@@ -7,6 +7,8 @@ test('only complete TikTok and Kick music commands produce queue entries',()=>{
   const entry={title:'Sol y mar',artist:'',fan:'Luna'};
   assert.deepEqual(chatRequest(item),entry);
   assert.deepEqual(chatRequest({...item,type:'tiktok',message:'-Música: Canción: “Sol y mar”'}),entry);
+  assert.deepEqual(chatRequest({...item,type:'tiktok',message:'musica-cancion:"my name is mud"'}),
+    {title:'my name is mud',artist:'',fan:'Luna'});
   for (const message of ['-musica:cancion:"  "','-musica:cancion:"\u200b"', '-musica:cancion:Sol',
     'hola '+item.message,item.message+' texto',item.message+item.message,'-musica:cancion:"'+'x'.repeat(121)+'"'])
     assert.equal(chatRequest({...item,message}),undefined);
@@ -46,5 +48,19 @@ test('Drawing is repeatable across outputs, hides empty lists and shows overflow
     drawRequests(ctx, 0, 0, w, h, items, true, 0, false);
     assert.ok(labels.includes('+4 más') && labels.includes('▶') && labels.includes('Pidió @fan'));
     assert.deepEqual(labels.filter(text => text.startsWith('Tema')), items.slice(0, 3).map(item => item.title));
+  }
+});
+
+test('slash commands accept both platforms and optional quotes', () => {
+  for (const type of ['tiktok', 'kick']) {
+    const request = message => chatRequest({type, name:'Luna', message});
+    for (const [message, title] of [
+      ['/musica:Mud','Mud'], ['/music:Phill collins','Phill collins'],
+      ['/cancion:Till the bell tows','Till the bell tows'],
+      [' /MÚSICA : “ Sol   y mar ” ', 'Sol y mar'], ['/CANCIÓN: "Mud"', 'Mud'],
+      [' /  CANCIO\u0301N  :  Un   día  ', 'Un día'], ['/ MUSIC : "A B"', 'A B']
+    ]) assert.deepEqual(request(message), {title, artist:'', fan:'Luna'});
+    for (const message of ['/music: ', '/musica:""', '/cancion: “ ”', '/music:\u200b',
+      '/music:"Mud', '/music:"Mud" extra', '/music:'+'a'.repeat(121)]) assert.equal(request(message), undefined);
   }
 });

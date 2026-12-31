@@ -1,0 +1,7 @@
+{
+  "name": "masterrec-broadcast",
+  "private": true,
+  "optionalDependencies": {
+    "tiktok-live-connector": "2.6.0"
+  }
+}
