@@ -84,7 +84,7 @@ try {
         const rect = avatar ? plazaPicture(avatar.box, canvas, avatar.source.media) : null;
         const fillText = ctx.fillText.bind(ctx);
         ctx.fillText = (text, x, y, ...rest) => {
-          if (text === 'Nora' && rect) {
+          if (['Nora', 'Luna', 'Teo'].includes(text) && rect) {
             const point = ctx.getTransform().transformPoint({ x, y });
             labels.push({
               x: (100 * point.x / canvas.width - rect.x) / rect.w,
@@ -175,7 +175,27 @@ try {
   });
   assert.ok(pixelsUnchanged, 'Opening or closing the editor must leave the clean canvas unchanged');
   assert.equal(await guide.count(), 1, 'The guide exists as a separate DOM overlay');
+  await page.click('#plaza-rehearse');
+  await page.waitForFunction(() => {
+    const sample = document.querySelector('.plaza-rehearsal');
+    return sample && !sample.hidden && sample.getContext('2d').getImageData(0, 0, sample.width, sample.height).data.some(Boolean);
+  });
+  await page.check('#plaza-follow');
+  await page.check('#plaza-pets');
+  await guide.locator('[data-point="sofa"].linked').waitFor();
+  await guide.locator('[data-point="tv"].linked').waitFor();
+  await face.click('[aria-label="Añadir Gato 1"]');
+  await face.click('[aria-label="Añadir Cheems"]');
+  await guide.locator('[data-point="cat"].linked').waitFor();
+  await guide.locator('[data-point="cheems"].linked').waitFor();
+  await face.click('[aria-label="Quitar TV retro"]');
+  await guide.locator('[data-point="tv"]').waitFor({ state: 'hidden' });
+  await face.click('[aria-label="Añadir TV retro"]');
+  await guide.locator('[data-point="tv"].linked').waitFor();
+  assert.deepEqual(await settings(), { horizontal: h, vertical: v });
+  assert.deepEqual(await page.evaluate(() => window.walkFrame('vertical').labels), []);
   await page.click('#plaza-walk-cancel');
+  assert.equal(await page.locator('.plaza-rehearsal').count(), 0);
 
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('masterrec-broadcast-project'))?.scenes.some(scene =>
     scene.layers.some(layer => layer.boxes?.horizontal?.plazaWalk?.floor === .75 &&

@@ -31,7 +31,7 @@ import { displayVideo, captureBitrate, programFps, framePeriod, previewStride, p
 import { addMedia, loadMedia, loadProject, saveProject, loadPreviousEpisodes } from './project-store.mjs';
 import { createSoundboard } from './soundboard.mjs';
 import { connectAvatar, createAvatarControls } from './avatar-link.mjs';
-import { createPlaza, normalizePlazaWalk } from './avatar-plaza.mjs';
+import { createPlaza, normalizePlazaWalk, resolveWalk } from './avatar-plaza.mjs';
 import { createPlazaEditor } from './plaza-editor.mjs';
 import { createStreamDestinations } from './stream-destinations.mjs';
 import { createChatWidget, fitText } from './chat-widget.mjs';
@@ -323,7 +323,8 @@ function plazaTarget() {
   const box = source?.boxes[format];
   const rect = box && plazaPicture(box, layout.canvas, source.media);
   if (!rect) return null;
-  return { key: plazaKey(scene, source) + ':' + format, format, canvas: layout.canvas, rect, walk: box.plazaWalk, box };
+  return { key: plazaKey(scene, source) + ':' + format, format, canvas: layout.canvas, rect, walk: box.plazaWalk, box,
+    anchors: avatarControls.anchors(source), raw: sourcePlacement(box, layout.canvas, source.media).raw };
 }
 
 const plazaEditor = createPlazaEditor({
@@ -353,7 +354,16 @@ function plazaPrograms() {
           !box?.visible || box.included === false) continue;
       if (!top || box.order >= top.box.order) top = { source, box };
     }
-    if (top?.box.plazaWalk) result[format] = { key: plazaKey(scene, top.source), walk: top.box.plazaWalk };
+    if (top?.box.plazaWalk) {
+      const { source, box } = top;
+      const sourceWalk = box.plazaWalk;
+      let walk = sourceWalk;
+      if (walk.follow || walk.pets) {
+        walk = resolveWalk(walk, avatarControls.anchors(source),
+          sourcePlacement(box, layout.canvas, source.media)?.raw, plazaPicture(box, layout.canvas, source.media));
+      }
+      result[format] = { key: plazaKey(scene, source), sourceWalk, walk };
+    }
   }
   return result;
 }
@@ -562,6 +572,7 @@ function playAlertSound(kind, sound) {
 const streamTools = createStreamTools({ sound: wheelSound, fire: event => direction.fire(event), save: queueSave, recordEdit, configureChat: () => chatWidget.open() });
 const tiktokChat = createTikTokChat({ token, receive: item => chatWidget.live(item, tiktokChat.direct ? 'directa' : 'TikFinity'),
   visitor: plaza.visit, visitorState: plaza.connection,
+  gesture: plaza.gesture, bubble: plaza.bubble,
   report: data => liveGoals.report(data),
   askVoice: tts.askToEnable,
   coinJar,

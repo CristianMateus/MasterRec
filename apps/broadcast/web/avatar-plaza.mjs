@@ -6,6 +6,7 @@ const roseGiftId = '5655';
 const bouquetDuration = 6500;
 const formats = ['horizontal', 'vertical'];
 const outingDuration = 5400;
+const destinations = ['sofa', 'tv', 'cat', 'cat2', 'cheems'];
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const isFraction = value => Number.isFinite(value) && value >= 0 && value <= 1;
@@ -21,10 +22,28 @@ export function normalizePlazaWalk(raw) {
   const { start, end, floor } = raw;
   if (!isFraction(start) || !isFraction(end) || !isFraction(floor) || end - start < .08 - 1e-9) return;
   const walk = { start, end, floor };
+  if (raw.follow === true) walk.follow = true;
+  if (raw.pets === true) walk.pets = true;
   for (const kind of ['sofa', 'tv']) {
     if (hasPoint(raw[kind])) walk[kind] = { x: raw[kind].x, y: raw[kind].y };
   }
   return walk;
+}
+
+// Live coordinates are never serialized into the scene or copied into manual points.
+export function resolveWalk(walk, anchors, raw, rect) {
+  if (!walk?.follow && !walk?.pets) return walk;
+  const resolved = { ...walk };
+  for (const kind of destinations) {
+    if (!(kind === 'sofa' || kind === 'tv' ? walk.follow : walk.pets)) continue;
+    delete resolved[kind];
+    const point = anchors?.[kind];
+    if (!hasPoint(point) || !raw || !rect) continue;
+    const x = (raw.x + raw.w * point.x - rect.x) / rect.w;
+    const y = (raw.y + raw.h * point.y - rect.y) / rect.h;
+    if (isFraction(x) && isFraction(y)) resolved[kind] = { x, y };
+  }
+  return resolved;
 }
 
 export function createPlazaOutings(random = Math.random) {
@@ -37,23 +56,24 @@ export function createPlazaOutings(random = Math.random) {
       for (const format of formats) {
         const route = routes[format];
         if (!outputs[format]?.checked || !people.size || !route?.key ||
-          (!hasPoint(route.walk?.sofa) && !hasPoint(route.walk?.tv))) {
+          !destinations.some(kind => hasPoint(route.walk?.[kind]))) {
           plans.delete(format);
           continue;
         }
         let plan = plans.get(format);
-        if (plan?.key !== route.key || plan.walk !== route.walk) {
-          plan = { key: route.key, walk: route.walk, next: pause(now) };
+        const source = route.sourceWalk ?? route.walk;
+        if (plan?.key !== route.key || plan.walk !== source) {
+          plan = { key: route.key, walk: source, next: pause(now) };
           plans.set(format, plan);
         }
-        if (plan.outing && (now >= plan.outing.start + outingDuration ||
+        if (plan.outing && (!hasPoint(route.walk[plan.outing.kind]) || now >= plan.outing.start + outingDuration ||
           people.get(plan.outing.person.id) !== plan.outing.person)) {
           plan.outing = undefined;
           plan.next = pause(now);
         }
         if (plan.outing || now < plan.next) continue;
         const visitors = [...people.values()];
-        const points = ['sofa', 'tv'].filter(kind => hasPoint(route.walk[kind]));
+        const points = destinations.filter(kind => hasPoint(route.walk[kind]));
         plan.outing = {
           person: visitors[Math.floor(random() * visitors.length)],
           kind: points[Math.floor(random() * points.length)],
@@ -87,8 +107,14 @@ export function outingPose(elapsed, initialX, walkX, floor, approachX, pointX, p
 export function createVisitors(loadPhoto) {
   const people = new Map();
   const roseEvents = new Set();
-  let room;
+  const events = new Set();
+  let room, speaker;
+  function dismiss() {
+    if (speaker) delete speaker.bubble;
+    speaker = undefined;
+  }
   function remove(person) {
+    if (person === speaker) dismiss();
     people.delete(person.id);
     person.photo?.close();
   }
@@ -99,6 +125,7 @@ export function createVisitors(loadPhoto) {
     if (room !== next) {
       clear();
       roseEvents.clear();
+      events.clear();
     }
     room = next;
   }
@@ -140,7 +167,40 @@ export function createVisitors(loadPhoto) {
     void fetchPhoto(person, photo);
   }
   function tick(now) {
+    if (speaker && now >= speaker.bubble.until) dismiss();
     for (const person of people.values()) if (now - person.last >= 90000) remove(person);
+  }
+  function bubble(item, message, now) {
+    const person = people.get(item.senderId);
+    if (!person || item.room !== room || typeof message !== 'string') return;
+    const text = filteredSpeech(message);
+    if (!text) return;
+    const lines = [];
+    let rest = text;
+    while (rest && lines.length < 2) {
+      const space = rest.lastIndexOf(' ', 22);
+      const cut = rest.length <= 22 ? rest.length : space > 8 ? space : 22;
+      lines.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) lines[1] = lines[1].slice(0, 21) + '…';
+    dismiss();
+    speaker = person;
+    person.bubble = { lines, until: now + 5000 };
+  }
+  function gesture(item, now) {
+    const person = people.get(item.senderId);
+    if (!person || item.room !== room || !['like', 'share'].includes(item.kind) ||
+        !/^[1-9]\d{0,79}$/.test(item.eventId)) return;
+    const key = item.kind + ':' + item.eventId;
+    if (events.has(key)) return;
+    events.add(key);
+    if (events.size > 4096) events.delete(events.values().next().value);
+    person.last = now;
+    if (item.kind === 'share') {
+      person.shares = ((person.shares ?? 0) + 1) % 3;
+      if (!person.shares && !(person.bannerUntil > now)) person.bannerUntil = now + 4000;
+    } else if (person.thumbUntil == null || now >= person.thumbUntil + 1500) person.thumbUntil = now + 1800;
   }
   function gift(item, now) {
     if (!room || item.room !== room || item.type !== 'tiktok' || item.giftId !== roseGiftId ||
@@ -153,7 +213,7 @@ export function createVisitors(loadPhoto) {
     visit(item, now);
     people.get(item.senderId).bouquetUntil = now + bouquetDuration;
   }
-  return { people, visit, gift, tick, enter, clear };
+  return { people, visit, gift, tick, enter, clear, bubble, gesture, dismiss };
 }
 
 function walker(ctx, person, x, y, unit, now, direction, names, resting) {
@@ -213,7 +273,9 @@ function walker(ctx, person, x, y, unit, now, direction, names, resting) {
       const footY = -.12 - (resting ? 0 : Math.max(0, side * Math.cos(phase)) * .26);
       limb(side * .39, bodyY + .61, footX - swing * .09, footY - .33, footX, footY);
       const handX = side * 1.15 - swing * .11;
-      const handY = bodyY + (resting === 'tv' ? -.18 : .31) + swing * .27;
+      const wave = side === direction && ['cat', 'cat2', 'cheems'].includes(resting);
+      const handY = wave ? bodyY - .76 + .25 * Math.sin(now / 90) :
+        bodyY + (resting === 'tv' ? -.18 : .31) + swing * .27;
       limb(side * .72, bodyY - .04, side * 1.04, bodyY + .20, handX, handY);
       ctx.strokeStyle = ink;
       ctx.lineWidth = .085;
@@ -243,6 +305,25 @@ function walker(ctx, person, x, y, unit, now, direction, names, resting) {
           }
         } finally { ctx.restore(); }
       }
+    }
+    if (now < person.bannerUntil || now < person.thumbUntil) {
+      ctx.save();
+      ctx.translate(-direction * 1.25, bodyY - .36);
+      ctx.fillStyle = '#ffda83';
+      if (now < person.bannerUntil) {
+        ctx.fillRect(-.06, -.7, .12, 1.4);
+        ctx.fillRect(-.76, -.95, 1.52, .8);
+        ctx.fillStyle = '#152337';
+        ctx.font = 'bold .58px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('×3', 0, -.36);
+      } else {
+        ctx.beginPath();
+        ctx.roundRect(-.4, -.12, .82, .66, .14);
+        ctx.roundRect(-.31, -.63, .29, .66, .13);
+        ctx.fill();
+      }
+      ctx.restore();
     }
     ctx.translate(0, bodyY);
     ctx.rotate(step * .06);
@@ -275,9 +356,35 @@ function walker(ctx, person, x, y, unit, now, direction, names, resting) {
   } finally { ctx.restore(); }
 }
 
-function trackPosition(time, width, unit, count, index) {
-  const drift = Math.sin(time / 2100) * (width - (count - 1) * unit * 3.25 - 4.1 * unit) / 2;
-  return width / 2 + drift + (index - (count - 1) / 2) * unit * 3.25;
+// Independent clocks with a brief stop at each turn. Project into spaced slots
+// so two walkers approaching one another turn back instead of overlapping.
+export function walkingPositions(time, width, unit, people) {
+  const phases = [];
+  for (const person of people.values()) {
+    const angle = (time - person.born) / (1950 + person.slot * 193) + person.slot * 2.4;
+    phases.push(clamp(Math.sin(angle) * 1.06, -1, 1));
+  }
+  phases.sort((a, b) => a - b);
+  const available = width - (people.size - 1) * unit * 3.25 - 4.1 * unit;
+  return phases.map((phase, i) => 2.05 * unit + i * unit * 3.25 + (phase + 1) * available / 2);
+}
+
+function speech(ctx, lines, cx, cy, x, y, w, h, unit) {
+  const font = clamp(unit * .9, 10, 26);
+  const width = Math.min(w, font * (1.5 + Math.max(...lines.map(line => line.length)) * .62));
+  const height = font * (lines.length * 1.2 + .6);
+  if (height > h || width < 3 * font) return;
+  const left = clamp(cx - width / 2, x, x + w - width);
+  const top = clamp(cy - 4 * unit - height, y, y + h - height);
+  ctx.fillStyle = '#fff9e9';
+  ctx.beginPath();
+  ctx.roundRect(left, top, width, height, font * .45);
+  ctx.fill();
+  ctx.fillStyle = '#172039';
+  ctx.font = '600 ' + font + 'px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => ctx.fillText(line, left + width / 2, top + font * (.9 + i * 1.2), width - font));
 }
 
 export function paintVisitors(ctx, people, now, names, x, y, w, h, walk, outing) {
@@ -287,7 +394,9 @@ export function paintVisitors(ctx, people, now, names, x, y, w, h, walk, outing)
   const unit = Math.min(width / 24, (walk ? h * .19 : h) / 4.3);
   if (unit < .65) return;
   const floor = walk ? clamp(h * walk.floor, 4.3 * unit, h) : h;
-  const direction = Math.cos(now / 2100) >= 0 ? 1 : -1;
+  const positions = walkingPositions(now, width, unit, people);
+  const previous = walkingPositions(now - 50, width, unit, people);
+  let message;
   let index = 0;
   ctx.save();
   try {
@@ -295,7 +404,8 @@ export function paintVisitors(ctx, people, now, names, x, y, w, h, walk, outing)
     ctx.rect(x, y, w, h);
     ctx.clip();
     for (const person of people.values()) {
-      const position = left + trackPosition(now, width, unit, people.size, index);
+      const position = left + positions[index];
+      const direction = positions[index] >= previous[index] ? 1 : -1;
       let pose = { x: position, y: floor };
       let facing = direction;
       if (outing?.person === person && hasPoint(walk?.[outing.kind])) {
@@ -303,7 +413,7 @@ export function paintVisitors(ctx, people, now, names, x, y, w, h, walk, outing)
         const pointX = clamp(point.x * w, unit * 2.05, w - unit * 2.05);
         const pointY = clamp(point.y * h, unit * 4.3, h);
         const approach = clamp(pointX, left + unit * 2.05, left + width - unit * 2.05);
-        const initial = left + trackPosition(outing.start, width, unit, people.size, index);
+        const initial = left + walkingPositions(outing.start, width, unit, people)[index];
         const elapsed = now - outing.start;
         const jumpHeight = clamp(Math.min(floor, pointY) - unit * 4.3, 0, unit * .8);
         pose = outingPose(elapsed, initial, position, floor, approach, pointX, pointY, jumpHeight);
@@ -311,9 +421,11 @@ export function paintVisitors(ctx, people, now, names, x, y, w, h, walk, outing)
           Math.sign(position - pointX) || direction;
       }
       walker(ctx, person, x + pose.x, y + pose.y - unit * .45, unit, now, facing, names,
-        pose.resting && outing.kind);
+        pose.resting ? outing.kind : positions[index] === previous[index] ? 'pause' : undefined);
+      if (person.bubble?.until > now) message = { lines: person.bubble.lines, x: x + pose.x, y: y + pose.y };
       index++;
     }
+    if (message) speech(ctx, message.lines, message.x, message.y, x, y, w, h, unit);
   } finally { ctx.restore(); }
 }
 
@@ -323,9 +435,21 @@ export function createPlaza({ loadPhoto } = {}) {
   const demo = panel.querySelector('#plaza-demo');
   const status = panel.querySelector('#plaza-status');
   const names = panel.querySelector('#plaza-names');
+  const gestures = panel.querySelector('#plaza-gestures');
+  const bubbles = panel.querySelector('#plaza-bubbles');
   const outputs = { vertical: panel.querySelector('#plaza-v'), horizontal: panel.querySelector('#plaza-h') };
   const live = createVisitors(loadPhoto), sample = createVisitors();
   const outings = createPlazaOutings();
+  let activeRoutes = {};
+  panel.querySelector('#plaza-dismiss').onclick = live.dismiss;
+  bubbles.onchange = live.dismiss;
+  gestures.onchange = () => {
+    for (const person of live.people.values()) {
+      person.shares = 0;
+      delete person.thumbUntil;
+      delete person.bannerUntil;
+    }
+  };
   let now = 0, state = 'disconnected', previous = '';
   const enabled = () => outputs.vertical.checked || outputs.horizontal.checked;
   function refresh() {
@@ -357,11 +481,13 @@ export function createPlaza({ loadPhoto } = {}) {
       refresh();
     },
     visit(item) { if (enabled()) live.visit(item, performance.now()); },
+    gesture(item) { if (gestures.checked && enabled() && state === 'connected') live.gesture(item, performance.now()); },
+    bubble(item, message) { if (bubbles.checked && enabled() && state === 'connected') live.bubble(item, message, performance.now()); },
     gift(item) { if (enabled() && state === 'connected') live.gift(item, performance.now()); },
     tick(time, routes = {}) {
       now = time;
       if (live.people.size) { live.tick(now); refresh(); }
-      const activeRoutes = typeof routes === 'function' ? (live.people.size ? routes() : {}) : routes;
+      activeRoutes = typeof routes === 'function' ? (live.people.size ? routes() : {}) : routes;
       outings.tick(now, live.people, activeRoutes, outputs);
       if (!canvas.hidden && panel.open && panel.closest('#avatar-controls').open) {
         const ctx = canvas.getContext('2d');
@@ -374,12 +500,16 @@ export function createPlaza({ loadPhoto } = {}) {
       const x = Math.max(0, box.x), y = Math.max(0, box.y);
       const w = Math.min(100, box.x + box.w) - x, h = Math.min(100, box.y + box.h) - y;
       if (box.plazaWalk) {
+        const route = activeRoutes[format];
         paintVisitors(ctx, live.people, now, names.checked, x * target.width / 100,
-          y * target.height / 100, w * target.width / 100, h * target.height / 100, box.plazaWalk,
+          y * target.height / 100, w * target.width / 100, h * target.height / 100,
+          route?.key === key ? route.walk : box.plazaWalk,
           outings.current(format, key));
         return;
       }
       // Without a custom walk, reserve the upper part of Avatar Capture for the host.
+      if (bubbles.checked) return paintVisitors(ctx, live.people, now, names.checked, x * target.width / 100,
+        y * target.height / 100, w * target.width / 100, h * target.height / 100, { start: 0, end: 1, floor: 1 });
       const band = h * .19;
       paintVisitors(ctx, live.people, now, names.checked, x * target.width / 100,
         (y + h - band) * target.height / 100, w * target.width / 100, band * target.height / 100);

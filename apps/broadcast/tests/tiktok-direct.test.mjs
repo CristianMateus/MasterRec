@@ -21,6 +21,30 @@ const rose = { user: { id: '998', nickname: 'Luna', avatarThumb: { urlList: ['ht
   gift: { type: 1, name: 'Rosa' }, giftId: '7', common: { msgId: 9007199254740995n },
   groupId: '82', repeatCount: 12, repeatEnd: 1 };
 
+test('direct gestures never attribute room totals, historical events or conflicting IDs', async () => {
+  const response = new Response();
+  const client = new EventEmitter();
+  client.connect = async () => ({ roomId: '557' });
+  client.disconnect = async () => {};
+  const close = streamTikTok('local', response, async () => client);
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    const data = { user: rose.user, common: { msgId: '11', roomId: '557' } };
+    client.emit('like', { ...data, total: '1000' });
+    client.emit('like', { ...data, count: 2, userId: '123' });
+    client.emit('share', { ...data, isHistory: true });
+    client.emit('share', { ...data, common: { msgId: '9', roomId: '555' } });
+    client.emit('share', { user: rose.user });
+    client.emit('like', { ...data, count: 2 });
+    client.emit('share', { ...data, common: { msgId: '12' } });
+    assert.deepEqual(response.packets.filter(p => p.gesture).map(p => p.gesture), [
+      { kind: 'like', room: '557', senderId: '998', eventId: '11' },
+      { kind: 'share', room: '557', senderId: '998', eventId: '12' }
+    ]);
+    assert.equal(close.avatarLikes().total, 1000);
+  } finally { close(); }
+});
+
 test('only exact room totals drive the avatar, follows keep identity and ignore replays', async () => {
   const response = new Response();
   const client = new EventEmitter();

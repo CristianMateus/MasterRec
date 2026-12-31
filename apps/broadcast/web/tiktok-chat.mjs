@@ -60,7 +60,7 @@ const states = {
   busy: 'Otra ventana de Broadcast ya está leyendo un LIVE.'
 };
 
-export function createTikTokChat({ token, receive, receiveGift, visitor, visitorState, coinJar, report, askVoice, stopVoice, preview }) {
+export function createTikTokChat({ token, receive, receiveGift, visitor, visitorState, gesture, bubble, coinJar, report, askVoice, stopVoice, preview }) {
   const source = document.querySelector('#live-source');
   const channel = document.querySelector('#live-channel');
   const lockSaved = savedChannels(channel);
@@ -146,6 +146,7 @@ export function createTikTokChat({ token, receive, receiveGift, visitor, visitor
         for (const line of lines) {
           const packet = JSON.parse(line);
           if (packet.visitor) visitor?.(packet.visitor);
+          if (packet.gesture) gesture?.(packet.gesture);
           if (Number.isSafeInteger(packet.likes)) {
             likes = packet.likes;
             // Repeat stable samples for goals with a hold time, without polling TikTok.
@@ -166,6 +167,7 @@ export function createTikTokChat({ token, receive, receiveGift, visitor, visitor
             receiveGift(packet.gift);
           } else if (packet.comment) {
             if (!receive(packet.comment)) continue;
+            if (packet.visitor) bubble?.(packet.visitor, packet.comment.message);
             const time = new Date(packet.receivedAt).toLocaleTimeString();
             status.textContent = '@' + name + ' · ' + ++count + ' comentarios · último ' + time;
           } else if (packet.state) {

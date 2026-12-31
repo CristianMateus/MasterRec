@@ -12,6 +12,8 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH 
 const folder = await mkdtemp(join(tmpdir(), 'masterrec-plaza-cadence-'));
 const broadcastURL = 'http://127.0.0.1:24978';
 const avatarURL = 'http://127.0.0.1:24979';
+const soak = Number(process.env.PLAZA_SOAK_SECONDS || 0);
+assert.ok(Number.isSafeInteger(soak) && soak >= 0 && soak <= 7200);
 const env = {
   ...process.env, MASTERREC_BROADCAST_PORT: '24978', AVATAR_STUDIO_PORT: '24979',
   MASTERREC_AVATAR_LINK_PORT: '24979', MASTERREC_LOGS: folder, MASTERREC_RECORDINGS: folder
@@ -89,6 +91,16 @@ try {
   const click = selector => page.locator(selector).evaluate(el => el.click());
   await click('#plaza-v');
   await click('#plaza-names');
+  if (soak) {
+    await page.selectOption('#edit-format', 'vertical');
+    await page.locator('#avatar-controls, #avatar-plaza').evaluateAll(nodes => nodes.forEach(node => node.open = true));
+    await page.click('#plaza-edit-walk');
+    await page.check('#plaza-walk-sofa');
+    await page.check('#plaza-walk-tv');
+    await page.click('#plaza-walk-apply');
+    await click('#plaza-gestures');
+    await click('#plaza-bubbles');
+  }
   await page.click('[data-jump=live-monitor]');
   await page.fill('#live-channel', '@synthetic');
   await page.click('#live-direct-connect');
@@ -104,7 +116,8 @@ try {
   const count = n => page.waitForFunction(value =>
     document.querySelector('#plaza-status').textContent.startsWith(value + ' de 6'), n);
   const results = [];
-  for (const visitors of [0, 6, 6, 0]) {
+  const series = soak ? [0, 6, 0] : [0, 6, 6, 0];
+  for (const visitors of series) {
     await click('#plaza-clear');
     if (visitors) {
       const target = await page.evaluate(n => window.loadedPhotos + n, visitors);
@@ -118,7 +131,18 @@ try {
     await count(visitors);
     await popup.bringToFront();
     await new Promise(resolve => setTimeout(resolve, 2000));
-    const frames = await page.evaluate(() => window.measurePlaza(10000));
+    const duration = soak && visitors ? soak : 10;
+    let sequence = 0;
+    const burst = soak && visitors && setInterval(() => {
+      const user = { id: String(sequence % 6 + 1), nickname: 'Visitante' };
+      studio.send({ event: 'like', data: { user, msgId: String(++sequence), count: 1 } });
+      studio.send({ event: 'share', data: { user, msgId: String(100000 + sequence) } });
+      if (sequence % 4 === 1) studio.send({ event: 'chat', data: {
+        user, msgId: String(200000 + sequence), content: 'Buena partida ' + sequence } });
+    }, 1500);
+    let frames;
+    try { frames = await page.evaluate(ms => window.measurePlaza(ms), duration * 1000); }
+    finally { clearInterval(burst); }
     await count(visitors);
     const timing = cadence();
     const costs = [];
@@ -128,14 +152,14 @@ try {
     }
     costs.sort((a, b) => a - b);
     const { count: framesDrawn, fps, p95, maxGap, gaps } = timing.finish();
-    assert.ok(framesDrawn >= 200, 'Expected at least 200 composition frames in ten seconds');
+    assert.ok(framesDrawn >= 20 * duration, 'Composition stalled during the sample');
     const result = { visitors, framesDrawn, fps, p95GapMs: p95, maxGapMs: maxGap, gapsAtLeast100ms: gaps,
       p50DrawMs: +costs[Math.ceil(costs.length * .5) - 1].toFixed(2),
       p95DrawMs: +costs[Math.ceil(costs.length * .95) - 1].toFixed(2) };
     results.push(result);
     console.log(JSON.stringify(result));
   }
-  assert.equal(results.length, 4);
+  assert.equal(results.length, series.length);
   assert.deepEqual(errors, []);
   console.log('Node ' + process.version + ' · Edge ' + browser.version() + ' · 1080 × 1920 · Ventana vertical · objetivo 30 FPS');
 } finally {

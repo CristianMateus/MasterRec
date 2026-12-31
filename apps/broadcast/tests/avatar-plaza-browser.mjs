@@ -263,6 +263,18 @@ try {
   send('member', { user, action: 1 });
   await count(1);
   await check(['Nora'], []);
+  await click('#plaza-bubbles');
+  await click('#plaza-gestures');
+  send('chat', { user, content: 'Excelente partida', msgId: '701' });
+  await page.waitForFunction(() => window.samplePlaza(false).some(([, frame]) => frame.labels.includes('Excelente partida')));
+  await check(['Nora', 'Excelente partida'], []);
+  await click('#plaza-dismiss');
+  await check(['Nora'], []);
+  for (const msgId of ['712', '712', '713', '714']) send('share', { user, msgId });
+  await page.waitForFunction(() => window.samplePlaza(false).some(([, frame]) => frame.labels.includes('×3')));
+  await check(['Nora', '×3'], []);
+  await click('#plaza-gestures');
+  await check(['Nora'], []);
   await click('#plaza-clear');
   await count(0);
   await check([], [], true);

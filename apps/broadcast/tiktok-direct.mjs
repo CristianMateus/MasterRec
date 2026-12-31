@@ -24,6 +24,8 @@ function failure(error) {
 function visitorFrom(data, room) {
   const author = normalizeFollow(data, room);
   if (!author?.senderId || !/^[1-9]\d{0,79}$/.test(author.senderId)) return;
+  if (data.userId != null && String(data.userId) !== author.senderId) return;
+  if (data.common?.roomId != null && String(data.common.roomId) !== room) return;
   return { senderId: author.senderId, name: author.name, room, ...(author.photo && { photo: author.photo }) };
 }
 
@@ -116,8 +118,19 @@ export function streamTikTok(name, response, makeClient = createClient, verified
     client.on('error', () => {});
     client.on('streamEnd', () => { if (client === current) close('ended'); });
     client.on('disconnected', () => { if (opened) lost(client, 'network'); });
+    function signal(kind, data) {
+      if (!opened || client !== current || !data || data.isHistory) return;
+      const visitor = visitorFrom(data, room);
+      const id = data.common?.msgId ?? data.msgId ?? data.messageId;
+      if (!visitor || (typeof id === 'number' && !Number.isSafeInteger(id)) ||
+          !/^[1-9]\d{0,79}$/.test(String(id))) return;
+      if (kind === 'like' && (!Number.isSafeInteger(data.count) || data.count <= 0)) return;
+      send({ gesture: { kind, room, senderId: visitor.senderId, eventId: String(id) } });
+    }
+    client.on('share', data => signal('share', data));
     client.on('like', data => {
       if (!opened || client !== current || !data || data.isHistory) return;
+      signal('like', data);
       // WebcastLikeMessage.total is a decimal string. count is a delta, not the room total.
       const raw = data.total ?? data.totalLikeCount;
       const total = typeof raw === 'string' && /^\d{1,9}$/.test(raw) ? Number(raw) : raw;

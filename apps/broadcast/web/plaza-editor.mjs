@@ -1,3 +1,5 @@
+import { createVisitors, paintVisitors, resolveWalk } from './avatar-plaza.mjs';
+
 const initialWalk = { start: .05, end: .95, floor: .96 };
 const points = ['sofa', 'tv'];
 const minWalk = .08;
@@ -9,6 +11,15 @@ export function createPlazaEditor({ getTarget, save }) {
   const panel = document.querySelector('#avatar-plaza');
   const toggle = panel.querySelector('#plaza-edit-walk');
   const controls = panel.querySelector('#plaza-walk-editor');
+  const follow = controls.querySelector('#plaza-follow');
+  const pets = controls.querySelector('#plaza-pets');
+  const test = controls.querySelector('#plaza-rehearse');
+  const info = controls.querySelector('#plaza-anchors');
+  const preview = document.createElement('canvas');
+  preview.className = 'plaza-rehearsal';
+  preview.hidden = true;
+  const sample = createVisitors();
+  let started, lastPaint;
   const status = panel.querySelector('#plaza-walk-status');
   const pathFields = Object.fromEntries(['start', 'end', 'floor'].map(name =>
     [name, controls.querySelector('#plaza-walk-' + name)]));
@@ -24,9 +35,9 @@ export function createPlazaEditor({ getTarget, save }) {
   overlay.setAttribute('aria-hidden', 'true');
   const track = document.createElement('div');
   track.className = 'plaza-walk-track';
-  overlay.append(track);
+  overlay.append(preview, track);
   const handles = {};
-  const symbols = { start: '↔', end: '↔', floor: '↕', sofa: 'S', tv: 'TV' };
+  const symbols = { start: '↔', end: '↔', floor: '↕', sofa: 'S', tv: 'TV', cat: 'G1', cat2: 'G2', cheems: 'C' };
   for (const [name, symbol] of Object.entries(symbols)) {
     const handle = document.createElement('span');
     handle.className = 'plaza-walk-handle';
@@ -44,12 +55,44 @@ export function createPlazaEditor({ getTarget, save }) {
   const opened = () => !controls.hidden;
   const isSameTarget = next => next?.canvas === target?.canvas && next?.key === target?.key;
   const setStatus = text => { if (status.textContent !== text) status.textContent = text; };
+  function rehearse(active) {
+    preview.hidden = !active;
+    test.setAttribute('aria-pressed', String(active));
+    test.textContent = active ? 'Detener prueba' : 'Probar zona';
+    sample.clear();
+    if (!active) return;
+    started = performance.now();
+    lastPaint = -Infinity;
+    for (const name of ['Luna', 'Teo']) sample.visit({ name, senderId: name, room: 'preview' }, started);
+  }
+  test.onclick = () => rehearse(preview.hidden);
+  function paintSample(walk) {
+    const now = performance.now();
+    if (preview.hidden || now - lastPaint < 1000 / 30) return;
+    lastPaint = now;
+    const w = Math.round(target.canvas.width * target.rect.w / 100);
+    const h = Math.round(target.canvas.height * target.rect.h / 100);
+    const scale = Math.min(1, 960 / Math.max(w, h));
+    const width = Math.round(w * scale), height = Math.round(h * scale);
+    if (preview.width !== width || preview.height !== height) {
+      preview.width = width;
+      preview.height = height;
+    }
+    const ctx = preview.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+    const kinds = ['sofa', 'tv', 'cat', 'cat2', 'cheems'].filter(key => walk[key]);
+    const turn = Math.floor((now - started) / 6400);
+    const outing = kinds.length ? { start: started + turn * 6400, kind: kinds[turn % kinds.length],
+      person: sample.people.get(turn % 2 ? 'Teo' : 'Luna') } : undefined;
+    paintVisitors(ctx, sample.people, now, true, 0, 0, width, height, walk, outing);
+  }
 
   function setOpen(open) {
     controls.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? 'Cerrar editor de paseo' : 'Editar zona de paseo';
     if (!open) {
+      rehearse(false);
       drag = undefined;
       overlay.remove();
     }
@@ -62,18 +105,28 @@ export function createPlazaEditor({ getTarget, save }) {
       left: percent(rect.x / 100), top: percent(rect.y / 100),
       width: percent(rect.w / 100), height: percent(rect.h / 100)
     });
-    const { start, end, floor } = draft;
+    const walk = resolveWalk(draft, target.anchors, target.raw, target.rect);
+    const { start, end, floor } = walk;
     Object.assign(track.style, { left: percent(start), width: percent(end - start), top: percent(floor) });
     const coords = { start: { x: start, y: floor }, end: { x: end, y: floor },
-      floor: { x: (start + end) / 2, y: floor }, sofa: draft.sofa, tv: draft.tv };
+      floor: { x: (start + end) / 2, y: floor }, ...Object.fromEntries(
+        ['sofa', 'tv', 'cat', 'cat2', 'cheems'].map(key => [key, walk[key]])) };
     for (const [name, handle] of Object.entries(handles)) {
       const point = coords[name];
       handle.hidden = !point;
+      handle.classList.toggle('linked', points.includes(name) ? !!draft.follow : ['cat', 'cat2', 'cheems'].includes(name));
       if (point) Object.assign(handle.style, { left: percent(point.x), top: percent(point.y) });
     }
+    const linked = (draft.follow ? points : []).concat(draft.pets ? ['cat', 'cat2', 'cheems'] : []);
+    const description = linked.length ? 'Puntos visibles vinculados: ' + linked.filter(key => walk[key]).length : '';
+    if (info.textContent !== description) info.textContent = description;
+    paintSample(walk);
   }
 
   function reflectFields() {
+    follow.checked = !!draft.follow;
+    pets.checked = !!draft.pets;
+    controls.querySelector('#plaza-manual').hidden = follow.checked;
     for (const [name, field] of Object.entries(pathFields)) {
       if (document.activeElement !== field) field.value = Math.round(draft[name] * 100);
     }
@@ -119,13 +172,20 @@ export function createPlazaEditor({ getTarget, save }) {
       return;
     }
     if (changed || (!sameWalk && saved !== JSON.stringify(target.walk))) {
+      rehearse(false);
       drag = undefined;
       load();
       update();
-    } else if (!sameRect) {
+    } else if (!sameRect || draft.follow || draft.pets) {
       showDraft();
-    }
+    } else paintSample(draft);
   }
+
+  for (const [key, input] of [['follow', follow], ['pets', pets]]) input.onchange = () => {
+    automatic = false;
+    draft[key] = input.checked;
+    update();
+  };
 
   function setPath(name, value) {
     automatic = false;
@@ -164,7 +224,7 @@ export function createPlazaEditor({ getTarget, save }) {
 
   overlay.addEventListener('pointerdown', event => {
     const name = event.target.dataset.point;
-    if (!name || drag || event.button !== 0) return;
+    if (!name || event.target.classList.contains('linked') || drag || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     drag = { name, id: event.pointerId };

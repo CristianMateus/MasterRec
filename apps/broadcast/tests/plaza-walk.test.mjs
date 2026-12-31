@@ -1,6 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlazaOutings, normalizePlazaWalk, outingPose, paintVisitors } from '../web/avatar-plaza.mjs';
+import { resolveWalk, walkingPositions } from '../web/avatar-plaza.mjs';
+
+test('follow uses source coordinates, excludes cropped or hidden points and keeps manual edits', () => {
+  const manual = { x: .42, y: .2 };
+  const walk = { start: .1, end: .8, floor: .9, tv: manual, follow: true, pets: true };
+  const raw = { x: -25, y: 0, w: 150, h: 100 };
+  const rect = { x: 0, y: 0, w: 100, h: 100 };
+  const points = { tv: { x: .5, y: .4 }, cat: { x: .1, y: .1 }, cheems: { x: .6, y: .8 } };
+  const result = resolveWalk(walk, points, raw, rect);
+  assert.deepEqual(result.tv, { x: .5, y: .4 });
+  assert.equal(result.cat, undefined);
+  assert.deepEqual(result.cheems, { x: .65, y: .8 });
+  assert.equal(resolveWalk(walk, {}, raw, rect).tv, undefined);
+  assert.equal(walk.tv, manual);
+  assert.deepEqual(normalizePlazaWalk(walk), walk);
+});
+
+test('individual clocks vary distances and leave space for six walkers', () => {
+  const people = new Map(Array.from({ length: 6 }, (_, slot) => [slot, { slot, born: slot * 12 }]));
+  const distances = new Set();
+  for (let time = 100; time < 60000; time += 50) {
+    const xs = walkingPositions(time, 240, 10, people);
+    assert.ok(xs[0] >= 20 && xs.at(-1) <= 220);
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 32);
+    distances.add(Math.round(xs[1] - xs[0]));
+  }
+  assert.ok(distances.size > 5);
+});
 
 test('validates finite bounds and optional interaction points', () => {
   assert.equal(normalizePlazaWalk({ start: .45, end: .46, floor: .7 }), undefined);

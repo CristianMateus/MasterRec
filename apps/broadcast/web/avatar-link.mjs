@@ -219,6 +219,7 @@ export function createAvatarControls() {
   render();
   return {
     options,
+    anchors(source) { return links.get(source)?.state?.plazaAnchors; },
     setMusic(playing) {
       if (musicPlaying === playing) return;
       musicPlaying = playing;

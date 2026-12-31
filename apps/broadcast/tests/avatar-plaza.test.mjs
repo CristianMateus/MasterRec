@@ -4,6 +4,48 @@ import { createVisitors } from '../web/avatar-plaza.mjs';
 import { acceptGift } from '../tiktok-gifts.mjs';
 
 const visitor = (id, room = '1001') => ({ senderId: String(id), room, name: 'Nora' });
+
+test('gestures require an existing visitor, independent events and the current room', () => {
+  const plaza = createVisitors();
+  plaza.visit(visitor(1), 0);
+  plaza.visit(visitor(2), 0);
+  const first = plaza.people.get('1');
+  const event = { ...visitor(1), kind: 'share', eventId: '12' };
+  plaza.gesture(event, 1);
+  plaza.gesture(event, 2);
+  plaza.gesture({ ...event, room: 'elsewhere', eventId: '13' }, 3);
+  plaza.gesture({ ...event, eventId: '13' }, 4);
+  assert.equal(first.bannerUntil, undefined);
+  plaza.gesture({ ...event, eventId: '14' }, 5);
+  assert.equal(first.bannerUntil, 4005);
+  assert.equal(plaza.people.get('2').bannerUntil, undefined);
+  plaza.gesture({ ...event, kind: 'like' }, 10);
+  plaza.gesture({ ...event, kind: 'like', eventId: '99' }, 11);
+  assert.equal(first.thumbUntil, 1810);
+  plaza.clear();
+  plaza.gesture(event, 12);
+  assert.equal(plaza.people.size, 0);
+});
+
+test('only the latest eligible bubble is visible, removable and short lived', () => {
+  const plaza = createVisitors();
+  plaza.visit(visitor(1), 0);
+  plaza.visit(visitor(2), 0);
+  const [first, second] = plaza.people.values();
+  for (const text of ['https://example.com', '1234567890', 'mierda', '@spam']) plaza.bubble(visitor(1), text, 0);
+  assert.equal(first.bubble, undefined);
+  plaza.bubble(visitor(1), 'Una partida excelente para disfrutar con todos los amigos del canal', 1);
+  assert.equal(first.bubble.lines.length, 2);
+  assert.ok(first.bubble.lines.every(line => line.length <= 22));
+  plaza.bubble(visitor(2), 'Hola', 2);
+  assert.equal(first.bubble, undefined);
+  assert.deepEqual(second.bubble.lines, ['Hola']);
+  plaza.tick(5002);
+  assert.equal(second.bubble, undefined);
+  plaza.bubble(visitor(2), 'Hola', 5003);
+  plaza.dismiss();
+  assert.equal(second.bubble, undefined);
+});
 const rose = {
   user: { id: '9007199254740995', nickname: 'Nora' },
   giftId: '5655', gift: { id: '5655', type: 1, name: 'Rose' },

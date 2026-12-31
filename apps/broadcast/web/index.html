@@ -878,12 +878,18 @@
           <label class="check"><input type="checkbox" id="plaza-h"> Horizontal</label>
         </div>
         <label class="check"><input type="checkbox" id="plaza-names"> Mostrar apodos filtrados</label>
+        <label class="check"><input type="checkbox" autocomplete="off" id="plaza-gestures"> Gestos por Me gusta y compartidos</label>
+        <small>Pulgar por Me gusta identificado y pancarta cada 3 compartidos de la misma visita.</small>
+        <label class="check"><input type="checkbox" autocomplete="off" id="plaza-bubbles"> Mostrar último comentario filtrado durante 5 s</label>
+        <button type="button" id="plaza-dismiss">Retirar burbuja</button>
         <small id="plaza-status" role="status"></small>
         <div class="actions">
           <button type="button" id="plaza-edit-walk" aria-controls="plaza-walk-editor" aria-expanded="false">Editar zona de paseo</button>
         </div>
         <small id="plaza-walk-status" role="status"></small>
         <section id="plaza-walk-editor" aria-label="Zona de paseo" hidden>
+          <button type="button" id="plaza-rehearse" aria-pressed="false">Probar zona</button>
+          <small>Dos visitantes de prueba, solo en el editor. Pulsa de nuevo para detener.</small>
           <p>Arrastra los extremos de la línea en la vista previa. Mueve el punto del centro para ajustar la altura.</p>
           <div class="plaza-walk-fields">
             <label>Inicio % <input type="number" id="plaza-walk-start" min="0" max="100" step="1"></label>
@@ -892,6 +898,10 @@
           </div>
           <fieldset>
             <legend>Puntos de interacción</legend>
+            <label class="check"><input id="plaza-follow" type="checkbox"> Seguir sofá y TV visibles de Avatar Studio</label>
+            <label class="check"><input id="plaza-pets" type="checkbox"> Saludar a gatos y Cheems visibles</label>
+            <small id="plaza-anchors" role="status"></small>
+            <div id="plaza-manual">
             <p>Activa un punto y arrástralo sobre el mueble. Los cambios se aplican al formato actual.</p>
             <div>
               <label class="check"><input type="checkbox" id="plaza-walk-sofa"> Sofá · sentarse</label>
@@ -906,6 +916,7 @@
                 <label>X TV % <input type="number" id="plaza-walk-tv-x" min="0" max="100" step="1"></label>
                 <label>Y TV % <input type="number" id="plaza-walk-tv-y" min="0" max="100" step="1"></label>
               </div>
+            </div>
             </div>
           </fieldset>
           <div class="actions">
