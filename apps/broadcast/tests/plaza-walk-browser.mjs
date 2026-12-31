@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { openPanel as openAvatarPanel } from '../../avatar-screen/test-navigation.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp } from 'node:fs/promises';
@@ -38,7 +39,8 @@ try {
   const face = await context.newPage();
   await face.goto(avatarURL + '/?pin-controls=1&broadcast=1');
   await face.selectOption('#character', 'potaje');
-  await face.click('[aria-label="Add Retro TV"]');
+  await openAvatarPanel(face, 'widgets');
+  await face.click('[aria-label="Añadir TV retro"]');
   const page = await context.newPage();
   await page.addInitScript(() => { Math.random = () => 0; });
   // Use the compositor with an isolated canvas. Keep the normal UI for all edits.
@@ -52,12 +54,30 @@ try {
         const box = layers.find(({ source, box }) => source.kind === 'avatar' && box.visible)?.box;
         return [format, box?.plazaWalk ?? null];
       }));
-      window.walkFrame = (format, includePixels = false) => {
+      window.walkFrame = (format, frozenInputs) => {
         const layout = layouts.get(format);
         const canvas = document.createElement('canvas');
         canvas.width = layout.resolution.width;
         canvas.height = layout.resolution.height;
         const ctx = canvas.getContext('2d');
+        // WebRTC can present a new frame while the previous canvas is encoded.
+        // Reuse only the video input, rendering the entire composition twice.
+        if (frozenInputs) {
+          const drawImage = ctx.drawImage.bind(ctx);
+          ctx.drawImage = (input, ...args) => {
+            if (input instanceof HTMLVideoElement) {
+              if (!frozenInputs.has(input)) {
+                const frame = document.createElement('canvas');
+                frame.width = input.videoWidth;
+                frame.height = input.videoHeight;
+                frame.getContext('2d').drawImage(input, 0, 0);
+                frozenInputs.set(input, frame);
+              }
+              input = frozenInputs.get(input);
+            }
+            drawImage(input, ...args);
+          };
+        }
         const labels = [];
         const layers = layout.program?.layers ?? ordered(format).map(source => ({ source, box: source.boxes[format] }));
         const avatar = layers.find(({ source, box }) => source.kind === 'avatar' && box.visible);
@@ -74,7 +94,7 @@ try {
           fillText(text, x, y, ...rest);
         };
         draw(layout, ctx, false);
-        return { labels, pixels: includePixels ? canvas.toDataURL() : undefined };
+        return { labels, pixels: frozenInputs ? canvas.toDataURL() : undefined };
       };
     ` });
   });
@@ -147,10 +167,11 @@ try {
 
   // Compare empty clean renders synchronously so both contain the same avatar video frame.
   const pixelsUnchanged = await page.evaluate(() => {
-    const before = window.walkFrame('vertical', true).pixels;
+    const inputs = new Map();
+    const before = window.walkFrame('vertical', inputs).pixels;
     document.querySelector('#plaza-edit-walk').click();
-    const during = window.walkFrame('vertical', true).pixels;
-    return before === during;
+    const during = window.walkFrame('vertical', inputs).pixels;
+    return inputs.size > 0 && before === during;
   });
   assert.ok(pixelsUnchanged, 'Opening or closing the editor must leave the clean canvas unchanged');
   assert.equal(await guide.count(), 1, 'The guide exists as a separate DOM overlay');
