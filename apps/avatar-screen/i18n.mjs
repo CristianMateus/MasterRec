@@ -19,49 +19,57 @@ const aliases = {
   "Izquierda / derecha · Flip horizontal": "Flip horizontal", "Arriba / abajo · Flip vertical": "Flip vertical"
 };
 const sources = {
-  "Simulador local": "Local simulator", "Kick · chat no disponible": "Kick · chat unavailable",
-  "TikTok · monedas verificadas": "TikTok · verified coins", "TikTok · monedas no disponibles": "TikTok · coins unavailable",
-  "TikFinity · esperando": "TikFinity · waiting", "TikTok · esperando likes exactos": "TikTok · waiting for exact likes"
+  "Simulador local": "local", "Kick · chat no disponible": "noKick",
+  "TikTok · monedas verificadas": "coins", "TikTok · monedas no disponibles": "noCoins",
+  "TikFinity · esperando": "waiting", "TikTok · esperando likes exactos": "noTikTok"
 };
 function translate(value, el) {
   const text = aliases[value] ?? value;
   const id = ids.get(text);
   if (id) return t(id);
+  const label = key => t("studio." + key);
   if (el.id === "sequence-source") {
     const match = /^(.*?)( · On screen: .*?)?( · Complete| · Next: \d+)$/.exec(text);
     if (match) {
       const [, src, winner = "", next] = match;
-      return language === "en" ? (sources[src] || src.replace("Pago no disponible", "Payment unavailable")) + winner + next
-        : src.replace("esperando likes exactos", "esperando Me gusta exactos") + winner.replace("On screen:", "En pantalla:") + next.replace("Complete", "Completada").replace("Next:", "Meta:");
+      const name = sources[src] ? label(sources[src]) : src.replace("Pago no disponible", label("noPayment"));
+      return name + winner.replace("On screen:", label("winner") + ":") +
+        next.replace("Complete", label("complete")).replace("Next:", label("next") + ":");
     }
   }
-  if (language === "en") return text;
-  if (el.id === "scene-group-count") return text.replace("widgets selected", "widgets seleccionados");
+  if (el.id === "scene-group-count") return t("studio.group", { count: parseInt(text, 10) });
   const action = /^(Add|Remove|Edit) (.+)$/.exec(text);
-  if (action) return ({Add:"Añadir", Remove:"Quitar", Edit:"Editar"})[action[1]] + " " + translate(action[2], el);
+  if (action) return label(action[1].toLowerCase()) + " " + translate(action[2], el);
   if (text.startsWith("✓ ")) return "✓ " + translate(text.slice(2), el);
-  if (el.matches("[data-mode]")) return t("reaction." + el.parentElement.querySelector("[data-reaction]").dataset.reaction) + " · " + t("catalog." + el.dataset.mode);
+  if (el.matches("[data-mode]") && text.includes(": ")) {
+    const kind = el.parentElement.querySelector("[data-reaction]").dataset.reaction;
+    return t("reaction." + kind) + " · " + t("catalog." + el.dataset.mode);
+  }
   if (el.matches(".live-status") && text.startsWith("Playing ")) {
     const kind = el.ownerDocument.querySelector(".is-playing")?.dataset.reaction;
-    return "En curso · " + t("reaction." + kind) + (text.endsWith("(continuous)") ? " (en bucle)" : "");
+    if (!kind) return t("Ready");
+    return t("studio.playing", { name: t("reaction." + kind) }) +
+      (text.endsWith("(continuous)") ? " (" + label("loop") + ")" : "");
   }
-  if (el.id === "preset-status") return text.replace(/^Saved /, "Guardado ").replace(/^Applied /, "Aplicado ");
-  if (el.id === "scene-owner") return text.replace(/^Editing scene/, "Editando escena");
-  return text.replace(/^Phase (\d+)( form)?$/, (_, n, form) => (form ? "Forma de la fase " : "Fase ") + n)
-    .replace(/^Automatic · /, "Automático · ").replace(/^Reset /, "Reiniciar ")
-    .replace(/\blikes\b/g, "Me gusta").replace(/\bcoins\b/g, "monedas").replace(/\bmessages\b/g, "mensajes")
-    .replace(" · Active", " · Activa").replace("exact Me gusta", "Me gusta exactos")
-    .replace("TikTok direct", "TikTok directo").replace("(estimate)", "(estimación)")
-    .replace(/^Retry in /, "Reintento en ").replace("Could not start the camera.", "No se pudo iniciar la cámara.")
-    .replace("Could not load the face tracker.", "No se pudo cargar el seguimiento facial.")
-    .replace(/^Added (\d+) backgrounds?\./, "Fondos añadidos: $1.").replace("Could not open ", "No se pudieron abrir ");
+  if (el.id === "preset-status") return text.replace(/^Saved /, label("saved") + " ").replace(/^Applied /, label("applied") + " ");
+  if (el.id === "scene-owner") return text.replace(/^Editing scene/, label("editing"));
+  return text.replace(/^Phase (\d+)( form)?$/, (_, n, form) => t(form ? "studio.form" : "studio.phase", { n }))
+    .replace(/^Automatic · /, label("automatic") + " · ").replace(/^Reset /, label("reset") + " ")
+    .replace("exact likes", label("exact")).replace(/\b(likes|coins|messages)\b/g, unit => t("unit." + unit))
+    .replace(" · Active", " · " + label("active")).replace("TikTok direct", label("direct"))
+    .replace("(estimate)", "(" + label("estimate") + ")")
+    .replace(/^Retry in ([\d.]+) s$/, (_, n) => t("studio.retry", { n }))
+    .replace("Could not start the camera.", label("cameraError")).replace("Could not load the face tracker.", label("faceError"))
+    .replace(/^Added (\d+) backgrounds?\./, (_, n) => t("studio.added", { n }))
+    .replace(/Could not open (\d+)\./, (_, n) => t("studio.failed", { n }));
 }
 
 // Retain the source for each text node, including labels containing form controls.
 // Never replace controls or write through to input values or the production canvas.
 function localize(node, attr) {
   const el = attr ? node : node.parentElement;
-  if (!el || el.closest("textarea,script,style,template,#favorites,#reaction-list,#portraits,#character,#active-form,#accessory-owner,#widget-wheel-status,#sequence,#preset option:not([value='']),#background-choice option:not([value='']),[data-language] option,.signals")) return;
+  if (!attr && el?.matches("textarea")) return;
+  if (!el || el.closest("script,style,template,#favorites,#reaction-list,#portraits,#character,#active-form,#accessory-owner,#widget-wheel-status,#sequence,#preset option:not([value='']),#background-choice option:not([value='']),[data-language] option,.signals")) return;
   const current = attr ? el.getAttribute(attr) : node.data;
   if (!current?.trim()) return;
   const cache = original.get(node) || {};

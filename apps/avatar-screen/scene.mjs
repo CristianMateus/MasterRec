@@ -2372,6 +2372,13 @@ function drawCharacter(ctx, width, height, avatarHeight, face, hands, character,
     name: "avatar", left: x + box.left * drawScale, top: y + box.top * drawScale,
     width: box.width * drawScale, height: box.height * drawScale, travelX, travelY
   };
+  // The sofa belongs to the seated character. Its cushion is in local artwork coordinates.
+  if (potaje && !potaje.floating) {
+    bounds.seat = {
+      x: x + (position?.flipX ? 329 : 103) * drawScale,
+      y: y + (position?.flipY ? 354 : 556) * drawScale
+    };
+  }
   ctx.save();
   if (position?.flipX || position?.flipY) {
     mirroredCharacters.set(ctx, position);

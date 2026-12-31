@@ -353,6 +353,28 @@ let savedBackgroundIds = new Set();
 let backgroundSave = Promise.resolve();
 let ticker;
 let sceneLayout;
+let plazaAnchors = {}, anchorSignature = "", nextAnchorCheck = 0;
+function syncPlazaAnchors(now) {
+  if (now < nextAnchorCheck || !broadcastPublisher.active()) return;
+  nextAnchorCheck = now + 120;
+  const { width, height, regions } = sceneLayout;
+  const points = {};
+  for (const region of regions) {
+    const { name, left, top, seat } = region;
+    if (seat) points.sofa = { x: seat.x / width, y: seat.y / height };
+    if (name === "television" || name === "retroTV") {
+      points.tv = { x: (left + region.width * .5) / width, y: (top + region.height * .13) / height };
+    } else if (["cat", "cat2", "cheems"].includes(name)) {
+      const side = left + region.width / 2 < width / 2 ? 1 : 0;
+      points[name] = { x: (left + region.width * side) / width, y: (top + region.height * .92) / height };
+    }
+  }
+  const signature = JSON.stringify(points);
+  if (signature === anchorSignature) return;
+  anchorSignature = signature;
+  plazaAnchors = points;
+  broadcastPublisher.refresh?.();
+}
 let outlinedWidget;
 let selectedLayer = "";
 let selectedWidgets = [];
@@ -1151,6 +1173,7 @@ const broadcastPublisher = publishAvatar(() => {
   return broadcastCanvas;
 }, {
   state: (withBackgrounds) => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
+    plazaAnchors,
     base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
     transformation: {
       choices: sequences.map(s => (s.enabled ? "" : "Off · ") + s.name),
@@ -1288,6 +1311,7 @@ function drawPreviewAndCapture(now) {
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
   };
   sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, renderOptions);
+  syncPlazaAnchors(now);
   captureBackdrop?.();
   // At 30 fps every rendered frame is due. A second clock can drop frames
   // when a late animation callback is followed by an on-time one.
@@ -2423,8 +2447,8 @@ function syncWidgetActionStatus() {
     const canSpin = wheelOptionCountIsValid(wheelOptions(widget.options));
     wheelEntries.disabled = spinning;
     wheelSpin.disabled = spinning || !canSpin;
-    const status = canSpin ? widget.winner ?? "" : "Enter 2 to 10 options";
-    setStatusText(wheelStatus, spinning ? "Spinning…" : status);
+    const status = canSpin ? widget.winner ?? "" : t("wheelLimits");
+    setStatusText(wheelStatus, spinning ? t("Spinning") : status);
   }
   if (editingWidget === "television") syncTelevisionStatus();
 }
@@ -2750,6 +2774,7 @@ document.addEventListener("keydown", (event) => {
 syncWidgetCards();
 
 setupNavigation();
+document.addEventListener("languagechange", syncWidgetActionStatus);
 setupLanguage();
 refreshFavorites = setupFavorites({ storage, playReaction, stopReaction, kinds: [...reactionDurations.keys()] });
 refreshFavorites(reaction);

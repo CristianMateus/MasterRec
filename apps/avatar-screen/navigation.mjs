@@ -7,7 +7,25 @@ export function setupNavigation() {
   const desk = document.querySelector(".desk");
   const views = document.querySelectorAll("button[data-view]");
   const categories = document.querySelectorAll("button[data-category]");
+  for (const nav of document.querySelectorAll(".console nav")) {
+    nav.addEventListener("keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const buttons = [...nav.querySelectorAll("button")];
+      const current = buttons.indexOf(event.target);
+      if (current < 0) return;
+      const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: buttons.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const button = buttons[(next + buttons.length) % buttons.length];
+      button.click();
+      button.focus();
+    });
+  }
+  function dismissProperties() {
+    if (el("widget-editor").open) el("widget-editor-close").click();
+  }
   function select(view) {
+    if (view !== "customize") dismissProperties();
     for (const button of views) {
       const active = button.dataset.view === view;
       button.setAttribute("aria-pressed", active);
@@ -16,8 +34,13 @@ export function setupNavigation() {
     desk.scrollTop = 0;
   }
   function customize(category) {
+    if (category !== "widgets") dismissProperties();
     for (const button of categories) button.setAttribute("aria-pressed", button.dataset.category === category);
-    for (const section of desk.querySelectorAll("[data-tools]")) section.hidden = section.dataset.tools !== category;
+    for (const section of desk.querySelectorAll("[data-tools]")) {
+      section.id ||= "tools-" + section.dataset.tools;
+      section.hidden = section.dataset.tools !== category;
+      desk.querySelector('[data-category="' + section.dataset.tools + '"]').setAttribute("aria-controls", section.id);
+    }
     el("edit-accessories").setAttribute("aria-expanded", category === "accessories");
     desk.querySelector(".layer-panel").hidden = category === "transformations";
     desk.scrollTop = 0;
@@ -53,6 +76,21 @@ export function setupNavigation() {
     for (const button of group.children) button.setAttribute("aria-pressed", button.value === character.value);
   }
   character.addEventListener("change", drawChoices);
+  const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+  function filterWidgets() {
+    const query = fold(el("widget-search").value);
+    let count = 0;
+    for (const card of el("widget-board").children) {
+      card.hidden = (el("widget-active").checked && !card.classList.contains("is-visible")) ||
+        !fold(card.querySelector("span").textContent).includes(query);
+      if (!card.hidden) count++;
+    }
+    el("widget-empty").hidden = count !== 0;
+  }
+  el("widget-search").addEventListener("input", filterWidgets);
+  el("widget-active").addEventListener("change", filterWidgets);
+  document.addEventListener("languagechange", filterWidgets);
+  new MutationObserver(filterWidgets).observe(el("widget-board"), { attributes: true, attributeFilter: ["class"], subtree: true });
   select("live");
   customize("character");
 

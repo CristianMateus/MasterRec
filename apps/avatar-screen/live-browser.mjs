@@ -78,11 +78,48 @@ try {
     }
   }
   await page.click("#stop-effect");
-  for (const section of ["character","accessories","scene","widgets","transformations","settings"]) {
-    await openPanel(page, section);
-    assert.ok(await stage.isVisible());
+  const sections = ["character", "accessories", "scene", "widgets", "transformations", "settings"];
+  const problems = [];
+  for (const [width, height] of [[760,620], [1024,768], [1366,768], [1600,900], [1920,1080]]) {
+    await page.setViewportSize({ width, height });
+    for (const format of ["landscape", "portrait"]) {
+      await openPanel(page, "settings");
+      await page.selectOption("#capture-format", format);
+      for (const lang of ["en", "es"]) {
+        await language.selectOption(lang);
+        for (const section of sections) {
+          await openPanel(page, section);
+          const issue = await page.evaluate(() => {
+            const desk = document.querySelector(".desk");
+            const rect = document.querySelector("#stage").getBoundingClientRect();
+            if (rect.width < 40 || rect.height < 40 || rect.left < -1 || rect.bottom > innerHeight + 1) return "preview";
+            if (desk.scrollWidth > desk.clientWidth + 2 || document.documentElement.scrollWidth > innerWidth + 1)
+              return "overflow " + (desk.scrollWidth - desk.clientWidth);
+            const unnamed = [...desk.querySelectorAll("button,select,input,textarea")].find(node =>
+              node.getClientRects().length && !((node.matches("button") && node.textContent.trim()) ||
+                node.labels?.length || node.getAttribute("aria-label") || node.getAttribute("aria-labelledby")));
+            if (unnamed) return "label " + unnamed.outerHTML.slice(0, 180);
+          });
+          if (issue) problems.push({ width, format, lang, section, issue });
+          if (process.env.PREVIEW_DIR && width === 760 && format === "landscape" && lang === "es")
+            await page.screenshot({ path: process.env.PREVIEW_DIR + "/" + section + ".png" });
+        }
+      }
+    }
   }
+  assert.deepEqual(problems.slice(0, 6), []);
+  console.log("OK · 120 editor/settings combinations with a visible stage and named controls");
   await page.selectOption("#settings-panel [data-language]", "es");
+  await page.focus('[data-view="settings"]');
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.getAttribute('[data-view="customize"]', "aria-pressed"), "true");
+  await page.focus('[data-category="scene"]');
+  await page.keyboard.press("ArrowRight");
+  await page.fill("#widget-search", "neon");
+  assert.equal(await page.locator(".widget-card:visible").count(), 2);
+  await page.fill("#widget-search", "");
+  assert.equal(await page.getAttribute("#widget-text", "placeholder"), "Ejemplo: Líneas abiertas");
+  assert.equal(await floating.textContent('[data-reaction="wave"]'), "Saludar");
   await openPanel(page, "transformations");
   await page.click("#simulation summary");
   await page.click('[data-power="10"]');
@@ -93,7 +130,13 @@ try {
   await openPanel(page, "widgets");
   await page.click('[aria-label="Añadir Neón 1"]');
   await page.fill('[data-neon=text]', "Live · Texto de prueba");
+  await language.selectOption("en");
+  assert.equal(await page.inputValue('[data-neon=text]'), "Live · Texto de prueba");
+  await language.selectOption("es");
   await page.click("#widget-editor-close");
+  await page.check("#widget-active");
+  assert.equal(await page.locator(".widget-card:visible:not(.is-visible)").count(), 0);
+  await page.uncheck("#widget-active");
   const saved = await page.evaluate(() => localStorage.getItem("avatar-studio-widgets"));
   assert.ok(saved.includes("Live · Texto de prueba"));
   await language.selectOption("en");

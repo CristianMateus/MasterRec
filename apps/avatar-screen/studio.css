@@ -274,6 +274,31 @@ p { margin: 10px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
 .console .scene-layer-controls .buttons { flex-wrap:wrap; }
 .console .scene-layer-controls button { padding:6px; font-size:12px; }
 .console summary { cursor:pointer; }
+.console .tool-group { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); }
+.console details > summary { color:#e5ebec; font-size:14px; font-weight:650; padding:4px; }
+.console details[open] > summary { margin-bottom:10px; }
+#settings-panel .panel + .panel { margin-top:10px; }
+#settings-panel .panel label { font-size:13px; }
+#settings-panel .panel p { font-size:13px; margin:10px 0; overflow-wrap:anywhere; }
+#settings-panel .buttons { gap:6px; }
+#settings-panel #mic-sync { grid-column:1/-1; }
+.console nav.categories { position:sticky; top:0; z-index:2; padding:5px 0 9px; background:#101416; }
+.console .desk { scroll-padding-top:104px; }
+.console .desk :focus-visible { outline-offset:-2px; }
+.console .widget-filters { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+.console .widget-filters input[type=search] { flex:1 1 120px; padding:8px; color:inherit; background:#121719; border:1px solid #536066; border-radius:7px; }
+.console .widget-filters label { margin:0; font-size:13px; }
+.console .widget-card { background:#222a2e; border-color:#39454b; }
+.console .widget-card.is-visible { border-color:#578a7a; background:#1b322c; }
+.console .widget-card-actions button { padding:2px; font-size:17px; }
+.console .widget-card span { overflow-wrap:anywhere; }
+.console .scene-layer-controls select { width:100%; }
+.console .layer-panel p { font-size:13px; }
+.console #portraits [aria-pressed=true] { border:2px solid var(--gold); }
+.console #portraits { margin-bottom:12px; }
+#widget-editor { width:min(410px, max(290px, 29vw)); max-width:calc(100vw - 20px); }
+#widget-editor .widget-editor-header { position:sticky; top:-16px; padding-block:8px; background:#1c231e; z-index:1; }
+@media(max-width:700px) { #widget-editor { max-height:48dvh; width:calc(100vw - 20px); } }
 .console [hidden] { display:none!important; }
 @media (max-height:780px), (max-width:1000px) {
   .console { padding-bottom:10px; }

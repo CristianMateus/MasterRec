@@ -60,6 +60,7 @@ export function sequenceEditor(list, engine, storage, refresh) {
       for (const [title, offset] of [["↑", -1], ["↓", 1], ["Remove", 0]]) {
         const button = document.createElement("button");
         button.textContent = title;
+        button.setAttribute("aria-label", offset < 0 ? "Move phase up" : offset > 0 ? "Move phase down" : "Remove phase");
         button.disabled = offset ? !items[i + offset] : items.length === 1;
         button.onclick = () => {
           const next = phases(), j = i + offset;
@@ -85,7 +86,7 @@ export function sequenceEditor(list, engine, storage, refresh) {
   };
   function select(item, keepDraft = false) {
     try { storage?.setItem("avatar-selected-sequence", item.id); } catch {}
-    picker.replaceChildren(...list.map(s => new Option((s.enabled ? "" : "Off · ") + s.name, s.id)));
+    picker.replaceChildren(...list.map(s => new Option((s.enabled ? "" : t("phase.off")) + s.name, s.id)));
     picker.value = item.id;
     field("up").disabled = list[0] === item;
     field("down").disabled = list.at(-1) === item;
@@ -149,6 +150,12 @@ export function sequenceEditor(list, engine, storage, refresh) {
     commit(Object.assign(current(), next));
   };
   let saved;
+  document.addEventListener("languagechange", () => {
+    for (const option of picker.options) {
+      const item = list.find(s => s.id === option.value);
+      if (item) option.text = (item.enabled ? "" : t("phase.off")) + item.name;
+    }
+  });
   try { saved = storage?.getItem("avatar-selected-sequence"); } catch {}
   select(list.find(s => s.id === saved) ?? list.find(s => s.enabled) ?? list[0]);
   return current;

@@ -13,7 +13,11 @@
     <p id="startup-error" role="alert" hidden data-en="Avatar Studio could not load its modules. Reopen it from the launcher to check the local server.">No se pudieron cargar los módulos de Avatar Studio. Vuelve a abrirlo desde el lanzador para comprobar el servidor local.</p>
     <header>
       <h1>Avatar Studio</h1>
-<nav><button data-view="live">Live</button><button data-view="customize">Customize</button><button data-view="settings">Settings</button></nav>
+      <nav aria-label="Studio sections">
+        <button data-view="live" aria-controls="live-panel">Live</button>
+        <button data-view="customize" aria-controls="customize-panel">Customize</button>
+        <button data-view="settings" aria-controls="settings-panel">Settings</button>
+      </nav>
 <select data-language aria-label="Language"><option value="es">Español</option><option value="en">English</option></select>
 </header>
 <div class="signals"><span id="camera-signal"></span><span id="link-signal"></span><span id="profile-signal"></span></div>
@@ -54,7 +58,14 @@
 </div>
 <div class="favorites-heading"><h2>Favorites</h2><button id="more-reactions">All reactions</button></div>
 <div id="favorites"></div><button id="stop-effect" disabled>Stop effect</button></section>
-<section id="customize-panel" hidden><nav class="categories"><button data-category="character">Character</button><button data-category="accessories">Accessories</button><button data-category="scene">Scene</button><button data-category="widgets">Widgets</button><button data-category="transformations">Transformations</button></nav>
+<section id="customize-panel" hidden>
+  <nav class="categories" aria-label="Customization tools">
+    <button data-category="character">Character</button>
+    <button data-category="accessories">Accessories</button>
+    <button data-category="scene">Scene</button>
+    <button data-category="widgets">Widgets</button>
+    <button data-category="transformations">Transformations</button>
+  </nav>
 <section class="panel avatar-panel" data-tools="character"><h2>Character</h2><div id="portraits"></div>
         <div id="celestial-controls" hidden>
           <label class="toggle"><input id="celestial-wings" type="checkbox" checked> Angel wings</label>
@@ -87,13 +98,14 @@
         <label for="piece-layer">Layer</label>
         <select id="piece-layer"><option value="back">Behind avatar</option><option value="front">In front of avatar</option></select>
         <button type="button" id="piece-reset">Reset accessory</button>
-        <hr>
-        <h2>Presets</h2>
+        <details open class="tool-group">
+        <summary>Saved presets</summary>
         <select aria-label="Saved presets" id="preset"></select>
         <div class="buttons"><button id="preset-load" type="button">Apply</button><button id="preset-delete" type="button">Delete</button></div>
         <input id="preset-name" aria-label="Preset name" maxlength="40" placeholder="New preset name">
         <button type="button" id="preset-save">Save preset</button>
         <small role="status" id="preset-status"></small>
+        </details>
       </aside>
 <section data-tools="scene">
       <section class="panel background-panel">
@@ -132,8 +144,15 @@
         <div class="widget-board-header">
           <h2>Scene widgets</h2>
         </div>
-        <p class="widget-hint">Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
+        <div class="widget-filters">
+          <input id="widget-search" type="search" placeholder="Find widget" aria-label="Find widget">
+          <label class="toggle"><input id="widget-active" type="checkbox"> In scene</label>
+        </div>
+        <p id="widget-empty" role="status" hidden>No matching widgets</p>
         <ul id="widget-board" class="widget-board"></ul>
+        <details class="tool-group"><summary>Direct editing</summary>
+          <p>Drag across empty space to select several widgets, then drag any selected widget to move the group. Drag a single widget’s edge to resize it.</p>
+        </details>
       </section>
 </section>
 <section data-tools="transformations" class="panel avatar-panel">
@@ -174,7 +193,8 @@
           </details>
         </div>
 </section>
-<section class="panel layer-panel">
+<details class="panel layer-panel" open>
+    <summary>Scene layer order</summary>
     <div class="scene-layer-controls" role="group" aria-label="Scene layer order">
       <label for="scene-layer">Selected layer</label>
       <select id="scene-layer"><option value="">Select a layer</option></select>
@@ -190,24 +210,25 @@
       <output id="scene-group-count" hidden></output>
     </div>
       <p>Drag the avatar to move it. Drag a corner to resize. Double-click the avatar in Avatar Capture for full screen.</p>
-</section></section>
-<section id="settings-panel" class="panel avatar-panel" hidden><h2>Language</h2>
+</details></section>
+<section id="settings-panel" class="avatar-panel" hidden>
+<details open class="panel"><summary>Language</summary>
 <select data-language aria-label="Language"><option value="es">Español</option><option value="en">English</option></select>
-<h2>Avatar Capture</h2>
+</details>
+<details open class="panel"><summary>Avatar Capture</summary>
+        <label for="capture-format">Avatar capture format</label>
         <select id="capture-format" aria-label="Avatar capture format">
           <option value="landscape">Landscape (16:9)</option>
           <option value="portrait">Portrait (9:16)</option>
         </select>
+        <label for="capture-quality">Avatar Capture quality</label>
         <select id="capture-quality" aria-label="Avatar Capture quality" title="Avatar Capture quality">
           <option value="balanced">1080p · 30 fps</option>
           <option value="smooth">1080p · 60 fps</option>
           <option value="light">720p · 30 fps</option>
         </select>
-    <div class="preview-heading">
-      <h2>Avatar Capture preview</h2>
-      <p id="broadcast-link-status" role="status">Checking the local Broadcast link…</p>
-    </div>
-        <h2>Tracking</h2>
+</details>
+<details open class="panel"><summary>Tracking</summary>
         <label class="toggle" title="30 fps preview and lighter face and hand tracking. Avatar Capture keeps its selected quality."><input id="live-mode" type="checkbox" checked> Live mode · lower CPU</label>
         <div class="buttons">
           <button id="camera" type="button">Starting camera…</button>
@@ -218,6 +239,9 @@
         <p id="tracking" role="status">Starting camera…</p>
         <p id="hands" role="status" hidden></p>
         <p id="mic-status" role="status" hidden></p>
+</details>
+<details open class="panel"><summary>Connections</summary>
+        <p id="broadcast-link-status" role="status">Checking the local Broadcast link…</p>
         <fieldset id="tikfinity-controls">
           <legend>Live sources</legend>
           <div class="likes-source">
@@ -229,11 +253,15 @@
             <small id="broadcast-likes-status" role="status">Off</small>
           </div>
         </fieldset>
-</section>
+</details></section>
 </aside></div>
     <video id="webcam" muted playsinline hidden></video>
   </main>
-<dialog class="panel" id="reaction-catalog" aria-labelledby="catalog-title"><form method="dialog"><h2 id="catalog-title">Reactions</h2><button aria-label="Close">×</button></form><div id="reaction-list"></div></dialog>
+<dialog class="panel" id="reaction-catalog" aria-labelledby="catalog-title">
+  <form method="dialog"><h2 id="catalog-title">Reactions</h2><button aria-label="Close">×</button></form>
+  <p>Play once, add to favorites or loop</p>
+  <div id="reaction-list"></div>
+</dialog>
   <dialog id="widget-editor" class="panel widget-editor" aria-labelledby="widget-editor-title">
     <div class="widget-editor-header">
       <h2 id="widget-editor-title"></h2>
