@@ -1,3 +1,4 @@
+import { englishStudio, openPanel, simulate } from "./test-navigation.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -23,9 +24,13 @@ try {
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Test", "NotAllowedError"); };
   });
+  await englishStudio(page);
   await page.goto("http://127.0.0.1:24894/?broadcast=1");
+  await openPanel(page, "settings");
   await page.check("#live-mode");
+  await openPanel(page, "live");
   await page.selectOption("#character", "bunuelo-celestial");
+  await openPanel(page, "transformations");
   await page.click("#power-settings summary");
   const choices = page.locator("#power-rows select");
   assert.deepEqual(await choices.evaluateAll(rows => rows.map(r => r.value)), forms.slice(1, 6));
@@ -35,13 +40,15 @@ try {
   }
   await page.click("#power-save");
   const ids = ["potaje", "bunuelo-gangster", "bunuelo-celestial", "robot"];
+  await openPanel(page, "live");
   for (const id of ids) {
     await page.selectOption("#character", id);
-    await page.click('[data-power="reset"]');
+    await simulate(page, "reset");
     for (const name of forms.slice(6)) {
-      await page.click('[data-power="1"]');
+      await simulate(page, "1");
       assert.equal(await page.textContent("#active-form"), name);
     }
+    await openPanel(page, "live");
     for (let i = 1; i <= 5; i++) {
       await page.selectOption("#power-mode", "form:" + i);
       assert.equal(await page.textContent("#active-form"), forms[i + 5]);
@@ -49,6 +56,7 @@ try {
     await page.selectOption("#power-mode", "auto");
   }
   await page.selectOption("#character", "bunuelo-celestial");
+  await openPanel(page, "character");
   await page.uncheck("#celestial-halo");
   await page.reload();
   await page.selectOption("#power-mode", "form:5");

@@ -1,3 +1,4 @@
+import { englishStudio, openPanel, simulate } from "../../avatar-screen/test-navigation.mjs";
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -55,6 +56,7 @@ try {
     };
   });
   await page.goto('http://127.0.0.1:24968');
+  await englishStudio(face);
   await face.goto('http://127.0.0.1:24969/?pin-controls=1&broadcast=1');
   await face.selectOption('#character', 'bunuelo-celestial');
   assert.ok(await face.isChecked('#broadcast-likes'));
@@ -134,18 +136,21 @@ try {
     assert.equal(await page.inputValue('#quick-voice'), 'off');
     await page.click('[data-jump=live-monitor]');
   }
+  await openPanel(face, "transformations");
   await face.click('#sequence-new');
   await face.fill('#sequence-name', 'Coins');
   await face.selectOption('#sequence-event', 'coins');
   for (const [i, goal] of [100, 500, 1000].entries()) await face.fill('#form-' + (i + 1) + '-goal', String(goal));
   await face.selectOption('#power-rows select >> nth=0', 'Azul');
   await face.click('#phase-add');
+  face.once('dialog', dialog => dialog.accept());
   await face.click('#power-rows fieldset:last-child button:last-child');
   await face.click('#power-save');
   await face.check('#sequence-enabled');
   await face.selectOption('#sequence', 'celestial-likes');
   const like = total => send('like', { total: String(total), count: 1 });
   const form = value => face.waitForFunction(name => document.querySelector('#active-form').textContent === name, value);
+  await openPanel(face, "live");
   await face.selectOption('#power-mode', 'none');
   like(125);
   await face.waitForFunction(() => document.querySelector('#like-count').value.startsWith('125 /'));
@@ -163,15 +168,16 @@ try {
   await page.waitForFunction(() => window.cues.length === 2);
   assert.match(await page.textContent('#follower-status'), /Nuevo seguidor/);
   assert.match(await page.textContent('#live-direct-counts'), /125.*seguidores · 1$/);
+  await openPanel(face, "transformations");
   await face.selectOption('#sequence', { label: 'Coins' });
   await face.waitForFunction(() => document.querySelector('#like-count').value.startsWith('100 / 500 coins'));
   await form('Super Saiyajin');
   await face.click('#sequence-up');
   await form('Azul');
-  await face.click('[data-power=reset]');
+  await simulate(face, "reset");
   await form('Super Saiyajin');
   await face.selectOption('#sequence', 'celestial-likes');
-  await face.click('[data-power=reset]');
+  await simulate(face, "reset");
   like(625);
   await form('Super Saiyajin 2');
   like(300);
@@ -198,11 +204,13 @@ try {
   await form('Celestial');
   await face.waitForFunction(() => document.querySelector('#like-count').textContent.startsWith('20 /'));
   await page.click('#live-direct-connect');
+  await openPanel(face, "live");
   await face.selectOption('#power-mode', 'none');
   await face.reload();
   await face.waitForSelector('#sequence option', { state: 'attached' });
   assert.equal(await face.inputValue('#power-mode'), 'none');
   assert.equal(await face.inputValue('#sequence'), 'celestial-likes');
+  await openPanel(face, "transformations");
   await face.selectOption('#sequence', { label: 'Coins' });
   assert.equal(await face.inputValue('#sequence-name'), 'Coins');
   assert.equal(await face.inputValue('#sequence-unit'), 'coins');

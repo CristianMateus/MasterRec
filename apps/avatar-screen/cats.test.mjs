@@ -1,3 +1,4 @@
+import { englishStudio, openPanel } from "./test-navigation.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -22,14 +23,18 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  await englishStudio(page);
   await page.goto(base + "/?broadcast=1");
   await page.selectOption("#character", "route");
+  await openPanel(page, "settings");
   await page.selectOption("#capture-format", "landscape");
+  await openPanel(page, "character");
   await page.fill("#avatar-size", "75");
-  const select = name => page.selectOption("#scene-layer", name);
+  const select = async name => { await openPanel(page, "widgets"); await page.selectOption("#scene-layer", name); };
   const flip = axis => page.click('[data-flip="flip' + axis + '"]');
   const box = () => page.locator("#scene-selection").boundingBox();
   const state = () => page.evaluate(() => JSON.parse(localStorage.getItem("avatar-studio-widgets")).route);
+  await openPanel(page, "widgets");
   await page.click('[aria-label="Add Cat 1"]');
   const popup = page.waitForEvent("popup");
   await page.click("#actions-window");
@@ -60,7 +65,7 @@ try {
   await flip("Y");
   const saved = await state();
   assert.ok(saved.cat.flipX && !saved.cat.flipY && !saved.cat2.flipX && saved.cat2.flipY);
-  await page.click("#edit-accessories");
+  await openPanel(page, "accessories");
   await page.check("#piece-flipX");
   await page.fill("#preset-name", "Cats");
   await page.click("#preset-save");
@@ -68,12 +73,13 @@ try {
   assert.deepEqual(await state(), saved);
   await select("cat2");
   await flip("Y");
-  await page.click("#edit-accessories");
+  await openPanel(page, "accessories");
   await page.uncheck("#piece-flipX");
   await page.click("#preset-load");
   assert.ok(await page.isChecked("#piece-flipX"));
   assert.deepEqual((await state()).cat2, saved.cat2);
   await page.click("#close-accessories");
+  await openPanel(page, "widgets");
   await page.click('[aria-label="Remove Cat 2"]');
   assert.equal((await state()).cat2.enabled, false);
   await page.click("#widget-undo");
@@ -129,6 +135,7 @@ try {
   await receiver.evaluate(() => { channel.send("cat:2:1"); channel.send("music:1"); });
   await receiver.waitForFunction(() => cats[1]);
   for (const format of ["landscape", "portrait"]) {
+    await openPanel(page, "settings");
     await page.selectOption("#capture-format", format);
     await receiver.waitForFunction(wide => {
       const v = document.querySelector("video");

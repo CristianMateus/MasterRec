@@ -1,3 +1,4 @@
+import { englishStudio, openPanel, simulate } from "./test-navigation.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -20,6 +21,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   context.setDefaultTimeout(6000);
   const errors = [];
+  await englishStudio(context);
   context.on("page", page => page.on("pageerror", error => {
     console.error(error);
     errors.push(error.message);
@@ -77,6 +79,12 @@ try {
   });
   await probe.goto("http://127.0.0.1:24884/?broadcast=1", { waitUntil: "domcontentloaded", timeout: 30000 });
   await probe.waitForFunction(() => document.querySelector("#camera").textContent === "Disable camera", null, { polling: 50 });
+  const stream = await probe.evaluateHandle(() => document.querySelector("#webcam").srcObject);
+  for (const language of ["es", "en"]) {
+    await probe.selectOption("header [data-language]", language);
+    assert.ok(await probe.evaluate(previous => previous && document.querySelector("#webcam").srcObject === previous, stream));
+  }
+  await stream.dispose();
   assert.deepEqual(await probe.evaluate(() => sampleSecond()), { renders: 30, faces: 20, hands: 10 });
   assert.deepEqual(await probe.evaluate(() => sampleSecond("bunuelo-celestial")), { renders: 30, faces: 20, hands: 0 });
   assert.deepEqual(await probe.evaluate(() => {
@@ -88,7 +96,9 @@ try {
   await page.routeWebSocket("ws://localhost:21213/", socket => { sockets.push(socket); });
   await page.goto("http://127.0.0.1:24884/?broadcast=1");
   assert.equal(await page.isChecked("#live-mode"), false);
+  await openPanel(page, "settings");
   await page.check("#live-mode");
+  await openPanel(page, "widgets");
   await page.click('[aria-label="Add Cheems"]');
   await page.selectOption("#scene-layer", "avatar");
   const selection = page.locator("#scene-selection");
@@ -104,6 +114,7 @@ try {
   const saved = await size();
   await page.click("#widget-undo");
   assert.equal(await size(), "100");
+  await openPanel(page, "character");
   await page.fill("#avatar-size", saved);
   await page.waitForSelector('#background-file:enabled', {state:'attached'});
   // Model the decoder dropping to HAVE_METADATA during a loop or clip change.
@@ -159,6 +170,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#background-choice').value);
   const background = await page.inputValue('#background-choice');
   await page.check('#keep-scene');
+  await openPanel(page, "live");
   await page.selectOption("#character", "robot");
   assert.equal(await size(), saved);
   assert.equal(await page.inputValue('#background-choice'), background);
@@ -166,9 +178,11 @@ try {
   await page.waitForSelector('#background-file:enabled', {state:'attached'});
   assert.ok(await page.isChecked('#keep-scene'));
   assert.equal(await page.inputValue('#background-choice'), background);
+  await openPanel(page, "character");
   await page.uncheck('#keep-scene');
   assert.equal(await page.inputValue('#background-choice'), '');
   assert.equal(await size(), "100");
+  await openPanel(page, "live");
   await page.selectOption("#character", "route");
   await page.reload();
   assert.equal(await size(), saved);
@@ -184,6 +198,7 @@ try {
   await canvas.dblclick();
   await capture.waitForFunction(() => document.fullscreenElement);
   for (const [format, width, height] of [["landscape", 1280, 720], ["landscape", 1024, 768], ["portrait", 405, 720]]) {
+    await openPanel(page, "settings");
     await page.selectOption("#capture-format", format);
     await capture.setViewportSize({ width, height });
     await capture.waitForFunction(() => {
@@ -201,25 +216,32 @@ try {
   await page.setViewportSize({ width: 375, height: 800 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await capture.close();
+  await openPanel(page, "live");
   await page.selectOption("#character", "bunuelo-celestial");
   await page.reload();
   assert.equal(await page.inputValue("#character"), "bunuelo-celestial");
+  await openPanel(page, "settings");
   await page.selectOption("#capture-format", "portrait");
   await verifyCelestial(page);
   await verifyTikfinity(page);
+  await openPanel(page, "character");
   await page.uncheck("#celestial-wings");
   await page.reload();
   assert.equal(await page.isChecked("#celestial-wings"), false);
   assert.equal(await page.isChecked("#celestial-halo"), true);
+  await openPanel(page, "character");
   await page.check("#celestial-wings");
   await page.uncheck("#celestial-halo");
+  await openPanel(page, "live");
   await page.selectOption("#character", "route");
   assert.ok(await page.isHidden("#celestial-controls"));
   await page.selectOption("#character", "bunuelo-celestial");
   assert.ok(await page.isChecked("#celestial-wings"));
   assert.equal(await page.isChecked("#celestial-halo"), false);
+  await openPanel(page, "character");
   await page.check("#celestial-halo");
   await verifyForms(page);
+  await openPanel(page, "live");
   await page.selectOption("#character", "route");
   await verifyAccessories(page);
   const startup = page.waitForEvent('popup');
@@ -247,13 +269,14 @@ try {
 async function mockTikfinity(page) {
   sockets.length = 0;
   assert.equal(await page.isChecked("#tikfinity"), false);
+  await openPanel(page, "settings");
   await page.check("#tikfinity");
   await page.waitForSelector('#tikfinity-controls[data-connected="true"]');
   return sockets;
 }
 
 async function verifyTikfinity(page) {
-  await page.click('[data-power="reset"]');
+  await simulate(page, "reset");
   const sockets = await mockTikfinity(page);
   const send = data => sockets.at(-1).send(JSON.stringify({ event: "like", data }));
   const likes = n => page.waitForFunction(n => document.querySelector("#like-count").value.startsWith(n + " /"), n);
@@ -270,27 +293,32 @@ async function verifyTikfinity(page) {
   send({ totalLikeCount: 100 });
   send({ msgId: "B", likeCount: 1 });
   await likes(101);
-  await page.click('[data-power="reset"]');
+  await simulate(page, "reset");
   send({ totalLikeCount: 101 });
   send({ totalLikeCount: 102 });
   await likes(1);
   await sockets[1].close();
+  await openPanel(page, "settings");
   await page.uncheck("#tikfinity");
-  await page.click('[data-power="1"]');
+  await simulate(page, "1");
   await likes(2);
   await page.waitForTimeout(1200);
   assert.equal(sockets.length, 2);
-  await page.click('[data-power="reset"]');
+  await simulate(page, "reset");
 }
 
 // Compare characters on the same plain scene. Sample canvas changes, not monitor presentation.
 async function benchmarkCapture(page, capture, canvas, character) {
+  await openPanel(page, "settings");
   await page.selectOption("#capture-format", "portrait");
+  await openPanel(page, "live");
   await page.selectOption("#character", "robot");
+  await openPanel(page, "character");
   await page.check("#keep-scene");
+  await openPanel(page, "live");
   await page.selectOption("#character", character);
   if (process.env.AVATAR_ACCESSORIES === "1") {
-    await page.click("#edit-accessories");
+    await openPanel(page, "accessories");
     for (const key of ["glasses", "orbit", "angel", "devil"]) {
       await page.selectOption("#piece", key);
       await page.check("#piece-visible");
@@ -300,6 +328,7 @@ async function benchmarkCapture(page, capture, canvas, character) {
   if (/^[1-5]$/.test(process.env.AVATAR_POWER)) {
     await page.selectOption("#power-mode", "form:" + process.env.AVATAR_POWER);
   }
+  await openPanel(page, "settings");
   await page.click("#demo");
   let stream, events = 0;
   if (process.env.AVATAR_TIKFINITY === "1") {
@@ -313,6 +342,7 @@ async function benchmarkCapture(page, capture, canvas, character) {
     if (process.env.AVATAR_COMPARE === "1") {
       const runs = [];
       for (const format of ["landscape", "portrait"]) {
+        await openPanel(page, "settings");
         await page.selectOption("#capture-format", format);
         for (const enabled of [false, true]) {
           await setEffects(page, enabled);
@@ -330,21 +360,25 @@ async function benchmarkCapture(page, capture, canvas, character) {
     clearInterval(stream);
   }
   if (stream) {
+    await openPanel(page, "settings");
     await page.uncheck("#tikfinity");
     console.log("TikFinity messages", events);
     assert.ok(parseInt(await page.textContent("#like-count")) >= events / 2 - 10);
   }
-  if (process.env.AVATAR_POWER) await page.click('[data-power="reset"]');
+  if (process.env.AVATAR_POWER) await simulate(page, "reset");
   if (process.env.AVATAR_ACCESSORIES === "1") {
-    await page.click("#edit-accessories");
+    await openPanel(page, "accessories");
     for (const key of ["glasses", "orbit", "angel", "devil"]) {
       await page.selectOption("#piece", key);
       await page.uncheck("#piece-visible");
     }
     await page.click("#close-accessories");
   }
+  await openPanel(page, "settings");
   await page.click("#demo");
+  await openPanel(page, "character");
   await page.uncheck("#keep-scene");
+  await openPanel(page, "live");
   await page.selectOption("#character", "route");
 }
 
@@ -385,6 +419,7 @@ async function measureMotion(capture, canvas, format, label) {
 }
 
 async function verifyForms(page) {
+  await openPanel(page, "transformations");
   await page.click("#power-settings summary");
   await page.fill("#form-1-goal", "500");
   await page.click("#power-save");
@@ -392,17 +427,21 @@ async function verifyForms(page) {
   for (let i = 1; i <= 5; i++) await page.fill("#form-" + i + "-goal", String(i * 25));
   await page.uncheck("#form-4-aura");
   await page.click("#power-save");
-  await page.click('[data-power="99"]');
+  await simulate(page, "99");
   assert.equal(await page.textContent("#active-form"), "Super Saiyajin Dios");
+  await openPanel(page, "character");
   await page.uncheck("#celestial-wings");
-  await page.click('[data-power="1"]');
+  await simulate(page, "1");
   assert.equal(await page.textContent("#active-form"), "Super Saiyajin 4");
   assert.ok(await page.isChecked("#celestial-wings"));
+  await openPanel(page, "character");
   await page.uncheck("#celestial-halo");
+  await openPanel(page, "live");
   await page.selectOption("#power-mode", "form:3");
-  await page.click('[data-power="1000"]');
+  await simulate(page, "1000");
   assert.equal(await page.textContent("#active-form"), "Super Saiyajin Dios");
   assert.ok(!await page.isChecked("#celestial-wings"));
+  await openPanel(page, "live");
   await page.selectOption("#power-mode", "auto");
   assert.equal(await page.textContent("#active-form"), "Azul");
   const ids = await page.locator("#character option").evaluateAll(options => options.map(o => o.value));
@@ -428,7 +467,7 @@ async function verifyForms(page) {
   assert.deepEqual(unchanged, []);
   for (const id of ids) {
     await page.selectOption("#character", id);
-    assert.ok(await page.isVisible("#like-simulator"));
+    assert.ok(await page.isVisible("#like-progress"));
     assert.equal(await page.textContent("#active-form"), "Azul");
     assert.equal(await page.textContent("#like-count"), "1100 / 125 likes · Active");
   }
@@ -442,18 +481,21 @@ async function verifyForms(page) {
   assert.ok(await page.isChecked("#form-3-aura"));
   await page.selectOption("#power-mode", "form:4");
   assert.ok(!await page.isChecked("#celestial-halo"));
-  await page.click('[data-power="reset"]');
+  await simulate(page, "reset");
   assert.ok(await page.isChecked("#celestial-halo"));
   assert.equal(await page.textContent("#like-count"), "0 / 25 likes");
 }
 
 async function verifyAccessories(page) {
-  await page.click("#edit-accessories");
+  await openPanel(page, "accessories");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await openPanel(page, "character");
   await page.check("#keep-scene");
   const ids = await page.locator("#character option").evaluateAll(options => options.map(o => o.value));
   for (const [index, id] of ids.entries()) {
+    await openPanel(page, "live");
     await page.selectOption("#character", id);
+    await openPanel(page, "accessories");
     await page.selectOption("#piece", "glasses");
     assert.equal(await page.isChecked("#piece-visible"), false);
     await page.check("#piece-visible");
@@ -469,9 +511,11 @@ async function verifyAccessories(page) {
     assert.equal(await page.inputValue("#piece-x"), String(index + 3));
   }
   await page.reload();
-  await page.click("#edit-accessories");
+  await openPanel(page, "accessories");
   for (const [index, id] of ids.entries()) {
+    await openPanel(page, "live");
     await page.selectOption("#character", id);
+    await openPanel(page, "accessories");
     await page.selectOption("#piece", "glasses");
     assert.equal(await page.inputValue("#preset"), "Studio");
     assert.ok(await page.isChecked("#piece-visible"));
@@ -487,7 +531,9 @@ async function verifyAccessories(page) {
   page.once("dialog", dialog => dialog.accept());
   await page.click("#preset-delete");
   assert.ok(await page.isDisabled("#preset-load"));
+  await openPanel(page, "character");
   await page.uncheck("#keep-scene");
+  await openPanel(page, "live");
   await page.selectOption("#character", "route");
 }
 
@@ -548,6 +594,7 @@ async function verifyCelestial(page) {
       return false;
     };
   });
+  await openPanel(page, "settings");
   await page.click("#mic-sync");
   await page.waitForFunction(() => tongueVisible());
   await page.click("#mic-sync");

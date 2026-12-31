@@ -1,3 +1,4 @@
+import { englishStudio, openPanel, simulate } from "../../avatar-screen/test-navigation.mjs";
 import { useLegacyTikTok } from './legacy-tiktok.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -311,8 +312,10 @@ try {
   avatar.setDefaultTimeout(10000);
   await avatar.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:24895/')
     ? route.continue() : route.abort());
+  await englishStudio(avatar);
   await avatar.goto('http://127.0.0.1:24895/?pin-controls=1&broadcast=1');
   await avatar.selectOption('#character','bunuelo-celestial');
+  await openPanel(avatar, "settings");
   await avatar.check('#broadcast-likes');
   await avatar.waitForFunction(() => document.querySelector('#broadcast-likes-status').textContent.includes('≈1200'));
   assert.match(await avatar.textContent('#like-count'), /^0 /);
@@ -326,7 +329,7 @@ try {
   assert.equal((await avatarLikes()).total, 125);
   await avatar.waitForFunction(() => document.querySelector('#active-form').textContent === 'Super Saiyajin');
   assert.match(await avatar.textContent('#like-count'), /^125 /);
-  await avatar.click('[data-power=reset]');
+  await simulate(avatar, "reset");
   await live.evaluate(() => document.querySelector('[data-e2e=live-like-count]').textContent = '140');
   await avatar.waitForFunction(() => document.querySelector('#like-count').textContent.startsWith('15 /'));
   await avatar.close();

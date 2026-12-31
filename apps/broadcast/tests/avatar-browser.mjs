@@ -1,3 +1,4 @@
+import { englishStudio, openPanel, simulate } from "../../avatar-screen/test-navigation.mjs";
 // Run with disposable Edge contexts, synthetic input and local servers only.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -51,6 +52,7 @@ try {
   const avatar = await context.newPage();
   let feed;
   await avatar.routeWebSocket('ws://localhost:21213/', socket => { feed = socket; });
+  await englishStudio(avatar);
   await avatar.goto(studio + '/?pin-controls=1&broadcast=1');
   await avatar.waitForTimeout(1000);
   for (const width of [1280, 520]) {
@@ -61,8 +63,8 @@ try {
       window.scrollBy(0, 350);
       const moved = before - preview.getBoundingClientRect().top;
       window.scrollTo(0, 0);
-      return moved > 100 && getComputedStyle(preview).position !== 'sticky';
-    }), 'preview scrolls at width ' + width);
+      return Math.abs(moved) < 2 && preview.getBoundingClientRect().bottom > 0;
+    }), 'preview remains available at width ' + width);
   }
   await avatar.setViewportSize({width:1280, height:720});
   assert.equal(context.pages().length, 1);
@@ -97,6 +99,7 @@ try {
     await page.selectOption('#avatar-graphic', name);
     await page.check('#avatar-flipX');
     await avatar.waitForFunction(key => JSON.parse(localStorage.getItem('avatar-studio-widgets')).route[key]?.flipX, name);
+    await openPanel(avatar, "widgets");
     await avatar.selectOption('#scene-layer', name);
     await avatar.click('[data-flip=flipY]');
     await page.waitForSelector('#avatar-flipY:checked');
@@ -117,6 +120,7 @@ try {
       return rotate.call(this, angle);
     };
   });
+  await openPanel(avatar, "widgets");
   await avatar.click('[aria-label="Add Cheems"]');
   await avatar.waitForFunction(() => window.cheemsAngle === -.11);
   const reportSong = title => page.evaluate(title => {
@@ -132,12 +136,15 @@ try {
   await page.evaluate(() => document.querySelector('#song-auto').click());
   assert.ok(await page.isDisabled('#avatar-center'));
   await page.check('#avatar-keep');
+  await openPanel(avatar, "character");
   await avatar.waitForSelector('#keep-scene:checked');
   await page.selectOption('#avatar-character','robot');
   await avatar.waitForFunction(() => document.querySelector('#character').value === 'robot');
   assert.match(await page.textContent('#avatar-owner'), /Tabla de ruta/);
+  await openPanel(avatar, "live");
   await avatar.selectOption('#character','potaje');
   await page.waitForFunction(() => document.querySelector('#avatar-character').value === 'potaje');
+  await openPanel(avatar, "character");
   await avatar.uncheck('#keep-scene');
   await page.waitForFunction(() => !document.querySelector('#avatar-keep').checked);
   await page.selectOption('#avatar-character','route');
@@ -145,6 +152,7 @@ try {
   const original = await avatar.inputValue('#background-choice');
   await page.selectOption('#avatar-character', 'bunuelo-celestial');
   await page.waitForSelector('#avatar-wings:checked');
+  await openPanel(avatar, "settings");
   await avatar.check('#broadcast-likes');
   await page.waitForSelector('#avatar-form:text("TikTok · esperando likes exactos")');
   await avatar.check('#tikfinity');
@@ -154,9 +162,10 @@ try {
   await page.waitForSelector('#avatar-likes:text("100 / 500")');
   await avatar.uncheck('#tikfinity');
   await page.waitForSelector('#avatar-form:text("Simulador local")');
-  await avatar.click('[data-power="reset"]');
+  await simulate(avatar, "reset");
   await page.waitForSelector('#avatar-likes:text("0 / 100")');
   await page.uncheck('#avatar-wings');
+  await openPanel(avatar, "character");
   await avatar.waitForSelector('#celestial-wings:not(:checked)');
   await avatar.uncheck('#celestial-halo');
   await page.waitForSelector('#avatar-halo:not(:checked)');
@@ -165,15 +174,19 @@ try {
   await avatar.waitForSelector('#celestial-wings:checked');
   await avatar.waitForSelector('#celestial-halo:checked');
   await page.click('#avatar-power [data-power="99"]');
+  await openPanel(avatar, "live");
   await avatar.waitForSelector('#like-count:text("99 / 100")');
-  await avatar.click('[data-power="1"]');
+  await simulate(avatar, "1");
   await page.waitForSelector('#avatar-likes:text("100 / 500 likes · Activo")');
   await page.click('#avatar-power [data-power="1"]');
+  await openPanel(avatar, "live");
   await avatar.waitForSelector('#like-count:text("101 / 500 likes · Active")');
   await page.click('#avatar-power [data-power=reset]');
-  await avatar.waitForSelector('[data-power=transform]:enabled');
+  await openPanel(avatar, "transformations");
+  await avatar.waitForSelector('[data-power=transform]:enabled', { state: 'attached' });
   assert.equal(await avatar.textContent('#like-count'), '0 / 100 likes');
   await page.click('#avatar-power [data-power=transform]');
+  await openPanel(avatar, "live");
   await avatar.waitForSelector('#like-count:text("0 / 100 likes · Active")');
   await page.selectOption('#avatar-mode', 'form:5');
   await avatar.waitForFunction(() => document.querySelector('#power-mode').value === 'form:5');
@@ -183,10 +196,12 @@ try {
   await page.waitForSelector('#avatar-form:text("Super Saiyajin Dios")');
   await page.selectOption('#avatar-mode', 'form:5');
   await avatar.waitForSelector('#active-form:text("Azul")');
+  await openPanel(avatar, "settings");
   await avatar.check('#tikfinity');
   await page.waitForSelector('#avatar-form:text("TikFinity")');
   let total = 1200;
   if (process.env.AVATAR_NEON === '1') {
+    await openPanel(avatar, "widgets");
     await avatar.click('[aria-label="Add Neon Sign 1"]');
     await avatar.selectOption('[data-neon=preset]', 'rgb');
     await avatar.check('[data-neon=pulse]');
@@ -201,6 +216,7 @@ try {
   })), 100);
   try {
     if (process.argv.includes('--controls-only')) {
+      await openPanel(avatar, "live");
       await avatar.waitForSelector('#active-form:text("Azul")');
       await page.waitForFunction(() => parseInt(document.querySelector('#avatar-likes').textContent) > 1100);
     } else if (process.env.AVATAR_COMPARE === '1') {
@@ -215,9 +231,10 @@ try {
     assert.equal(await avatar.textContent('#active-form'), 'Azul');
   } finally {
     clearInterval(stream);
+    await openPanel(avatar, "settings");
     await avatar.uncheck('#tikfinity');
   }
-  await avatar.click('[data-power=reset]');
+  await simulate(avatar, "reset");
   await page.waitForSelector('#avatar-power [data-power=transform]:enabled');
   await page.selectOption('#avatar-character', 'route');
   await avatar.waitForFunction(id => document.querySelector('#background-choice').value === id, original);
@@ -229,6 +246,7 @@ try {
   await page.check('#avatar-enabled');
   await avatar.waitForSelector('#sequence-enabled:checked');
   await page.selectOption('#avatar-mode', 'form:2');
+  await openPanel(avatar, "live");
   await avatar.waitForSelector('#active-form:text("Super Saiyajin 2")');
   await page.selectOption('#avatar-mode', 'none');
   await avatar.waitForFunction(() => document.querySelector('#power-mode').value === 'none');
@@ -245,6 +263,15 @@ try {
   await avatar.click('#actions-window');
   const external = await opening;
   await external.waitForSelector('[data-reaction=celebrate].is-playing');
+  const peer = await avatar.evaluateHandle(() => window.avatarPeer);
+  for (const language of ['es', 'en']) {
+    await avatar.selectOption('header [data-language]', language);
+    await external.waitForSelector('[data-reaction=celebrate].is-playing');
+    assert.equal(await external.getAttribute('html', 'lang'), language);
+    assert.ok(await avatar.evaluate(previous => previous === window.avatarPeer && previous.connectionState === 'connected', peer));
+    assert.equal(await loop.getAttribute('aria-pressed'), 'true');
+  }
+  await peer.dispose();
   await external.click('.live-stop');
   await page.waitForSelector('#avatar-stop:disabled');
   await page.getByRole('button', { name: 'Zoom una vez' }).click();
@@ -382,6 +409,7 @@ async function verifyCapture(avatar, page, effects = 'default') {
   };
   const video = await page.evaluateHandle(() => window.avatarVideo);
   for (const [format, width, height] of [['landscape', 1920, 1080], ['portrait', 1080, 1920]]) {
+    await openPanel(avatar, "settings");
     await avatar.selectOption('#capture-format', format);
     const canvas = capture.locator('canvas').first();
     assert.deepEqual(await canvas.evaluate(c => [c.width, c.height]), [width, height]);
@@ -425,5 +453,6 @@ async function verifyCapture(avatar, page, effects = 'default') {
     assert.notDeepEqual(await program.evaluate(sample), firstProgram, 'Frozen program in ' + format);
   }
   await capture.close();
+  await openPanel(avatar, "settings");
   await avatar.selectOption('#capture-format', 'landscape');
 }

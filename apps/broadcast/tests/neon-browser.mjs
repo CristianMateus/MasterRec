@@ -1,3 +1,4 @@
+import { openPanel } from "../../avatar-screen/test-navigation.mjs";
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -45,9 +46,13 @@ async function verify(app, port, test) {
 
 try {
   await verify('avatar-screen', '24991', async (page, save) => {
+    await page.selectOption('[data-language] >> nth=0', 'en');
     await page.selectOption('#character', 'route');
+    await openPanel(page, "settings");
     await page.selectOption('#capture-format', 'landscape');
+    await openPanel(page, "character");
     await page.fill('#avatar-size', '70');
+    await openPanel(page, "widgets");
     await page.click('[aria-label="Add Neon Sign 1"]');
     await page.fill('[data-neon=text]', '@Luna');
     await page.selectOption('[data-neon=font]', 'mono');
@@ -64,6 +69,7 @@ try {
     await page.fill('#widget-x', '90');
     await page.fill('#widget-size', '85');
     await page.reload();
+    await openPanel(page, "widgets");
     await page.click('[aria-label="Edit Neon Sign 1"]');
     assert.equal(await page.inputValue('[data-neon=font]'), 'mono');
     assert.equal(await page.inputValue('[data-neon=brightness]'), '82');
