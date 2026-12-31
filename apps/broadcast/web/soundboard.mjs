@@ -1,4 +1,6 @@
+import { trackPeak } from './audio-peaks.mjs';
 import { confirmAction } from './dialogs.mjs';
+import { interval, trimButton } from './audio-trim.mjs';
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
 
@@ -17,6 +19,7 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
   const playing = new Map();
   let previewSignal;
   const buffers = new Map();
+  const cuts = new WeakMap();
   const status = $('#sound-status');
   const arm = $('#sound-arm');
   const speaker = $('#sound-monitor');
@@ -48,7 +51,16 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       binding.key.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num ')].filter(Boolean).join('+');
   }
 
+  const effects = new Map();
+  let audition;
+  let generation = 0;
   function stopSound(id) {
+    effects.get(id)?.();
+    effects.delete(id);
+    if (audition?.id === id) {
+      audition.cancel();
+      audition = null;
+    }
     const item = playing.get(id);
     if (item) {
       playing.delete(id);
@@ -71,8 +83,9 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       render();
       return 'stopped';
     }
+    const started = generation;
     const { audio, mix } = await readyAudio();
-    if (!slots.includes(slot)) return;
+    if (started !== generation || !slots.includes(slot)) return;
     const file = library.get(slot.asset)?.file;
     if (!file) throw new Error('El archivo de este sonido no está disponible.');
     if (!buffers.has(slot.asset)) {
@@ -81,16 +94,30 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       buffers.set(slot.asset, decoded);
     }
     const buffer = await buffers.get(slot.asset);
-    if (!slots.includes(slot)) return;
+    if (started !== generation || !slots.includes(slot)) return;
     const node = audio.createBufferSource();
     const gain = audio.createGain();
-    node.buffer = buffer;
+    if (slot.trim && !cuts.has(slot.trim)) {
+      // A bounded buffer also keeps the end correct when loop is toggled mid-play.
+      const { start, end } = interval(slot.trim, buffer.duration);
+      const first = Math.floor(start * buffer.sampleRate);
+      const last = Math.ceil(end * buffer.sampleRate);
+      const slice = audio.createBuffer(buffer.numberOfChannels, last - first, buffer.sampleRate);
+      for (let c = 0; c < buffer.numberOfChannels; c++) {
+        slice.copyToChannel(buffer.getChannelData(c).subarray(first, last), c);
+      }
+      cuts.set(slot.trim, slice);
+    }
+    node.buffer = cuts.get(slot.trim) ?? buffer;
     node.loop = slot.loop && !privatePreview;
     gain.gain.value = slot.volume / 100;
     node.connect(gain);
+    const stopPeak = privatePreview ? null : trackPeak(gain, slot.name);
     if (privatePreview) {
       gain.connect(audio.destination);
       preview?.stop();
+      audition?.cancel();
+      audition = null;
       preview = node;
       previewSignal = { id: slot.id, node, gain };
     } else {
@@ -106,6 +133,7 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
     }
     node.onended = () => {
       node.disconnect();
+      stopPeak?.();
       gain.disconnect();
       if (preview === node) preview = null;
       if (previewSignal?.node === node) previewSignal = null;
@@ -115,6 +143,12 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       }
     };
     node.start();
+    if (slot.piece) {
+      const cancel = avatarControls.showPiece(slot.piece, slot.seconds, privatePreview);
+      if (!cancel) status.textContent = 'Conecta Avatar Capture para ver el accesorio.';
+      else if (privatePreview) audition = { id: slot.id, cancel };
+      else effects.set(slot.id, cancel);
+    }
     if (!privatePreview && slot.reaction) avatarControls.react(slot.reaction);
     if (!privatePreview) render();
     return 'playing';
@@ -201,6 +235,23 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
     $('#sound-slots').replaceChildren(...slots.map(slot => {
       const row = template.content.firstElementChild.cloneNode(true);
       const input = key => row.querySelector(`[data-sound="${key}"]`);
+      const piece = input('piece');
+      const seconds = input('seconds');
+      piece.value = slot.piece || '';
+      slot.piece = piece.value || '';
+      slot.seconds = Number.isFinite(slot.seconds) ? Math.min(60, Math.max(0.1, slot.seconds)) : 3;
+      seconds.value = slot.seconds;
+      function updatePiece() {
+        seconds.disabled = input('hint').hidden = !piece.value;
+        input('preview').textContent = piece.value ? 'Probar en privado' : 'Escuchar en privado';
+      }
+      piece.onchange = () => { slot.piece = piece.value; updatePiece(); save(); };
+      seconds.onchange = () => {
+        slot.seconds = Math.max(0.1, Math.min(60, Math.round((seconds.valueAsNumber || 3) * 10) / 10));
+        seconds.value = slot.seconds;
+        save();
+      };
+      updatePiece();
       input('name').value = slot.name;
       avatarControls.options(input('reaction'), slot.reaction);
       input('reaction').onchange = event => { slot.reaction = event.target.value; save(); };
@@ -232,6 +283,10 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
       input('play').textContent = playing.has(slot.id) && slot.loop ? 'Detener' : 'Reproducir';
       input('play').addEventListener('click', () => void action(() => play(slot)));
       input('preview').addEventListener('click', () => void action(() => play(slot, true)));
+      input('preview').after(trimButton(library.get(slot.asset)?.file, slot.trim, value => {
+        slot.trim = value;
+        save();
+      }, buffers.has(slot.asset) ? () => buffers.get(slot.asset) : undefined));
       input('change').onclick = () => choose(slot);
       input('remove').addEventListener('click', async () => {
         if (!await confirmAction('¿Quitar este sonido y su atajo?') || !slots.includes(slot)) return;
@@ -364,7 +419,7 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
         if (index < 0) throw new Error('El sonido ya no existe.');
         stopSound(target.id);
         const custom = target.name !== library.get(target.asset)?.name.replace(/\.[^.]+$/, '').slice(0, 100);
-        slots[index] = { ...target, asset: asset.id, name: custom ? target.name : name };
+        slots[index] = { ...target, trim: undefined, asset: asset.id, name: custom ? target.name : name };
         if (!slots.some(item => item.asset === target.asset)) buffers.delete(target.asset);
       } else {
         slots.push({ id: crypto.randomUUID(), name, asset: asset.id, volume: 70, loop: false, binding: null });
@@ -410,7 +465,10 @@ export function createSoundboard({ request, getAudio, library, save, avatarContr
   });
 
   $('#sound-stop').addEventListener('click', () => {
-    for (const id of playing.keys()) stopSound(id);
+    generation++;
+    for (const id of new Set([...playing.keys(), ...effects.keys()])) stopSound(id);
+    audition?.cancel();
+    audition = null;
     preview?.stop();
     preview = null;
     render();

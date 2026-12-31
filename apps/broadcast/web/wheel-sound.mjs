@@ -1,5 +1,7 @@
+import { trackPeak } from './audio-peaks.mjs';
 import { addMedia } from './project-store.mjs';
 import { audioWave } from './audio-wave.mjs';
+import { interval, trimButton } from './audio-trim.mjs';
 import { midiNotes, synthesize } from './wheel-midi.mjs';
 
 const $ = id => document.getElementById(id);
@@ -8,17 +10,22 @@ async function decode(file) {
   if (!file) throw new Error('El sonido guardado no está disponible. Vuelve a elegirlo.');
   if (file.size > 10 * 1024 * 1024) throw new Error('Usa un efecto corto de hasta 10 MB.');
   const data = await file.arrayBuffer();
-  if (/\.midi?$/i.test(file.name)) return synthesize(midiNotes(data));
+  if (/\.midi?$/i.test(file.name)) return synthesize(midiNotes(data, 120));
   return new OfflineAudioContext(1, 1, 44100).decodeAudioData(data);
 }
 
-export function createWheelSound({ getAudio, layouts, library, monitor, save }) {
-  const choice = $('wheel-sound');
-  const volume = $('wheel-volume');
-  const fileInput = $('wheel-sound-file');
-  const message = $('wheel-sound-status');
+export function createAlertSound({ getAudio, layouts, library, monitor, save }, prefix) {
+  const soundKey = prefix + 'Sound';
+  const volumeKey = prefix + 'Volume';
+  const fileKey = prefix + 'SoundFile';
+  const trimKey = prefix + 'Trim';
+  let editor;
+  const choice = $(prefix + '-sound');
+  const volume = $(prefix + '-volume');
+  const fileInput = $(prefix + '-sound-file');
+  const message = $(prefix + '-sound-status');
   const cache = new WeakMap();
-  let settings, revision = 0, playId = 0, playing, chime;
+  let settings = {}, revision = 0, playId = 0, playing, chime;
   volume.before(audioWave(() => playing?.gain));
 
   function stop() {
@@ -34,20 +41,29 @@ export function createWheelSound({ getAudio, layouts, library, monitor, save }) 
       })));
       return chime;
     }
-    const file = library.get(settings.wheelSoundFile)?.file;
+    const file = library.get(settings[fileKey])?.file;
     if (!file) return decode(file);
     if (!cache.has(file)) cache.set(file, decode(file));
     return cache.get(file);
   }
 
   function refresh() {
-    const file = library.get(settings.wheelSoundFile);
+    const file = library.get(settings[fileKey]);
     const custom = choice.querySelector('[value=file]');
     custom.disabled = !file;
     custom.textContent = file?.name ?? 'Mi archivo';
-    choice.value = settings.wheelSound ?? 'off';
-    volume.value = settings.wheelVolume ?? 50;
-    volume.disabled = $('wheel-listen').disabled = choice.value === 'off';
+    choice.value = settings[soundKey] ?? 'off';
+    editor?.remove();
+    if (choice.value === 'file' && file) {
+      const owner = settings;
+      editor = trimButton(file.file, owner[trimKey], value => {
+        owner[trimKey] = value;
+        save();
+      }, buffer, 3.3);
+      $(prefix + '-listen').after(editor);
+    }
+    volume.value = settings[volumeKey] ?? 50;
+    volume.disabled = $(prefix + '-listen').disabled = choice.value === 'off';
     message.textContent = '';
     if (choice.value !== 'off') {
       const stamp = revision;
@@ -68,27 +84,30 @@ export function createWheelSound({ getAudio, layouts, library, monitor, save }) 
       source.buffer = clip;
       gain.gain.value = Number(volume.value) / 100;
       source.connect(gain);
+      const stopPeak = preview ? null : trackPeak(gain, { wheel:'Ruleta', gift:'Regalos', follower:'Seguidores' }[prefix]);
       if (preview || monitor()) gain.connect(audio.destination);
       if (!preview) {
         for (const format of formats) {
           const layout = layouts.get(format);
-          if (layout?.audioOutput && !layout.program) gain.connect(layout.audioOutput);
+          if (layout?.audioOutput && (prefix !== 'wheel' || !layout.program)) gain.connect(layout.audioOutput);
         }
       }
       source.onended = () => {
+        stopPeak?.();
         source.disconnect();
         gain.disconnect();
         if (playing?.source === source) playing = undefined;
       };
       playing = { source, gain };
-      source.start(0, 0, Math.min(clip.duration, 3.3));
+      const range = interval(choice.value === 'file' && settings[trimKey] || { end: 3.3 }, clip.duration);
+      source.start(0, range.start, range.end - range.start);
     } catch (error) {
       if (stamp === playId) message.textContent = 'No se pudo reproducir el sonido. ' + error.message;
     }
   }
 
-  $('wheel-listen').onclick = () => void play([], true);
-  $('wheel-upload').onclick = () => fileInput.click();
+  $(prefix + '-listen').onclick = () => void play([], true);
+  $(prefix + '-upload').onclick = () => fileInput.click();
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = '';
@@ -98,12 +117,13 @@ export function createWheelSound({ getAudio, layouts, library, monitor, save }) 
     try {
       const clip = await decode(file);
       if (stamp !== revision) return;
-      const asset = await addMedia(file, 'wheel');
+      const asset = await addMedia(file, prefix);
       library.set(asset.id, asset);
       if (stamp !== revision) return;
       cache.set(file, Promise.resolve(clip));
-      settings.wheelSoundFile = asset.id;
-      settings.wheelSound = 'file';
+      settings[fileKey] = asset.id;
+      delete settings[trimKey];
+      settings[soundKey] = 'file';
       refresh();
       save();
     } catch (error) {
@@ -113,23 +133,24 @@ export function createWheelSound({ getAudio, layouts, library, monitor, save }) 
   choice.onchange = () => {
     revision++;
     stop();
-    settings.wheelSound = choice.value;
+    settings[soundKey] = choice.value;
     refresh();
     save();
   };
   volume.oninput = () => {
-    settings.wheelVolume = Number(volume.value);
-    if (playing) playing.gain.gain.value = settings.wheelVolume / 100;
+    settings[volumeKey] = Number(volume.value);
+    if (playing) playing.gain.gain.value = settings[volumeKey] / 100;
     save();
   };
 
   return {
-    activate(scene) {
+    configure(value) {
       revision++;
       stop();
-      settings = scene.streamTools;
+      settings = value;
       refresh();
     },
+    serialize: () => ({ ...settings }),
     play, stop
   };
 }
