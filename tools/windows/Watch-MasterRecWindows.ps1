@@ -1,6 +1,42 @@
+param([ValidateSet('Broadcast','AvatarStudio')][string]$Application)
+
 $ErrorActionPreference = 'Stop'
-# Use Windows' native app grouping unless the operator explicitly opts in.
-# This gate covers Broadcast, Avatar Studio and Potaje, including older launchers.
+if ($Application -and $env:MASTERREC_WINDOW_GROUPS -ne '0' -and $env:MASTERREC_WINDOW_ICONS -ne '1') {
+    # Resolve the actual browser owner, including launches forwarded to an existing instance.
+    $folder = if ($Application -eq 'Broadcast') { 'MasterRecBroadcast' } else { 'AvatarStudio' }
+    $profile = Join-Path $env:LOCALAPPDATA "$folder\Browser"
+    $argument = '(?:^|\s)"?--user-data-dir="?' + [regex]::Escape($profile) + '"?(?:\s|$)'
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $filter = "SessionId = $session AND (Name = 'msedge.exe' OR Name = 'chrome.exe')"
+    $deadline = [DateTime]::UtcNow.AddSeconds(25)
+    do {
+        $owner = Get-CimInstance Win32_Process -Filter $filter -Property ProcessId,CommandLine |
+            Where-Object { $_.CommandLine -match $argument -and $_.CommandLine -notmatch '\s--type=' } |
+            Select-Object -First 1
+        if ($owner) {
+            $browser = Get-Process -Id $owner.ProcessId -ErrorAction SilentlyContinue
+            if ($browser -and !$browser.HasExited) { break }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$browser -or $browser.HasExited) { return }
+    $created = $false
+    $mutex = [Threading.Mutex]::new($true, "Local\MasterRecGroup-$($browser.Id)", [ref]$created)
+    try {
+        if (!$created) { return }
+        Add-Type -Path (Join-Path $PSScriptRoot 'WindowIdentity.cs')
+        while (!$browser.HasExited) {
+            [MasterRecWindowIdentity]::GroupWindows($browser.Id, $Application)
+            if ($browser.WaitForExit(1500)) { break }
+        }
+    } finally {
+        if ($created) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+    return
+}
+
+# Legacy icon handling remains opt-in, including calls from older launchers.
 if ($env:MASTERREC_WINDOW_ICONS -ne '1') { return }
 $created = $false
 $mutex = [System.Threading.Mutex]::new($true, 'Local\MasterRecWindowIdentity', [ref]$created)

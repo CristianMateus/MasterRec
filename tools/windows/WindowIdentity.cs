@@ -75,6 +75,22 @@ public sealed class MasterRecWindowIdentity
         finally { PropVariantClear(ref value); }
     }
 
+    public static string ReadGroup(IntPtr window)
+    {
+        var interfaceId = typeof(IPropertyStore).GUID;
+        IPropertyStore store;
+        if (SHGetPropertyStoreForWindow(window, ref interfaceId, out store) < 0 || store == null) return null;
+        try
+        {
+            var key = new PropertyKey { Format = AppModel, Id = 5 };
+            PropVariant value;
+            if (store.GetValue(ref key, out value) < 0) return null;
+            try { return value.Type == 31 ? Marshal.PtrToStringUni(value.Text) : String.Empty; }
+            finally { PropVariantClear(ref value); }
+        }
+        finally { Marshal.ReleaseComObject(store); }
+    }
+
     private static bool AssignGroup(IntPtr window, string role, string icon)
     {
         var interfaceId = typeof(IPropertyStore).GUID;
@@ -82,10 +98,30 @@ public sealed class MasterRecWindowIdentity
         if (SHGetPropertyStoreForWindow(window, ref interfaceId, out store) < 0 || store == null) return false;
         try
         {
-            SetProperty(store, 3, icon + ",0"); // PKEY_AppUserModel_RelaunchIconResource
+            if (icon != null) SetProperty(store, 3, icon + ",0"); // PKEY_AppUserModel_RelaunchIconResource
+            if (role == "AvatarCapture" || role == "AvatarControls") role = "AvatarStudio";
             return SetProperty(store, 5, "MasterRec.Windows." + role); // PKEY_AppUserModel_ID
         }
         finally { Marshal.ReleaseComObject(store); }
+    }
+
+    // All app windows, including untitled popups, belong to the dedicated browser profile.
+    public static void GroupWindows(uint processId, string role)
+    {
+        if (role != "Broadcast" && role != "AvatarStudio") throw new ArgumentException("role");
+        var className = new StringBuilder(64);
+        EnumWindows((window, parameter) =>
+        {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != processId || !IsWindowVisible(window)) return true;
+            if (GetClassName(window, className, className.Capacity) == 0 ||
+                className.ToString() != "Chrome_WidgetWin_1") return true;
+            var current = ReadGroup(window);
+            if (current != null && current != "MasterRec.Windows." + role)
+                AssignGroup(window, role, null);
+            return true;
+        }, IntPtr.Zero);
     }
 
     public bool Apply(IntPtr window, string role)
