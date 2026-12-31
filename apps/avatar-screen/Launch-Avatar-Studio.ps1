@@ -1,8 +1,11 @@
 param(
     [int]$ServerProcessId,
     [string]$BrowserControlsTitle,
-    [switch]$Broadcast
+    [switch]$Broadcast,
+    [switch]$ShowStudio
 )
+
+$startMinimized = $Broadcast -and !$ShowStudio
 
 $ErrorActionPreference = 'Stop'
 
@@ -31,11 +34,10 @@ function Watch-AvatarWindows([string]$BrowserName, [string]$PlacementPath) {
         else { 'Local\AvatarStudioLiveControls' }
     $watcher = [System.Threading.Mutex]::new($true, $mutexName, [ref]$created)
     try {
-        if (!$created) { return }
+        if (!$created -and $ServerProcessId) { return }
         Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -44,7 +46,8 @@ using System.Text;
 public sealed class AvatarStudioWindows
 {
     private const int showNormal = 1, showMaximized = 3, showNormalWithoutActivation = 4, showMinimizedWithoutActivation = 7;
-    private readonly HashSet<IntPtr> minimizedOnStartup = new HashSet<IntPtr>();
+    public bool StartMinimized { get; set; }
+    private readonly HashSet<IntPtr> initializedStudios = new HashSet<IntPtr>();
     private readonly HashSet<IntPtr> positionedControls = new HashSet<IntPtr>();
     private readonly HashSet<IntPtr> startedCaptures = new HashSet<IntPtr>();
     private readonly HashSet<IntPtr> pendingCaptures = new HashSet<IntPtr>();
@@ -84,6 +87,36 @@ public sealed class AvatarStudioWindows
     private static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr key, IntPtr flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    private static bool IsStudio(string title)
+    {
+        return title == "Avatar Studio" || title.StartsWith("Avatar Studio - ", StringComparison.Ordinal);
+    }
+
+    public static bool ReuseStudio(uint owner, bool activate)
+    {
+        var title = new StringBuilder(256);
+        bool found = false;
+        EnumWindows((window, parameter) =>
+        {
+            uint processId;
+            GetWindowThreadProcessId(window, out processId);
+            if (processId != owner || !IsWindowVisible(window)) return true;
+            GetWindowText(window, title, title.Capacity);
+            if (!IsStudio(title.ToString())) return true;
+            found = true;
+            if (activate)
+            {
+                ShowWindowAsync(window, showMaximized);
+                SetForegroundWindow(window);
+            }
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
 
     private void StartCapture(IntPtr window)
     {
@@ -149,21 +182,22 @@ public sealed class AvatarStudioWindows
     {
         var placement = new Placement { Length = Marshal.SizeOf(typeof(Placement)) };
         if (!GetWindowPlacement(window, ref placement)) return;
-        if (minimizedOnStartup.Contains(window))
+        if (initializedStudios.Contains(window))
         {
             if (placement.ShowCommand == showNormal) SaveBounds(placement.NormalBounds);
             return;
         }
 
+        int startup = StartMinimized ? showMinimizedWithoutActivation : showMaximized;
         if (lastBounds.HasValue)
         {
             placement.NormalBounds = lastBounds.Value;
-            placement.ShowCommand = showMinimizedWithoutActivation;
+            placement.ShowCommand = startup;
             const int asyncPlacement = 4;
             placement.Flags = asyncPlacement;
             if (SetWindowPlacement(window, ref placement))
             {
-                minimizedOnStartup.Add(window);
+                initializedStudios.Add(window);
                 return;
             }
         }
@@ -171,8 +205,8 @@ public sealed class AvatarStudioWindows
         {
             SaveBounds(placement.NormalBounds);
         }
-        if (ShowWindowAsync(window, showMinimizedWithoutActivation))
-            minimizedOnStartup.Add(window);
+        if (ShowWindowAsync(window, startup))
+            initializedStudios.Add(window);
     }
 
     private void PositionControls(IntPtr window)
@@ -195,7 +229,7 @@ public sealed class AvatarStudioWindows
         positionedControls.Add(window);
     }
 
-    public uint Update(string browserName, uint browserProcessId, string browserControlsTitle)
+    public void Update(uint browserProcessId, string browserControlsTitle)
     {
         const int extendedStyle = -20;
         const int topmostStyle = 0x0008;
@@ -204,7 +238,7 @@ public sealed class AvatarStudioWindows
         var windowClass = new StringBuilder(64);
         var browserMode = !String.IsNullOrEmpty(browserControlsTitle);
         var controlsTitle = browserMode ? browserControlsTitle : "Avatar Live Controls | Avatar Studio";
-        minimizedOnStartup.RemoveWhere(window => !IsWindow(window));
+        initializedStudios.RemoveWhere(window => !IsWindow(window));
         positionedControls.RemoveWhere(window => !IsWindow(window));
         startedCaptures.RemoveWhere(window => !IsWindow(window));
         pendingCaptures.RemoveWhere(window => !IsWindow(window));
@@ -217,11 +251,10 @@ public sealed class AvatarStudioWindows
             GetWindowText(window, title, title.Capacity);
             var windowTitle = title.ToString();
             var controls = windowTitle.StartsWith(controlsTitle, StringComparison.Ordinal);
-            var studio = !browserMode && (windowTitle == "Avatar Studio" ||
-                windowTitle.StartsWith("Avatar Studio - ", StringComparison.Ordinal));
+            var studio = !browserMode && IsStudio(windowTitle);
             var capture = !browserMode && (windowTitle == "Avatar Capture" ||
                 windowTitle.StartsWith("Avatar Capture - ", StringComparison.Ordinal));
-            if (!controls && ((!studio && !capture) || browserProcessId == 0))
+            if (!controls && !studio && !capture)
                 return true;
             if (browserMode)
             {
@@ -229,19 +262,6 @@ public sealed class AvatarStudioWindows
                 var className = windowClass.ToString();
                 if (className != "Chrome_WidgetWin_1" && className != "MozillaWindowClass")
                     return true;
-            }
-            else if (browserProcessId == 0)
-            {
-                try
-                {
-                    using (var browser = Process.GetProcessById((int)processId))
-                    {
-                        if (!String.Equals(browser.ProcessName, browserName, StringComparison.OrdinalIgnoreCase))
-                            return true;
-                    }
-                }
-                catch (ArgumentException) { return true; } // The window closed during enumeration.
-                browserProcessId = processId;
             }
             if (controls)
             {
@@ -253,32 +273,46 @@ public sealed class AvatarStudioWindows
             if (capture) StartCapture(window);
             return true;
         }, IntPtr.Zero);
-        return browserProcessId;
     }
 }
 '@
         $windows = [AvatarStudioWindows]::new($PlacementPath)
+        $windows.StartMinimized = $startMinimized
         if ($ServerProcessId) {
             $serverProcess = Get-Process -Id $ServerProcessId -ErrorAction SilentlyContinue
             if (!$serverProcess) { return }
             Write-Output 'avatar-browser-pinning-ready'
             while (!$serverProcess.HasExited) {
-                [void]$windows.Update('', 0, $BrowserControlsTitle)
+                [void]$windows.Update(0, $BrowserControlsTitle)
                 if ($serverProcess.WaitForExit(150)) { break }
             }
             return
         }
-        # Find the window even if Chromium forwarded this launch to an existing browser process.
+        # Only reuse the dedicated Chromium profile, even if another tab has the same title.
+        function Get-StudioBrowserId {
+            $profileArgument = '--user-data-dir="?' + [regex]::Escape($profile) + '"?(?:\s|$)'
+            Get-CimInstance Win32_Process -Filter "Name = '$BrowserName.exe'" |
+                Where-Object { $_.CommandLine -and $_.CommandLine -match $profileArgument -and $_.CommandLine -notmatch ' --type=' } |
+                Select-Object -First 1 -ExpandProperty ProcessId
+        }
+        $browserId = Get-StudioBrowserId
+        $reused = $browserId -and [AvatarStudioWindows]::ReuseStudio($browserId, !$startMinimized)
+        if (!$reused) { Start-Process -FilePath $browser -ArgumentList $arguments -WindowStyle $windowStyle }
+        $identityWatcher = Join-Path $PSScriptRoot '..\..\tools\windows\Watch-MasterRecWindows.ps1'
+        if (($env:MASTERREC_WINDOW_GROUPS -ne '0' -or $env:MASTERREC_WINDOW_ICONS -eq '1') -and (Test-Path -LiteralPath $identityWatcher)) {
+            $identityArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Application AvatarStudio' -f $identityWatcher
+            Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $identityArguments -WindowStyle Hidden -ErrorAction SilentlyContinue
+        }
+        if ($reused -or !$created) { return }
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
-        do {
-            $browserId = $windows.Update($BrowserName, 0, '')
-            if ($browserId) { break }
+        while (!$browserId -and [DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Milliseconds 350
-        } while ([DateTime]::UtcNow -lt $deadline)
+            $browserId = Get-StudioBrowserId
+        }
         if (!$browserId) { return }
         $browserProcess = Get-Process -Id $browserId -ErrorAction SilentlyContinue
         while ($browserProcess -and !$browserProcess.HasExited) {
-            [void]$windows.Update($BrowserName, $browserId, '')
+            [void]$windows.Update($browserId, '')
             if ($browserProcess.WaitForExit(150)) { break }
         }
     } finally {
@@ -344,12 +378,8 @@ try {
         '--disable-backgrounding-occluded-windows'
         '--disable-renderer-backgrounding'
     )
-    Start-Process -FilePath $browser -ArgumentList $arguments -WindowStyle Minimized
-    $identityWatcher = Join-Path $PSScriptRoot '..\..\tools\windows\Watch-MasterRecWindows.ps1'
-    if (Test-Path -LiteralPath $identityWatcher) {
-        $identityArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f $identityWatcher
-        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $identityArguments -WindowStyle Hidden -ErrorAction SilentlyContinue
-    }
+    if (!$startMinimized) { $arguments += '--start-maximized' }
+    $windowStyle = if ($startMinimized) { 'Minimized' } else { 'Maximized' }
     $placementPath = Join-Path (Split-Path -Parent $profile) 'StudioWindow.bounds'
     Watch-AvatarWindows ([IO.Path]::GetFileNameWithoutExtension($browser)) $placementPath
 } catch {

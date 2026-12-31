@@ -43,35 +43,9 @@
           <option value="bunuelo-gangster">Buñuelo Gangster</option>
           <option value="bunuelo-celestial">Buñuelo Celestial</option>
         </select>
-        <div id="tikfinity-controls" hidden>
-          <label class="toggle"><input id="tikfinity" type="checkbox" autocomplete="off"> TikFinity · local</label>
-          <small id="tikfinity-status" role="status">Off</small>
-        </div>
         <div id="celestial-controls" hidden>
           <label class="toggle"><input id="celestial-wings" type="checkbox" checked> Angel wings</label>
           <label class="toggle"><input id="celestial-halo" type="checkbox" checked> Halo</label>
-          <div id="like-simulator">
-            <strong id="active-form"></strong>
-            <select id="power-mode" aria-label="Transformation mode"></select>
-            <output id="like-count" aria-live="polite"></output>
-            <progress id="like-progress" aria-label="Likes"></progress>
-            <div class="like-actions">
-              <button type="button" data-power="1">+1</button>
-              <button type="button" data-power="10">+10</button>
-              <button type="button" data-power="99">+99</button>
-              <button type="button" data-power="1000">+1k</button>
-            </div>
-            <div class="buttons">
-              <button type="button" data-power="transform">Transform</button>
-              <button type="button" data-power="reset">Reset likes</button>
-            </div>
-            <details id="power-settings">
-              <summary>Goals &amp; effects</summary>
-              <div id="power-rows"></div>
-              <button type="button" id="power-save">Save settings</button>
-              <small id="power-status" role="status"></small>
-            </details>
-          </div>
         </div>
         <label class="toggle"><input id="keep-scene" type="checkbox"> Keep scene when changing character</label>
         <small id="scene-owner"></small>
@@ -92,8 +66,63 @@
         <p id="tracking" role="status">Starting camera…</p>
         <p id="hands" role="status" hidden></p>
         <p id="mic-status" role="status" hidden></p>
+        <h2>Transformations</h2>
+        <div id="like-simulator">
+          <label for="sequence">Sequence</label>
+          <select id="sequence"></select>
+          <div class="sequence-actions">
+            <button id="sequence-new">New</button><button id="sequence-copy">Duplicate</button>
+            <button id="sequence-up" aria-label="Move sequence up">↑</button><button id="sequence-down" aria-label="Move sequence down">↓</button>
+            <button id="sequence-delete">Delete</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sequence-enabled"> Enabled</label>
+          <small id="sequence-source"></small>
+          <div class="form-status">Current form <strong id="active-form"></strong></div>
+          <label for="power-mode">Transformation mode</label>
+          <select id="power-mode"></select>
+          <output id="like-count" aria-live="polite"></output>
+          <progress id="like-progress" aria-label="Likes"></progress>
+          <div class="like-actions">
+            <button type="button" data-power="1">+1</button>
+            <button type="button" data-power="10">+10</button>
+            <button type="button" data-power="99">+99</button>
+            <button type="button" data-power="1000">+1k</button>
+          </div>
+          <div class="buttons">
+            <button type="button" data-power="transform">Transform</button>
+            <button type="button" data-power="reset">Reset likes</button>
+          </div>
+          <details id="power-settings">
+            <summary>Edit sequence · goals &amp; effects</summary>
+            <label>Name <input id="sequence-name" maxlength="48"></label>
+            <label>Platform <select id="sequence-platform"><option>TikTok</option><option>Kick</option></select></label>
+            <label>Event <select id="sequence-event"></select></label>
+            <label>Unit <select id="sequence-unit"></select></label>
+            <label>Priority · highest first <input id="sequence-priority" type="number" step="1"></label>
+            <small>Manual first. Equal priority follows list order.</small>
+            <div id="power-rows"></div>
+            <button id="phase-add">+ Phase</button>
+            <button type="button" id="power-save">Save settings</button>
+            <small id="power-status" role="status"></small>
+          </details>
+        </div>
+        <fieldset id="tikfinity-controls">
+          <legend>Live sources</legend>
+          <div class="likes-source">
+            <label class="toggle"><input id="tikfinity" type="checkbox" autocomplete="off" aria-describedby="tikfinity-status"> TikFinity</label>
+            <small id="tikfinity-status" role="status">Off</small>
+          </div>
+          <div class="likes-source">
+            <label class="toggle"><input id="broadcast-likes" type="checkbox" autocomplete="off" aria-describedby="broadcast-likes-status"> Broadcast · TikTok &amp; Kick</label>
+            <small id="broadcast-likes-status" role="status">Off</small>
+          </div>
+        </fieldset>
       </section>
       <div class="preview">
+    <div class="preview-heading">
+      <h2>Avatar Capture preview</h2>
+      <p id="broadcast-link-status" role="status">Checking the local Broadcast link…</p>
+    </div>
     <section class="stage" aria-label="Avatar Capture preview">
       <canvas id="stage" width="1280" height="720" aria-label="Live avatar and background"></canvas>
       <div id="scene-selection" class="scene-selection" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -104,6 +133,8 @@
       <label for="scene-layer">Selected layer</label>
       <select id="scene-layer"><option value="">Select a layer</option></select>
       <button id="widget-undo" type="button" aria-keyshortcuts="Control+Z Control+C" disabled>Undo</button>
+      <button type="button" data-flip="flipX" aria-pressed="false" disabled title="Izquierda / derecha · Flip horizontal">↔ Izq. / der.</button>
+      <button type="button" data-flip="flipY" aria-pressed="false" disabled title="Arriba / abajo · Flip vertical">↕ Vertical</button>
       <div class="buttons">
         <button type="button" data-layer-move="front" disabled>Bring to front</button>
         <button type="button" data-layer-move="forward" disabled>Move forward</button>
@@ -123,6 +154,10 @@
         <div class="piece-switches">
           <label class="toggle"><input id="piece-visible" type="checkbox"> Visible</label>
           <label class="toggle"><input id="piece-animated" type="checkbox"> Animated</label>
+        </div>
+        <div class="piece-switches">
+          <label class="toggle"><input id="piece-flipX" type="checkbox"> ↔ Izq. / der.</label>
+          <label class="toggle"><input id="piece-flipY" type="checkbox"> ↕ Vertical</label>
         </div>
         <div id="piece-sliders"></div>
         <label for="piece-layer">Layer</label>
@@ -182,6 +217,7 @@
       <button id="widget-editor-close" type="button" aria-label="Close widget settings">×</button>
     </div>
     <div id="widget-settings" class="widget-controls">
+      <div id="neon-options" hidden></div>
       <div id="widget-text-control">
         <label for="widget-text">Overlay text</label>
         <textarea id="widget-text" rows="2" maxlength="150" placeholder="Example: Lines are open"></textarea>
@@ -288,6 +324,10 @@
           <button type="button" data-mode="temporary" hidden>◷</button>
         </template>
       </section>
+      <div class="buttons" role="group" aria-label="Show cats">
+        <button type="button" data-cat="cat" aria-pressed="false">Cat 1</button>
+        <button type="button" data-cat="cat2" aria-pressed="false">Cat 2</button>
+      </div>
       <footer>
         <p class="live-status" role="status">Ready</p>
         <button class="live-stop" type="button" disabled>Stop effect</button>

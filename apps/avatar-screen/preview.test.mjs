@@ -93,6 +93,7 @@ try {
   await page.selectOption("#scene-layer", "avatar");
   const selection = page.locator("#scene-selection");
   await selection.waitFor();
+  await page.locator("#stage").scrollIntoViewIfNeeded();
   const before = await selection.boundingBox();
   await page.mouse.move(before.x + before.width, before.y);
   await page.mouse.down();
@@ -105,6 +106,54 @@ try {
   assert.equal(await size(), "100");
   await page.fill("#avatar-size", saved);
   await page.waitForSelector('#background-file:enabled', {state:'attached'});
+  // Model the decoder dropping to HAVE_METADATA during a loop or clip change.
+  const videoColors = await page.evaluate(async () => {
+    const { renderAvatarWindow } = await import("./scene.mjs");
+    const { neutral } = await import("./motion.mjs");
+    const output = document.createElement("canvas");
+    output.width = output.height = 64;
+    const ctx = output.getContext("2d");
+    function clip(color) {
+      const media = document.createElement("canvas");
+      media.width = media.height = 16;
+      const pixels = media.getContext("2d");
+      pixels.fillStyle = color;
+      pixels.fillRect(0, 0, 16, 16);
+      Object.assign(media, { videoWidth: 16, videoHeight: 16, readyState: 2, seeking: false });
+      return { kind: "video", media, x: 0, y: 0, zoom: 1 };
+    }
+    const first = clip("#f00000");
+    const second = clip("#0000f0");
+    function sample(background, now, transition) {
+      renderAvatarWindow(ctx, neutral, [], "route", now, background, undefined, { transition });
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }
+    const samples = [sample(first, 0)];
+    first.media.readyState = 1;
+    samples.push(sample(first, 200));
+    second.media.seeking = true;
+    samples.push(sample(second, 900, { from: first, startedAt: null, duration: 650 }));
+    second.media.seeking = false;
+    samples.push(sample(second, 1225, { from: first, startedAt: 900, duration: 650 }));
+    second.media.readyState = 1;
+    samples.push(sample(second, 1550));
+    Object.assign(second.media, { readyState: 2, loop: true, paused: false, duration: 2, currentTime: 1.98 });
+    samples.push(sample(second, 2000));
+    const pixels = second.media.getContext("2d");
+    pixels.fillStyle = "#f00000";
+    pixels.fillRect(0, 0, 16, 16);
+    second.media.currentTime = 0;
+    samples.push(sample(second, 2100));
+    second.media.currentTime = .25;
+    samples.push(sample(second, 2350));
+    second.media.currentTime = .5;
+    samples.push(sample(second, 2600));
+    return samples;
+  });
+  assert.deepEqual(videoColors, [
+    [240, 0, 0], [240, 0, 0], [240, 0, 0], [120, 0, 120], [0, 0, 240],
+    [0, 0, 240], [0, 0, 240], [120, 0, 120], [240, 0, 0]
+  ]);
   const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
   await page.setInputFiles('#background-file', {name:'Prueba.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await page.waitForFunction(() => document.querySelector('#background-choice').value);
@@ -356,7 +405,37 @@ async function verifyForms(page) {
   assert.ok(!await page.isChecked("#celestial-wings"));
   await page.selectOption("#power-mode", "auto");
   assert.equal(await page.textContent("#active-form"), "Azul");
+  const ids = await page.locator("#character option").evaluateAll(options => options.map(o => o.value));
+  const unchanged = await page.evaluate(async ids => {
+    const { renderAvatarWindow } = await import("./scene.mjs");
+    const { neutral } = await import("./motion.mjs");
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const failures = [];
+    for (const [w, h] of [[640, 360], [360, 640]]) for (const id of ids) {
+      function pixels(startedAt) {
+        canvas.width = w;
+        canvas.height = h;
+        renderAvatarWindow(ctx, neutral, [], id, 2000, undefined, undefined,
+          { celestial: { power: { form: 5, startedAt }, effects: { aura: true } } });
+        return ctx.getImageData(0, 0, w, h).data;
+      }
+      const base = pixels(null);
+      if (!pixels(0).some((value, i) => value !== base[i])) failures.push([id, w]);
+    }
+    return failures;
+  }, ids);
+  assert.deepEqual(unchanged, []);
+  for (const id of ids) {
+    await page.selectOption("#character", id);
+    assert.ok(await page.isVisible("#like-simulator"));
+    assert.equal(await page.textContent("#active-form"), "Azul");
+    assert.equal(await page.textContent("#like-count"), "1100 / 125 likes · Active");
+  }
+  await page.selectOption("#character", "bunuelo-celestial");
   await page.reload();
+  await page.waitForSelector("#form-1-goal", { state: "attached" });
+  assert.equal(await page.textContent("#like-count"), "0 / 25 likes");
   assert.equal(await page.inputValue("#power-mode"), "auto");
   assert.equal(await page.inputValue("#form-1-goal"), "25");
   assert.ok(!await page.isChecked("#form-4-aura"));

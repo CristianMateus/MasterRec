@@ -1,11 +1,13 @@
 import {
-  backgroundOverflow, formatTimer, isBunuelo, renderAvatarWindow, sceneLayerOrder, tickerDistanceAt,
-  timerRemaining, wheelOptionCountIsValid, wheelOptions
+  backgroundFadeDuration, backgroundOverflow, backgroundVideoReady, formatTimer, isBunuelo, renderAvatarWindow,
+  sceneLayerOrder, tickerDistanceAt, timerRemaining, wheelOptionCountIsValid, wheelOptions
 } from "./scene.mjs";
 import { createBlinkFilter, measureFace, measureHands, neutral, poseForAvatar, smoothFace, voiceJaw } from "./motion.mjs";
 import { publishAvatar } from "./link-publisher.mjs";
-import { forms, defaults, validSettings, updatePower, tikfinity } from "./likes.mjs";
-import { accessoryEditor } from "./accessories.mjs";
+import { sequenceEditor } from "./sequence-editor.mjs";
+import { forms, studioSequences, asPower, tikfinity } from "./likes.mjs";
+import { transformations } from "./transformations.mjs";
+import { accessoryEditor, accessoryEffects } from "./accessories.mjs";
 
 const visionUrl = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const modelUrl = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -35,116 +37,185 @@ const demo = element("demo");
 const tracking = element("tracking");
 const trackHands = element("track-hands");
 const character = element("character");
-const celestial = { power: updatePower(null, "reset", 0) };
+let storage;
+try { storage = window.localStorage; } catch {}
+const sequences = studioSequences(storage).map(s => ({
+  platform: "TikTok", unit: s.event, priority: 0, enabled: true, ...s
+}));
+const engine = transformations(sequences);
+let noTransformation = false;
+try { noTransformation = storage?.getItem("avatar-no-transformation") === "1"; } catch {}
+const powerMode = element("power-mode");
+const selected = sequenceEditor(sequences, engine, storage, () => receive());
+const celestial = {};
+let progress, winner, sample = {}, tikTotal;
 const tikfinityToggle = element("tikfinity");
+const extensionToggle = element("broadcast-likes");
+const extensionStatus = element("broadcast-likes-status");
+const publisherToken = document.querySelector('meta[name="avatar-publisher"]')?.content;
+let extensionPoll, extensionExact = false;
 const liveLikes = tikfinity(total => {
-  if (total > celestial.power.likes) runPower(total);
+  tikTotal = total;
+  receive();
 }, status => {
   element("tikfinity-status").textContent = status;
   element("tikfinity-controls").dataset.connected = String(status === "Connected");
   celestial.tikfinity = status === "Connected";
-  broadcastPublisher.refresh?.();
+  showPower(true);
 });
+function receive() {
+  const now = performance.now();
+  if (tikfinityToggle.checked) engine.receive("TikTok", "likes", "tikfinity", tikTotal, now);
+  if (extensionToggle.checked) {
+    const { session, total, coins, direct, kick } = sample;
+    if (/^[a-f0-9-]{36}$/.test(session)) {
+      if (total < 1e9) engine.receive("TikTok", "likes", session, total, now);
+      if (direct) engine.receive("TikTok", "coins", session, coins, now);
+    }
+    if (kick) engine.receive("Kick", "messages", kick.session, kick.total, now);
+  }
+  showPower(true);
+}
+function source(item) {
+  if (item.event === "amount") return "Pago no disponible · " + item.unit;
+  if (item.platform === "Kick") return sample.kick ? "Kick · chat" : "Kick · chat no disponible";
+  if (item.event === "coins") return sample.direct && Number.isSafeInteger(sample.coins) ?
+    "TikTok · monedas verificadas" : "TikTok · monedas no disponibles";
+  if (tikfinityToggle.checked) return celestial.tikfinity ? "TikFinity" : "TikFinity · esperando";
+  return !extensionToggle.checked ? "Simulador local" :
+    extensionExact ? "TikTok · MasterRec" : "TikTok · esperando likes exactos";
+}
+async function pollExtension(controller) {
+  const { signal } = controller;
+  let next = {};
+  try {
+    const response = await fetch("/broadcast-link/likes", {
+      headers: { "x-avatar-publisher": publisherToken }, signal
+    });
+    if (response.ok) next = await response.json();
+  } catch {}
+  if (signal.aborted) return;
+  const unchanged = sample.session === next.session && sample.total === next.total &&
+    sample.direct === next.direct && sample.coins === next.coins &&
+    sample.kick?.session === next.kick?.session && sample.kick?.total === next.kick?.total;
+  sample = next;
+  extensionExact = Number.isSafeInteger(sample.total) && sample.total >= 0 && sample.total < 1e9;
+  extensionStatus.textContent = extensionExact ? (sample.direct ? "TikTok direct · exact likes" : "MasterRec · exact likes") :
+    Number.isSafeInteger(sample.estimate) ? "MasterRec · ≈" + sample.estimate + " (estimate)" :
+    sample.kick ? "Kick · chat" : sample.session ? "Waiting for exact likes" : "Waiting for Broadcast";
+  if (extensionExact) extensionStatus.textContent += " · " + sample.total;
+  if (!unchanged) receive();
+  setTimeout(() => { if (!signal.aborted) void pollExtension(controller); }, 1000);
+}
+function stopExtension() {
+  extensionToggle.checked = false;
+  extensionPoll?.abort();
+  extensionPoll = undefined;
+  sample = {};
+  extensionExact = false;
+  extensionStatus.textContent = "Off";
+  showPower(true);
+}
 tikfinityToggle.checked = false;
 tikfinityToggle.onchange = () => {
-  if (tikfinityToggle.checked) liveLikes.connect();
-  else liveLikes.disconnect();
-  syncLikeSource();
+  if (tikfinityToggle.checked) {
+    stopExtension();
+    liveLikes.connect();
+  } else liveLikes.disconnect();
 };
-function syncLikeSource() {
-  element("tikfinity-controls").hidden = !tikfinityToggle.checked && character.value !== "bunuelo-celestial";
-}
+extensionToggle.onchange = () => {
+  if (extensionToggle.checked) {
+    tikfinityToggle.checked = false;
+    liveLikes.disconnect();
+    showPower(true);
+    extensionPoll = new AbortController();
+    void pollExtension(extensionPoll);
+  } else stopExtension();
+};
 window.addEventListener("pagehide", () => {
   tikfinityToggle.checked = false;
+  stopExtension();
   liveLikes.disconnect();
 });
-const settingsKey = "avatar-studio-power-v1";
-let goals = defaults;
-try {
-  const saved = JSON.parse(localStorage.getItem(settingsKey));
-  if (validSettings(saved)) goals = saved;
-} catch {}
-const powerMode = element("power-mode");
-powerMode.add(new Option("Automatic · likes", "auto"));
-forms.forEach((name, i) => powerMode.add(new Option("Manual · " + name, "form:" + i)));
 powerMode.onchange = () => runPower(powerMode.value);
-const rows = goals.map((row, i) => {
-  const group = document.createElement("fieldset");
-  const legend = document.createElement("legend");
-  legend.textContent = forms[i + 1];
-  group.append(legend);
-  const inputs = {};
-  for (const [key, title] of Object.entries({ goal: "Likes", aura: "Aura", particles: "Particles", lightning: "Lightning" })) {
-    const label = document.createElement("label");
-    const input = inputs[key] = document.createElement("input");
-    input.id = "form-" + (i + 1) + "-" + key;
-    if (key === "goal") {
-      Object.assign(input, { type: "number", min: 1, step: 1, value: row.goal });
-      label.append(title + " ", input);
-    } else {
-      input.type = "checkbox";
-      input.checked = row[key];
-      label.append(input, title);
-    }
-    group.append(label);
-  }
-  element("power-rows").append(group);
-  return inputs;
-});
-element("power-save").onclick = () => {
-  const next = rows.map(r => ({ goal: r.goal.valueAsNumber, aura: r.aura.checked,
-    particles: r.particles.checked, lightning: r.lightning.checked }));
-  const status = element("power-status");
-  if (!validSettings(next)) {
-    status.textContent = "Enter five increasing positive whole numbers.";
-    return;
-  }
-  goals = next;
-  runPower("settings");
-  try {
-    localStorage.setItem(settingsKey, JSON.stringify(goals));
-    status.textContent = "Saved for all five forms.";
-  } catch { status.textContent = "Storage unavailable. Applied for this session only."; }
-};
 function nextGoal() {
-  return (goals.find(row => celestial.power.likes < row.goal) ?? goals.at(-1)).goal;
+  return progress.nextGoal ?? progress.currentGoal;
 }
-function showPower() {
-  const { likes, startedAt, form, manual } = celestial.power;
+function showPower(notify = false) {
+  const item = selected();
+  progress = engine.read(item.id);
+  const previous = celestial.appearance;
+  const winningId = noTransformation ? undefined : engine.winner(sequences);
+  winner = sequences.find(s => s.id === winningId);
+  const active = winner ? engine.read(winner.id) : { total: 0, phase: 0, startedAt: null };
+  celestial.power = asPower(active);
+  celestial.effects = active.current;
+  celestial.appearance = active.phase ? Math.max(1, forms.indexOf(active.current.form)) : 0;
   const goal = nextGoal();
-  celestial.effects = goals[form - 1];
-  element("active-form").textContent = forms[form];
-  powerMode.value = manual ? "form:" + form : "auto";
-  element("like-count").value = likes + " / " + goal + " likes" + (startedAt === null ? "" : " · Active");
+  element("active-form").textContent = active.phase ? forms[celestial.appearance] : baseName();
+  powerMode.value = noTransformation ? "none" : progress.manual ? "form:" + progress.phase : "auto";
+  powerMode.options[1].text = "Manual · " + baseName();
+  element("like-count").value = progress.total + " / " + goal + " " + item.unit + (progress.phase && item.enabled && !noTransformation ? " · Active" : "");
   element("like-progress").max = goal;
-  element("like-progress").value = likes;
-  document.querySelector('[data-power="transform"]').disabled = startedAt !== null;
+  element("like-progress").value = progress.total;
+  element("like-progress").ariaLabel = item.unit;
+  element("sequence-source").textContent = source(item) + (winner ? " · On screen: " + winner.name : "") +
+    (progress.nextGoal === null ? " · Complete" : " · Next: " + progress.nextGoal);
+  document.querySelector('[data-power="reset"]').textContent = "Reset " + item.unit;
+  document.querySelector('[data-power="transform"]').disabled = !!progress.phase || !item.enabled;
+  for (const option of powerMode.options) option.disabled = !item.enabled && option.value.startsWith("form:");
+  for (const button of document.querySelectorAll(".like-actions [data-power]")) button.disabled = !item.enabled;
+  extensionStatus.dataset.exact = String(extensionExact);
+  if (notify) {
+    if (previous !== celestial.appearance) syncCharacterControls();
+    broadcastPublisher.refresh?.();
+  }
 }
 function runPower(command) {
-  if (command === "reset") liveLikes.reset();
-  const previous = celestial.power.form;
-  const action = ["1", "10", "99", "1000"].includes(command) ? celestial.power.likes + Number(command) : command;
-  celestial.power = updatePower(celestial.power, action, performance.now(), goals);
-  showPower();
-  if (previous !== celestial.power.form && character.value === "bunuelo-celestial") syncCharacterControls();
-  broadcastPublisher.refresh?.();
+  const item = selected();
+  if (command === "none" || command === "auto" || (item.enabled && (command.startsWith("form:") || command === "transform"))) {
+    noTransformation = command === "none";
+    try { storage?.setItem("avatar-no-transformation", noTransformation ? "1" : "0"); } catch {}
+    if (noTransformation || !item.enabled) return showPower(true);
+  }
+  if (!item.enabled && command !== "reset") return;
+  const action = ["1", "10", "99", "1000"].includes(command) ? progress.total + Number(command) : command;
+  engine.dispatch(item.id, action, performance.now());
+  showPower(true);
 }
 for (const button of document.querySelectorAll("[data-power]")) {
   button.onclick = () => runPower(button.dataset.power);
 }
 showPower();
-const selectAccessories = accessoryEditor(pieces => {
+let currentPieces, previewLayers;
+const pieceEffects = accessoryEffects(() => setAccessories(currentPieces));
+const selectAccessories = accessoryEditor((pieces, override) => {
+  if (override) pieceEffects.clear(override === "*" ? undefined : override);
   const changed = celestial.wings !== pieces.wings.visible || celestial.halo !== pieces.halo.visible;
   setAccessories(pieces);
   if (changed) broadcastPublisher.refresh?.();
+}, {
+  snapshot: graphicFlips,
+  apply(flips) {
+    const owner = sceneOwner;
+    const previous = this.snapshot();
+    const changed = graphics.filter(name => flips[name] && ["flipX", "flipY"].some(axis =>
+      previous[name][axis] !== (flips[name][axis] === true)));
+    if (!changed.length) return;
+    rememberUndo(() => {
+      for (const name of changed) applyWidgetData(previous[name], name, owner);
+    });
+    for (const name of changed) applyWidgetData({
+      flipX: flips[name].flipX === true, flipY: flips[name].flipY === true
+    }, name, owner);
+  }
 });
 function setAccessories(pieces) {
   celestial.wings = pieces.wings.visible;
   celestial.halo = pieces.halo.visible;
-  celestial.layers = { front: [], back: [] };
-  for (const [key, piece] of Object.entries(pieces)) {
-    if (piece.visible) celestial.layers[piece.layer].push({ key, ...piece });
-  }
+  currentPieces = pieces;
+  celestial.layers = pieceEffects.layers(pieces);
+  previewLayers = pieceEffects.hasPreview() ? pieceEffects.layers(pieces, true) : null;
 }
 const keepScene = element("keep-scene");
 let sceneOwner;
@@ -338,9 +409,15 @@ captureQuality.addEventListener("change", () => {
     // The selected quality still applies for this session.
   }
 });
+function baseName() {
+  return character.value === "bunuelo-celestial" ? forms[0] : character.selectedOptions[0].text;
+}
 function syncCharacterControls() {
-  syncLikeSource();
-  const form = character.value === "bunuelo-celestial" ? celestial.power.form : 0;
+  const base = baseName();
+  powerMode.options[1].text = "Manual · " + base;
+  if (!celestial.power.form) element("active-form").textContent = base;
+  const form = character.value === "bunuelo-celestial" ? celestial.appearance : 0;
+  pieceEffects.clear();
   setAccessories(selectAccessories(character.value, form ? forms[form] : character.selectedOptions[0].text, form));
   trackHands.disabled = isBunuelo(character.value);
   element("celestial-controls").hidden = character.value !== "bunuelo-celestial";
@@ -802,7 +879,7 @@ async function openLiveControls(fromClick = false) {
     return;
   }
   const width = 336;
-  const height = 465;
+  const height = 520;
   actionsWindowButton.disabled = true;
   try {
     let floatingWindow;
@@ -860,6 +937,12 @@ async function openLiveControls(fromClick = false) {
     const stop = panelDocument.querySelector(".live-stop");
     const effects = panelDocument.querySelectorAll("[data-reaction]");
     liveControls = { center, stop, effects, status: panelDocument.querySelector(".live-status") };
+    liveControls.cats = panelDocument.querySelectorAll("[data-cat]");
+    for (const button of liveControls.cats) {
+      const name = button.dataset.cat;
+      button.onclick = () => setWidgetVisible(name, !selectedWidget(name).enabled);
+    }
+    syncCats();
     center.disabled = centerButton.disabled;
     center.addEventListener("click", centerFace);
     stop.addEventListener("click", stopReaction);
@@ -1032,6 +1115,19 @@ requestAnimationFrame(animate);
 
 let broadcastCanvas;
 let nextBroadcastAt = 0;
+const broadcastLinkStatus = element("broadcast-link-status");
+const broadcastLinkMessages = {
+  checking: "Checking the local Broadcast link…",
+  ready: "Local preview. In Broadcast, add or reconnect Avatar Capture to use it as a source.",
+  connecting: "Connecting Avatar Capture to Broadcast…",
+  connected: "Avatar Capture is connected to Broadcast.",
+  offline: "Local link unavailable. Reopen Avatar Studio and reconnect Avatar Capture in Broadcast.",
+  unavailable: "Local preview. Open Avatar Studio from Broadcast to enable the direct link."
+};
+queueMicrotask(() => {
+  extensionToggle.checked = true;
+  extensionToggle.onchange();
+});
 const broadcastPublisher = publishAvatar(() => {
   broadcastCanvas ??= document.createElement("canvas");
   nextBroadcastAt = 0;
@@ -1040,19 +1136,46 @@ const broadcastPublisher = publishAvatar(() => {
 }, {
   state: (withBackgrounds) => ({ center: !centerButton.disabled, kind: reaction?.kind ?? null,
     base: baseReaction, atBase: !!reaction?.atBase, character: character.value,
+    transformation: {
+      choices: sequences.map(s => (s.enabled ? "" : "Off · ") + s.name),
+      index: sequences.indexOf(selected()), enabled: selected().enabled, none: noTransformation,
+      forms: [baseName(), ...selected().phases.map(p => p.form)], form: progress.phase,
+      manual: progress.manual, likes: progress.total, goal: nextGoal(), unit: selected().unit,
+      source: source(selected()), transformed: !noTransformation && selected().enabled && !!progress.phase, winner: winner?.name
+    },
     celestial: character.value === "bunuelo-celestial" ? {
       wings: celestial.wings, halo: celestial.halo, likes: celestial.power.likes, goal: nextGoal(),
       forms, form: celestial.power.form, manual: celestial.power.manual, tikfinity: celestial.tikfinity,
+      extensionLikes: extensionToggle.checked ? (extensionExact ? "exact" : "waiting") : undefined,
       transformed: celestial.power.startedAt !== null
     } : undefined,
     keepScene: keepScene.checked, sceneOwner,
+    cats: [selectedWidget("cat").enabled, selectedWidget("cat2").enabled],
+    flips: graphicFlips(),
     backgrounds: withBackgrounds ? activePlaylist?.items.map(({id,name}) => [id,name.slice(0,72)]) ?? [] : undefined,
     background: activePlaylist?.selectedId ?? '',
     characters: Array.from(character.options, option => option.value),
     continuous: !!reaction?.continuous, kinds: [...reactionDurations.keys()] }),
   run(command) {
-    const power = /^power:(1|10|99|1000|transform|reset|auto|form:[0-5])$/.exec(command);
-    if (power && character.value === "bunuelo-celestial") return runPower(power[1]);
+    if (pieceEffects.run(command)) return;
+    const flip = /^flip:([a-zA-Z0-9]+):(flipX|flipY):([01])$/.exec(command);
+    if (flip && graphics.includes(flip[1])) return updateWidgetData({ [flip[2]]: flip[3] === "1" }, flip[1]);
+    const cat = /^cat:([12]):([01])$/.exec(command);
+    if (cat) return setWidgetVisible(cat[1] === "1" ? "cat" : "cat2", cat[2] === "1");
+    if (/^sequence:[0-9]+$/.test(command)) {
+      const item = sequences[Number(command.slice(9))];
+      if (item) {
+        element("sequence").value = item.id;
+        element("sequence").onchange();
+      }
+      return;
+    }
+    if (/^enabled:[01]$/.test(command)) {
+      element("sequence-enabled").checked = command.endsWith("1");
+      return element("sequence-enabled").onchange();
+    }
+    const power = /^power:(1|10|99|1000|transform|reset|auto|none|form:[0-9]+)$/.exec(command);
+    if (power) return runPower(power[1]);
     const accessory = /^celestial:(wings|halo):([01])$/.exec(command);
     if (accessory && character.value === "bunuelo-celestial") {
       const toggle = element("celestial-" + accessory[1]);
@@ -1095,6 +1218,9 @@ const broadcastPublisher = publishAvatar(() => {
     const match = /^(once|loop):([a-z]+)$/.exec(command);
     if (match) playReaction(match[2], match[1] === "loop");
   }
+}, state => {
+  broadcastLinkStatus.dataset.state = state;
+  broadcastLinkStatus.textContent = broadcastLinkMessages[state];
 });
 setInterval(() => {
   if (!captureContext && document.hidden && broadcastPublisher.active()) renderIfDue();
@@ -1126,19 +1252,26 @@ function drawPreviewAndCapture(now) {
     const next = (items.indexOf(background) + 1) % items.length;
     selectBackground(items[next], now);
   }
-  if (backgroundTransition && now - backgroundTransition.startedAt >= backgroundTransition.duration) {
+  if (backgroundTransition?.startedAt === null) {
+    if (backgroundVideoReady(background)) {
+      backgroundTransition.startedAt = now;
+      scheduleBackground(now);
+    }
+  }
+  if (backgroundTransition?.startedAt != null && now - backgroundTransition.startedAt >= backgroundTransition.duration) {
     backgroundTransition = undefined;
   }
   const share = televisionShares.get(sceneOwner);
   const step = Math.max(0, now - lastMusicFrame) / 450;
   lastMusicFrame = now;
   musicLevel = broadcastPublisher.musicPlaying() ? Math.min(1, musicLevel + step) : Math.max(0, musicLevel - step);
-  sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, {
+  const renderOptions = {
     celestial,
     musicLevel,
     sceneOwner, transition: backgroundTransition, ticker, widgets: widgetsByCharacter[sceneOwner],
     televisionVideo: share?.track.readyState === "live" && !share.track.muted ? share.video : undefined
-  });
+  };
+  sceneLayout = renderAvatarWindow(output, face, hands, character.value, now, background, reaction, renderOptions);
   captureBackdrop?.();
   // At 30 fps every rendered frame is due. A second clock can drop frames
   // when a late animation callback is followed by an on-time one.
@@ -1161,7 +1294,12 @@ function drawPreviewAndCapture(now) {
   syncSceneLayers();
   drawWidgetSelection();
   syncWidgetActionStatus();
-  if (captureContext) ctx.drawImage(output.canvas, 0, 0, canvas.width, canvas.height);
+  // The capture and the WebRTC copy must both precede the local audition.
+  if (previewLayers) {
+    renderAvatarWindow(ctx, face, hands, character.value, now, background, reaction, {
+      ...renderOptions, celestial: { ...celestial, layers: previewLayers }
+    });
+  } else if (captureContext) ctx.drawImage(output.canvas, 0, 0, canvas.width, canvas.height);
 }
 
 function openAvatarWindow() {
@@ -1318,12 +1456,15 @@ function scheduleBackground(now = performance.now()) {
 
 function selectBackground(next, now = performance.now(), fade = true) {
   const previous = background;
-  const alreadyFading = Boolean(backgroundTransition);
+  // If a clip is still loading, keep the last visible background as the source.
+  const pending = backgroundTransition?.startedAt === null;
+  const outgoing = pending ? backgroundTransition.from : previous;
   if (previous !== next && previous?.kind === "video") previous.media.pause();
   background = next;
   activePlaylist.selectedId = next?.id ?? "";
-  backgroundTransition = fade && previous && next && previous !== next && !alreadyFading
-    ? { from: previous, startedAt: now, duration: 650 } : undefined;
+  backgroundTransition = fade && outgoing && next && outgoing !== next && (!backgroundTransition || pending)
+    ? { from: outgoing, startedAt: next.kind === "video" ? null : now, duration: backgroundFadeDuration }
+    : undefined;
   if (next?.kind === "video") {
     if (previous !== next) next.media.currentTime = 0;
     next.media.play().catch((error) => {
@@ -1734,6 +1875,7 @@ function syncSceneLayers() {
   const index = layers.indexOf(selectedLayer);
   if (index < 0) selectedLayer = "";
   shownSelection = selectedLayer;
+  syncFlips();
   if (layerChoice.value !== selectedLayer) layerChoice.value = selectedLayer;
   for (const button of layerButtons) {
     const towardFront = button.dataset.layerMove === "front" || button.dataset.layerMove === "forward";
@@ -2061,10 +2203,16 @@ canvas.addEventListener("keydown", (event) => {
   saveBackgrounds();
 });
 
+import { neonDefaults, neonEditor } from "../neon-sign.mjs";
+
 const widgetDefaults = {
+  neon: { ...neonDefaults, x: 50, y: 4 },
+  neon2: { ...neonDefaults, x: 50, y: 96 },
   avatar: { x: 50, y: 50, enabled: true },
   text: { x: 8, y: 8, text: "" },
   carpet: { x: 50, y: 90 },
+  cat: { x: 7, y: 91 },
+  cat2: { x: 93, y: 91, phase: 1230 },
   cheems: { x: 85, y: 92 },
   christmas: { x: 50, y: 5 },
   fireplace: { x: 96, y: 50 },
@@ -2077,10 +2225,31 @@ const widgetDefaults = {
   counter: { x: 7, y: 24, label: "", count: 0 }
 };
 const widgetNames = {
-  text: "Text overlay", ticker: "News ticker", cheems: "Cheems", fireplace: "Fireplace",
+  neon: "Neon Sign 1", neon2: "Neon Sign 2",
+  text: "Text overlay", ticker: "News ticker", cheems: "Cheems", cat: "Cat 1", cat2: "Cat 2", fireplace: "Fireplace",
   coffee: "Coffee table", candle: "Candle table", carpet: "Carpet", christmas: "Christmas lights", television: "Television",
   retroTV: "Retro TV", timer: "Countdown timer", wheel: "Spin wheel", counter: "Counter"
 };
+const graphics = ["avatar", "cat", "cat2", "cheems", "christmas", "carpet", "coffee", "fireplace", "candle", "television", "retroTV"];
+const flipButtons = document.querySelectorAll("[data-flip]");
+function graphicFlips() {
+  return Object.fromEntries(graphics.map(name => {
+    const { flipX, flipY } = selectedWidget(name);
+    return [name, { flipX, flipY }];
+  }));
+}
+function syncFlips() {
+  for (const button of flipButtons) {
+    button.disabled = !graphics.includes(selectedLayer);
+    button.setAttribute("aria-pressed", String(!button.disabled && selectedWidget(selectedLayer)[button.dataset.flip]));
+  }
+}
+for (const button of flipButtons) {
+  button.onclick = () => {
+    const axis = button.dataset.flip;
+    updateWidgetData({ [axis]: !selectedWidget(selectedLayer)[axis] }, selectedLayer);
+  };
+}
 const widgetCards = new Map();
 const televisionShares = new Map();
 const televisionMessages = new Map();
@@ -2093,7 +2262,7 @@ try {
 }
 
 function selectedWidget(name = editingWidget, avatar = sceneOwner) {
-  return { size: 100, widthScale: 100, heightScale: 100, enabled: false, ...widgetDefaults[name],
+  return { flipX: false, flipY: false, size: 100, widthScale: 100, heightScale: 100, enabled: false, ...widgetDefaults[name],
     ...widgetsByCharacter[avatar]?.[name] };
 }
 
@@ -2109,8 +2278,14 @@ avatarSize.addEventListener("input", () => {
 avatarSize.addEventListener("change", () => { undoEditGroup = undefined; });
 element("avatar-reset").addEventListener("click", () => updateWidgetData({ size: 100 }, "avatar"));
 
+const inspectNeon = neonEditor(element("neon-options"), (patch, control) => {
+  updateWidgetData(patch, editingWidget, control);
+}, true);
+element("neon-options").addEventListener("change", () => { undoEditGroup = undefined; });
+
 function syncWidgetControls() {
   const name = editingWidget;
+  inspectNeon(name === "neon" || name === "neon2" ? selectedWidget() : null);
   widgetEditorTitle.textContent = widgetNames[name];
   widgetSettings.hidden = name === "ticker";
   tickerSettingsPanel.hidden = name !== "ticker";
@@ -2169,6 +2344,10 @@ function applyWidgetData(changes, name, avatar = sceneOwner) {
     televisionMessages.delete(avatar);
   }
   persistWidgets();
+  syncFlips();
+  const catVisibility = (name === "cat" || name === "cat2") && "enabled" in changes;
+  if (catVisibility) syncCats();
+  if (catVisibility || "flipX" in changes || "flipY" in changes) broadcastPublisher.refresh?.();
   syncWidgetActionStatus();
 }
 
@@ -2435,7 +2614,15 @@ const captureActions = {
   ticker: () => restoreTickerSettings({ paused: !tickerControls.paused.checked })
 };
 
+function syncCats() {
+  for (const button of liveControls?.cats ?? []) {
+    button.setAttribute("aria-pressed", String(selectedWidget(button.dataset.cat).enabled));
+  }
+}
+
 function syncWidgetCards() {
+  syncCats();
+  syncFlips();
   for (const [name, { card, add, remove, edit }] of widgetCards) {
     const visible = name === "ticker" ? tickerControls.enabled.checked : selectedWidget(name).enabled;
     card.classList.toggle("is-visible", visible);
@@ -2492,7 +2679,8 @@ for (const [name, label] of Object.entries(widgetNames)) {
   edit.setAttribute("aria-controls", widgetEditor.id);
   add.addEventListener("click", () => {
     setWidgetVisible(name, true);
-    if (name === "text" && !selectedWidget(name).text.trim()) openWidgetEditor(name, widgetText);
+    if (name === "neon" || name === "neon2") openWidgetEditor(name, element("neon-options").querySelector("input"));
+    else if (name === "text" && !selectedWidget(name).text.trim()) openWidgetEditor(name, widgetText);
     else if (name === "ticker" && !ticker) openWidgetEditor(name, tickerControls.messages);
     else edit.focus({ preventScroll: true });
   });

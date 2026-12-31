@@ -1,4 +1,8 @@
-export const forms = ["Celestial", "Super Saiyajin", "Super Saiyajin 2", "Super Saiyajin Dios", "Super Saiyajin 4", "Azul"];
+import { advance, loadSequences } from "./transformations.mjs";
+
+export const likesId = "celestial-likes";
+export const forms = ["Celestial", "Super Saiyajin", "Super Saiyajin 2", "Super Saiyajin Dios", "Super Saiyajin 4", "Azul",
+  "Kaiyoken x5", "Kaiyoken x10", "SS3", "SS Ego", "Ultra Instinct"];
 export const defaults = [100, 500, 1000, 2500, 5000].map((goal, i) => ({
   goal, aura: true, particles: true, lightning: [1, 3, 4].includes(i)
 }));
@@ -9,15 +13,26 @@ export function validSettings(rows) {
     ["aura", "particles", "lightning"].every(key => typeof row[key] === "boolean"));
 }
 
-// Totals are cumulative within a session. Replays never restart the animation.
+export function likesSequence(rows) {
+  return { id: likesId, name: "Celestial", event: "likes",
+    phases: rows.map((row, i) => ({ ...row, form: forms[i + 1] })) };
+}
+
+export function studioSequences(storage) {
+  let legacy;
+  try { legacy = JSON.parse(storage.getItem("avatar-studio-power-v1")); } catch {}
+  const fallback = likesSequence(validSettings(legacy) ? legacy : defaults);
+  return loadSequences(storage, fallback);
+}
+
+export function asPower({ total, phase, manual, startedAt }) {
+  return { likes: total, form: phase, manual, startedAt };
+}
+
+// Compatibility for callers using the original likes state.
 export function updatePower(state, action, now, settings = defaults) {
-  if (action === "reset") return { likes: 0, form: 0, manual: false, startedAt: null };
-  if (action === "transform" && state.form) return state;
-  const likes = Number.isSafeInteger(action) && action > state.likes ? action : state.likes;
-  const selected = action === "transform" ? 1 : /^form:[0-5]$/.test(action) ? Number(action.slice(5)) : null;
-  const manual = action !== "auto" && (selected !== null || state.manual);
-  const form = manual ? selected ?? state.form : settings.filter(row => likes >= row.goal).length;
-  return { likes, manual, form, startedAt: form === 0 ? null : form === state.form ? state.startedAt : now };
+  if (action === "transform" && state?.form) return state;
+  return asPower(advance(settings, { ...state, total: state?.likes, phase: state?.form }, action, now));
 }
 
 function count(value) {
@@ -54,6 +69,25 @@ export function likeFeed() {
       if (next <= highest || !Number.isSafeInteger(next)) return;
       highest = next;
       return highest - baseline;
+    }
+  };
+}
+
+// Exact totals are monotonic per pairing. A lower reading can be an incomplete counter.
+export function broadcastLikeFeed() {
+  let session, highest = 0, baseline = 0;
+  return {
+    reset() { baseline = highest; },
+    read(sample) {
+      if (!/^[a-f0-9-]{36}$/.test(sample?.session)) return;
+      const changed = session !== undefined && session !== sample.session;
+      if (session !== sample.session) {
+        session = sample.session;
+        highest = baseline = 0;
+      }
+      const exact = Number.isSafeInteger(sample.total) && sample.total >= 0 && sample.total < 1e9;
+      if (exact) highest = Math.max(highest, sample.total);
+      return { changed, exact, total:highest - baseline };
     }
   };
 }

@@ -1,3 +1,5 @@
+import { forms as appearances } from "./likes.mjs";
+
 const names = {
   wings: "Angel wings", halo: "Halo", glasses: "Sunglasses", hat: "Santa hat",
   beard: "Santa beard", horns: "Horns", bruises: "Bruises",
@@ -16,6 +18,7 @@ export function normalizeSet(id, input) {
     const piece = pieces[key] = {
       visible: typeof raw?.visible === "boolean" ? raw.visible : defaultsOn,
       animated: raw?.animated !== false,
+      flipX: raw?.flipX === true, flipY: raw?.flipY === true,
       layer: ["front", "back"].includes(raw?.layer) ? raw.layer : key === "wings" ? "back" : "front"
     };
     for (const [field, [, min, max, base]] of Object.entries(ranges)) {
@@ -26,9 +29,48 @@ export function normalizeSet(id, input) {
   return pieces;
 }
 
-export function accessoryEditor(onChange) {
+// Keep temporary visibility out of the editable and persisted sets.
+export function accessoryEffects(refresh) {
+  const active = new Map();
+  function remove(token) {
+    clearTimeout(active.get(token)?.timer);
+    active.delete(token);
+  }
+  function clear(key) {
+    for (const [id, item] of active) if (!key || item.key === key) remove(id);
+  }
+  function layers(pieces, preview = false) {
+    const result = { front: [], back: [] };
+    const extra = new Set();
+    for (const item of active.values()) if (!item.privateOnly || preview) extra.add(item.key);
+    for (const [key, piece] of Object.entries(pieces)) {
+      if (piece.visible || extra.has(key)) result[piece.layer].push({ ...piece, key, visible: true });
+    }
+    return result;
+  }
+  return {
+    clear, layers,
+    hasPreview: () => [...active.values()].some(item => item.privateOnly),
+    run(command) {
+      const match = /^piece:([a-f0-9]{16})(?::([a-z]+):(\d{3,5}):([01]))?$/.exec(command);
+      if (!match) return false;
+      const [, token, key, ms, mode] = match;
+      if (key && (!Object.hasOwn(names, key) || +ms < 100 || +ms > 60000)) return false;
+      remove(token);
+      if (key) {
+        const timer = setTimeout(() => { remove(token); refresh(); }, +ms);
+        active.set(token, { key, timer, privateOnly: mode === "1" });
+      }
+      refresh();
+      return true;
+    }
+  };
+}
+
+export function accessoryEditor(onChange, orientations) {
   const el = id => document.getElementById(id);
   const panel = el("accessories");
+  const editorButton = el("edit-accessories");
   const choice = el("piece");
   const preset = el("preset");
   const name = el("preset-name");
@@ -41,10 +83,11 @@ export function accessoryEditor(onChange) {
 
   function open(visible) {
     panel.hidden = !visible;
-    el("edit-accessories").setAttribute("aria-expanded", String(visible));
-    if (visible && innerWidth < 1100) panel.scrollIntoView({ block: "nearest" });
+    editorButton.setAttribute("aria-expanded", String(visible));
+    if (visible) choice.focus();
+    else editorButton.focus();
   }
-  el("edit-accessories").onclick = () => open(panel.hidden);
+  editorButton.onclick = () => open(panel.hidden);
   el("close-accessories").onclick = () => open(false);
   for (const [key, label] of Object.entries(names)) choice.add(new Option(label, key));
   for (const [field, [label, min, max]] of Object.entries(ranges)) {
@@ -75,6 +118,7 @@ export function accessoryEditor(onChange) {
     }
     el("piece-visible").checked = current().visible;
     el("piece-animated").checked = current().animated;
+    for (const axis of ["flipX", "flipY"]) el("piece-" + axis).checked = current()[axis];
     el("piece-layer").value = current().layer;
     for (const key of ["wings", "halo"]) el("celestial-" + key).checked = entry.pieces[key].visible;
   }
@@ -89,28 +133,28 @@ export function accessoryEditor(onChange) {
     }
     catch { status.textContent = "Storage unavailable. Changes are in memory only."; }
   }
-  function commit(message) {
+  function commit(message, override) {
     render();
     save(message);
-    onChange(entry.pieces);
+    onChange(entry.pieces, override);
   }
   choice.onchange = render;
-  for (const key of ["visible", "animated", "layer"]) {
+  for (const key of ["visible", "animated", "layer", "flipX", "flipY"]) {
     const input = el("piece-" + key);
     input.onchange = () => {
       current()[key] = key === "layer" ? input.value : input.checked;
-      commit();
+      commit("", key === "visible" ? choice.value : undefined);
     };
   }
   for (const key of ["wings", "halo"]) {
     el("celestial-" + key).onchange = event => {
       entry.pieces[key].visible = event.target.checked;
-      commit();
+      commit("", key);
     };
   }
   el("piece-reset").onclick = () => {
     entry.pieces[choice.value] = normalizeSet(owner)[choice.value];
-    commit();
+    commit("", choice.value);
   };
 
   function list(selected) {
@@ -125,15 +169,17 @@ export function accessoryEditor(onChange) {
     if (!label) return name.focus();
     const index = entry.presets.findIndex(p => p.name === label);
     if (index >= 0 && !confirm("Replace preset “" + label + "”?")) return;
-    const item = { name: label, pieces: structuredClone(entry.pieces) };
+    const item = { name: label, pieces: structuredClone(entry.pieces), flips: orientations.snapshot() };
     if (index < 0) entry.presets.push(item);
     else entry.presets[index] = item;
     list(label);
     save("Saved “" + label + "”");
   };
   el("preset-load").onclick = () => {
-    entry.pieces = structuredClone(entry.presets[preset.selectedIndex].pieces);
-    commit("Applied “" + preset.value + "”");
+    const saved = entry.presets[preset.selectedIndex];
+    entry.pieces = structuredClone(saved.pieces);
+    if (saved.flips) orientations.apply(saved.flips);
+    commit("Applied “" + preset.value + "”", "*");
   };
   el("preset-delete").onclick = () => {
     if (!confirm("Delete preset “" + preset.value + "”?")) return;
@@ -158,12 +204,12 @@ export function accessoryEditor(onChange) {
       } catch {}
       const presets = Array.isArray(raw?.presets) ? raw.presets : [];
       const forms = {};
-      for (let n = 1; n <= 5; n++) {
+      for (let n = 1; n < appearances.length; n++) {
         if (raw?.forms?.[n]) forms[n] = normalizeSet(id, raw.forms[n]);
       }
       entries.set(id, { forms, pieces: normalizeSet(id, raw?.pieces), presets: presets
         .filter(p => typeof p?.name === "string" && p.name.trim())
-        .map(p => ({ name: p.name, pieces: normalizeSet(id, p.pieces) })) });
+        .map(p => ({ name: p.name, pieces: normalizeSet(id, p.pieces), flips: p.flips })) });
     }
     const profile = entries.get(id);
     const pieces = slot ? (profile.forms[slot] ??= structuredClone(profile.pieces)) : profile.pieces;

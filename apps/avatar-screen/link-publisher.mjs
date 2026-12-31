@@ -1,9 +1,23 @@
-export function publishAvatar(canvasForBroadcast, controls) {
+export function publishAvatar(canvasForBroadcast, controls, onStatus) {
   const token = document.querySelector('meta[name="avatar-publisher"]')?.content;
   const peers = new Map();
   let polling = false;
-  if (!token || !window.RTCPeerConnection) return { active: () => false, musicPlaying: () => false };
+  if (!token || !window.RTCPeerConnection) {
+    onStatus?.('unavailable');
+    return { active: () => false, musicPlaying: () => false };
+  }
   const headers = { 'x-avatar-publisher': token, 'Content-Type': 'application/json' };
+  let localState = 'checking';
+  let previousStatus;
+
+  function reportStatus() {
+    const connections = [...peers.values()].map(({ peer }) => peer.connectionState);
+    const status = connections.includes('connected') ? 'connected'
+      : connections.length ? 'connecting' : localState;
+    if (previousStatus === status) return;
+    previousStatus = status;
+    onStatus?.(status);
+  }
 
   function notify(item) {
     const channel = item.channel;
@@ -22,6 +36,7 @@ export function publishAvatar(canvasForBroadcast, controls) {
     item.channel?.close();
     item.stream?.getTracks().forEach(track => track.stop());
     item.peer.close();
+    reportStatus();
   }
 
   async function accept({ id, offer }) {
@@ -29,6 +44,7 @@ export function publishAvatar(canvasForBroadcast, controls) {
     const peer = new RTCPeerConnection({ iceServers: [] });
     const item = { peer };
     peers.set(id, item);
+    reportStatus();
     peer.addEventListener('datachannel', ({ channel }) => {
       if (!controls || channel.label !== 'avatar-controls-v1' || item.channel || !peers.has(id)) {
         channel.close();
@@ -57,6 +73,7 @@ export function publishAvatar(canvasForBroadcast, controls) {
       if (peer.connectionState === 'disconnected') setTimeout(() => {
         if (peer.connectionState === 'disconnected') close(id);
       }, 4500);
+      reportStatus();
     });
     try {
       await peer.setRemoteDescription(offer);
@@ -76,8 +93,16 @@ export function publishAvatar(canvasForBroadcast, controls) {
     polling = true;
     try {
       const response = await fetch('/broadcast-link/offer', { headers, signal: AbortSignal.timeout(1500) });
-      if (response.ok) for (const offer of await response.json()) void accept(offer);
-    } catch {} finally { polling = false; }
+      if (!response.ok) throw new Error();
+      const offers = await response.json();
+      localState = 'ready';
+      for (const offer of offers) void accept(offer);
+    } catch {
+      localState = 'offline';
+    } finally {
+      polling = false;
+      reportStatus();
+    }
   }
 
   const timer = setInterval(poll, 450);

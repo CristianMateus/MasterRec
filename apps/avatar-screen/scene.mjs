@@ -567,6 +567,7 @@ function drawDamnSign(ctx, { x, y, tilt }) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#82131c";
+  orientLettering(ctx, -139);
   ctx.fillText("DAMN.", 1, -135, 177);
   ctx.fillStyle = "#ed1823";
   ctx.fillText("DAMN.", 0, -139, 177);
@@ -728,13 +729,65 @@ function backgroundLayer(ctx, width, height, background, potaje) {
   return canvas;
 }
 
+export const backgroundFadeDuration = 900;
+
+export function backgroundVideoReady({ media }) {
+  return !media.seeking && media.readyState >= 2 && media.videoWidth > 0 && media.videoHeight > 0;
+}
+
+const videoBackgroundFrames = new WeakMap();
+
+function videoBackgroundFrame(ctx, width, height, item, potaje, now) {
+  let frames = videoBackgroundFrames.get(ctx);
+  if (!frames) {
+    frames = [];
+    videoBackgroundFrames.set(ctx, frames);
+  }
+  const index = frames.findIndex(frame => frame.media === item.media);
+  let frame = index < 0 ? undefined : frames.splice(index, 1)[0];
+  if (backgroundVideoReady(item)) {
+    // Keep the outgoing and incoming frames during a crossfade.
+    frame ??= { media: item.media, canvas: (frames.length === 2 ? frames.pop().canvas : ctx.canvas.ownerDocument.createElement("canvas")) };
+    const { canvas } = frame;
+    const { currentTime, duration, loop, paused } = item.media;
+    if (loop && !paused && Number.isFinite(duration) && duration > 0 &&
+        frame.time >= duration * .65 && currentTime <= duration * .35) {
+      // The decoder has wrapped. Save the last frame before replacing it.
+      const tail = frame.loopTail ??= ctx.canvas.ownerDocument.createElement("canvas");
+      tail.width = canvas.width;
+      tail.height = canvas.height;
+      tail.getContext("2d", { alpha: false }).drawImage(canvas, 0, 0);
+      frame.loopStartedAt = now;
+    }
+    frame.time = currentTime;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const frameCtx = canvas.getContext("2d", { alpha: false });
+    const fade = Math.min(backgroundFadeDuration, duration * 250);
+    const elapsed = now - frame.loopStartedAt;
+    if (elapsed < fade) {
+      frameCtx.drawImage(frame.loopTail, 0, 0, width, height);
+      frameCtx.save();
+      frameCtx.globalAlpha = ease(elapsed / fade);
+      drawBackground(frameCtx, width, height, item, potaje);
+      frameCtx.restore();
+    } else {
+      drawBackground(frameCtx, width, height, item, potaje);
+    }
+  }
+  if (frame) frames.unshift(frame);
+  return frame?.canvas;
+}
+
 function drawBackgroundTransition(ctx, width, height, background, transition, now, potaje) {
   const draw = (item) => {
-    if (item?.kind === "video" && item.media.readyState >= 2) drawBackground(ctx, width, height, item, potaje);
-    else ctx.drawImage(backgroundLayer(ctx, width, height, item?.kind === "video" ? undefined : item, potaje), 0, 0);
+    const layer = item?.kind === "video"
+      ? videoBackgroundFrame(ctx, width, height, item, potaje, now) ?? backgroundLayer(ctx, width, height, undefined, potaje)
+      : backgroundLayer(ctx, width, height, item, potaje);
+    ctx.drawImage(layer, 0, 0, width, height);
   };
   draw(transition ? transition.from : background);
-  if (!transition) return;
+  if (!transition || transition.startedAt == null) return;
   ctx.save();
   ctx.globalAlpha = ease((now - transition.startedAt) / transition.duration);
   draw(background);
@@ -742,13 +795,63 @@ function drawBackgroundTransition(ctx, width, height, background, transition, no
 }
 
 const potajeInk = "#421f20";
-const potajeCrust = "#eea547";
-const potajeCrumbs = [
-  [-89, -43, 4], [-68, -74, 5], [-43, -87, 3], [-12, -97, 5], [32, -85, 4],
-  [64, -67, 5], [88, -39, 4], [101, -7, 3], [88, 20, 5], [77, 47, 3],
-  [61, 70, 5], [27, 91, 3], [-18, 97, 5], [-49, 84, 3], [-77, 64, 5],
-  [-94, 35, 4], [-100, 4, 3], [-74, -20, 3], [74, -20, 3]
-];
+// Bake once per studio/output document. A fixed seed keeps pores attached to
+// the same spots during tracking, zoom and changes of celestial form.
+const crustSprites = new WeakMap();
+
+function friedCrust(document) {
+  const cached = crustSprites.get(document);
+  if (cached) return cached;
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = 768;
+  const ctx = sprite.getContext("2d");
+  ctx.scale(3, 3);
+  ctx.translate(128, 128);
+  const light = ctx.createRadialGradient(-48, -64, 0, 0, 0, 122);
+  light.addColorStop(0, "#ffe59a");
+  light.addColorStop(.24, "#ffc456");
+  light.addColorStop(.53, "#f39a28");
+  light.addColorStop(.78, "#d86a15");
+  light.addColorStop(.94, "#aa4213");
+  light.addColorStop(1, "#ee8a2c");
+
+  let seed = 471;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  // Broad patches of uneven browning, then increasingly fine fried flecks.
+  for (const [count, radius] of [[280, 15], [1400, 5], [6000, 1.6]]) {
+    for (let i = 0; i < count; i++) {
+      const x = random() * 256 - 128;
+      const y = random() * 256 - 128;
+      const r = radius * (.25 + random() * .75);
+      ctx.globalAlpha = .03 + random() * .09;
+      oval(ctx, x, y, r, r * .8, random() < .5 ? "#9b3609" : "#fff1a8");
+    }
+  }
+  // Recessed pores catch light along the lower lip. Soften under the face.
+  for (let i = 0; i < 1250; i++) {
+    const angle = random() * Math.PI * 2;
+    const distance = Math.sqrt(random());
+    const x = 121 * distance * Math.cos(angle);
+    const y = 121 * distance * Math.sin(angle);
+    const r = .35 + 2.15 * random() ** 5;
+    const h = r * (.55 + random() * .4);
+    ctx.globalAlpha = (.14 + random() * .35) * (.28 + .72 * distance ** 2);
+    oval(ctx, x + r * .16, y + h * .54, r, h, "#fff2a0");
+    oval(ctx, x, y, r, h, "#822c0a");
+  }
+  // Use a small central sample for the limbs so their grain stays fine.
+  const grain = document.createElement("canvas");
+  grain.width = grain.height = 96;
+  grain.getContext("2d").drawImage(sprite, 240, 240, 288, 288, 0, 0, 96, 96);
+  // Keep the lighting out of the repeating pattern to avoid visible seams.
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = light;
+  ctx.fillRect(-128, -128, 256, 256);
+  const crust = { sprite, grain: ctx.createPattern(grain, "repeat") };
+  crustSprites.set(document, crust);
+  return crust;
+}
 
 function drawPotajeRoom(ctx, sideSpace) {
   const roomWidth = 432 + sideSpace * 2;
@@ -836,28 +939,62 @@ function drawPotajeSofa(ctx) {
   box(ctx, 359, 513, 47, 23, 11, "#c08a78");
 }
 
-function drawPotajeLegs(ctx, floating, now) {
+function drawCrustOval(ctx, crust, x, y, rx, ry) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(crust.sprite, x - rx * 1.05, y - ry * 1.05, rx * 2.1, ry * 2.1);
+  if (crust.strength) {
+    ctx.globalAlpha *= crust.strength * .18;
+    ctx.fillStyle = crust.tint;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Offset the narrower strokes toward the same upper-left light as the face.
+function drawCrustLimb(ctx, crust, start, bend, end, width, outline, rear = false) {
+  const path = new Path2D();
+  path.moveTo(...start);
+  path.quadraticCurveTo(...bend, ...end);
+  ctx.save();
+  ctx.lineCap = "round";
+  function stroke(size, color, opacity = 1, offset = 0) {
+    ctx.save();
+    ctx.translate(-offset, -offset);
+    ctx.globalAlpha *= opacity;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = size;
+    ctx.stroke(path);
+    ctx.restore();
+  }
+  stroke(outline, potajeInk);
+  stroke(width, "#ca5c16");
+  stroke(width * .84, "#ed841c", .8, width * .05);
+  stroke(width * .55, "#ffb534", .67, width * .12);
+  stroke(width * .21, "#ffda73", .36, width * .19);
+  stroke(width, crust.grain, .9);
+  if (crust.strength) stroke(width, crust.tint, crust.strength * .18);
+  if (rear) stroke(width, "#742909", .34);
+  ctx.restore();
+}
+
+function drawPotajeLegs(ctx, floating, now, crust) {
   ctx.lineCap = "round";
   const swing = floating ? 3 * Math.sin(now / 1100 - .8) : 0;
   const legs = floating ? [
-    [[174, 474], [154, 526], [164 + swing, 567], "#cd7b36"],
-    [[252, 474], [249, 524], [277 + swing, 548], potajeCrust]
+    [[174, 474], [154, 526], [164 + swing, 567], true],
+    [[252, 474], [249, 524], [277 + swing, 548], false]
   ] : [
-    [[226, 497], [216, 553], [195, 602], "#cd7b36"],
-    [[165, 498], [208, 503], [281, 568], potajeCrust]
+    [[226, 497], [216, 553], [195, 602], true],
+    [[165, 498], [208, 503], [281, 568], false]
   ];
-  for (const [start, knee, end, color] of legs) {
-    ctx.beginPath();
-    ctx.moveTo(...start);
-    ctx.quadraticCurveTo(...knee, ...end);
-    ctx.strokeStyle = potajeInk;
-    ctx.lineWidth = 43;
-    ctx.stroke();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 33;
-    ctx.stroke();
+  for (const [start, knee, end, rear] of legs) {
+    drawCrustLimb(ctx, crust, start, knee, end, 33, 43, rear);
     oval(ctx, end[0] + 7, end[1] + 2, 28, 19, potajeInk);
-    oval(ctx, end[0] + 7, end[1] + 1, 23, 14, color);
+    drawCrustOval(ctx, crust, end[0] + 7, end[1] + 1, 23, 14);
+    if (rear) oval(ctx, end[0] + 7, end[1] + 1, 23, 14, "#74290957");
   }
 }
 
@@ -958,7 +1095,11 @@ function drawBunueloTattoo(ctx, x, y, angle) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = "700 10px system-ui, sans-serif";
-  ctx.fillText("Buñuelín", 0, 10);
+  ctx.strokeStyle = "#ffd579";
+  ctx.lineWidth = 1.6;
+  orientLettering(ctx, 9);
+  ctx.strokeText("Buñuelina", 0, 9, 43);
+  ctx.fillText("Buñuelina", 0, 9, 43);
   ctx.restore();
 }
 
@@ -1018,16 +1159,37 @@ const palettes = [
   { core: "#ffdd60", iris: "#309dff", glow: "#ffae13", edge: "#fff581", shade: "#ed6608", ink: "#783513", bolt: "#65caff" },
   { core: "#ff9668", iris: "#ff3159", glow: "#ff4465", edge: "#ff8190", shade: "#d61142", ink: "#6c1430" },
   { core: "#e67a49", iris: "#ffd62a", glow: "#ba2148", edge: "#ff843d", shade: "#471b39", ink: "#271629" },
-  { core: "#ffbf70", iris: "#42efff", glow: "#129eff", edge: "#6dfaff", shade: "#2147cf", ink: "#112f64" }
+  { core: "#ffbf70", iris: "#42efff", glow: "#129eff", edge: "#6dfaff", shade: "#2147cf", ink: "#112f64" },
+  { core: "#ff8260", iris: "#ec2536", glow: "#ef1934", edge: "#ff8472", flare: 1 },
+  { core: "#ff4236", iris: "#ffecbd", glow: "#ff002b", edge: "#ffb5a1", flare: 2 },
+  { core: "#ffd25a", iris: "#0ac3aa", glow: "#ffad08", edge: "#fff376", shade: "#f89506", ink: "#853914" },
+  { core: "#ee98fd", iris: "#bd30ff", glow: "#9716ff", edge: "#ed9fff", shade: "#8411bd", ink: "#370964" },
+  { core: "#ffcf9b", iris: "#8cdbff", glow: "#8cdcff", edge: "#f2ffff", shade: "#a8bcd5", ink: "#34476c", shimmer: true }
 ];
 
 function drawAura(ctx, now, strength, palette, effects) {
   ctx.save();
   ctx.translate(215, 387);
   ctx.globalAlpha *= strength;
-  const pulse = Math.sin(now / 850);
+  const pulse = Math.sin(now / (palette.flare === 2 ? 260 : 850));
   ctx.scale(1 + .018 * pulse, 1.23 + .025 * pulse);
-  if (effects.aura) drawWidgetGlow(ctx, 0, 0, 225, palette.glow + "ed");
+  if (effects.aura) drawWidgetGlow(ctx, 0, 0, 200, palette.glow + "ed");
+  if (effects.aura && palette.flare) {
+    for (const side of [-1, 1]) for (let i = 0; i < palette.flare; i++) {
+      ctx.save();
+      ctx.scale(side * (1 + i * .13), 1);
+      const peak = -126 - i * 42 - pulse * 9;
+      ctx.beginPath();
+      ctx.moveTo(32, 146);
+      ctx.quadraticCurveTo(194, 84, 159, peak + 39);
+      ctx.lineTo(142, peak + 66);
+      ctx.lineTo(99, peak);
+      ctx.quadraticCurveTo(162, 62, 32, 146);
+      ctx.fillStyle = palette.glow + (i ? "dc" : "99");
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   if (effects.aura) for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
@@ -1059,70 +1221,160 @@ function drawAura(ctx, now, strength, palette, effects) {
     ctx.fill();
     ctx.restore();
   }
-  if (effects.particles) for (let i = 0; i < 14; i++) {
-    const t = (now / 3600 + i * .618) % 1;
+  const count = palette.flare === 2 ? 20 : 14;
+  if (effects.particles) for (let i = 0; i < count; i++) {
+    const t = (now / (palette.flare === 2 ? 1850 : 3600) + i * .618) % 1;
     const x = (i % 2 ? -1 : 1) * (113 + (i * 37) % 76 + 6 * Math.sin(t * 6));
-    star(ctx, x, 158 - 300 * t, (4 + i % 5) * Math.sin(Math.PI * t), 4, i % 3 ? palette.edge : "#fffef0");
+    const size = palette.shimmer ? 8 + 5 * Math.sin(32 * t) : 4 + i % 5;
+    star(ctx, x, 158 - 300 * t, size * Math.sin(Math.PI * t), 4, i % 3 ? palette.edge : "#fffef0");
   }
   ctx.restore();
 }
 
-function drawCrown(ctx, now, strength, form, palette) {
+// Each lock has a curved root and its own tip. Back locks are painted first.
+const saiyanHair = [
+  null,
+  [[-82,-142,-98,-68,58],[-117,-112,-74,-77,62],[118,-144,78,-77,68],
+    [93,-174,49,-89,68],[18,-195,2,-91,79],[-46,-167,-41,-93,68],[54,-154,41,-79,71]],
+  [[-117,-149,-97,-75,56],[115,-158,86,-74,56],[-69,-185,-59,-91,64],
+    [85,-189,56,-87,56],[-26,-202,-24,-92,59],[42,-201,13,-95,69],[73,-169,39,-79,52]],
+  [[-102,-126,-90,-70,55],[104,-121,86,-74,55],[-72,-150,-58,-87,63],
+    [79,-153,54,-86,66],[21,-167,5,-92,75],[-28,-148,-30,-86,62],[57,-139,35,-78,60]],
+  [[-141,-99,-96,-55,60],[137,-98,98,-54,60],[-141,-148,-82,-74,64],
+    [143,-150,76,-77,64],[-71,-182,-52,-87,78],[86,-180,49,-89,73],
+    [21,-198,0,-93,82],[58,-163,40,-80,76],[-50,-157,-40,-80,70]],
+  [[-124,-128,-95,-73,54],[133,-137,91,-71,59],[-86,-169,-63,-88,62],
+    [110,-174,65,-85,63],[-41,-193,-29,-93,64],[56,-201,11,-94,77],[77,-158,45,-79,64]],
+  null, null,
+  [[-148,-126,-93,-65,70],[147,-137,95,-64,70],[-115,-182,-68,-85,73],
+    [116,-194,63,-83,72],[-53,-210,-29,-98,75],[64,-213,18,-94,83],[12,-174,5,-81,64]],
+  [[-154,-117,-93,-60,64],[154,-117,93,-60,64],[-127,-180,-69,-83,74],
+    [123,-185,70,-83,74],[-72,-209,-36,-91,65],[72,-209,36,-91,65],[0,-163,0,-71,48]],
+  [[-152,-86,-96,-58,55],[144,-108,100,-57,62],[-125,-148,-77,-86,66],
+    [130,-162,75,-79,75],[-83,-178,-46,-92,76],[85,-195,34,-96,83],[-17,-181,2,-85,85]]
+];
+
+function drawMane(ctx, now, strength, palette) {
   ctx.save();
   ctx.globalAlpha *= strength;
-  ctx.translate(0, -75);
-  ctx.scale(1, .7 + .3 * strength + .018 * Math.sin(now / 670));
-  const gold = ctx.createLinearGradient(0, -104, 0, 18);
-  gold.addColorStop(0, "#fffedf");
-  gold.addColorStop(.54, palette.edge);
-  gold.addColorStop(1, palette.shade);
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.moveTo(-103, 22);
-  if (form === 3) {
-    for (let i = -2; i <= 2; i++) {
-      const x = i * 41;
-      ctx.quadraticCurveTo(x - 27, -32, x, -103 + Math.abs(i) * 22);
-      ctx.quadraticCurveTo(x + 26, -37, x + 20, i === 2 ? 22 : -25);
-    }
-  } else if (form === 4) {
-    for (const point of [[-132,-50],[-80,-29],[-102,-87],[-39,-56],[0,-106],[41,-56],[102,-87],[80,-29],[132,-50],[101,22]]) {
-      ctx.lineTo(...point);
-    }
-  } else if (form === 2 || form === 5) {
-    for (let i = 0; i < 7; i++) {
-      const x = -90 + i * 30;
-      const lean = (form === 5 ? 19 : -10) * Math.sin(i * Math.PI / 6);
-      ctx.lineTo(x + lean, -110 + Math.abs(i - 3) * 19);
-      ctx.lineTo(x + 15, i === 6 ? 22 : -29 - 6 * Math.sin(i));
-    }
-  } else {
-    ctx.quadraticCurveTo(-115, -5, -116, -56);
-    ctx.lineTo(-69, -26);
-    ctx.quadraticCurveTo(-87, -56, -72, -91);
-    ctx.lineTo(-30, -45);
-    ctx.quadraticCurveTo(-28, -88, 9, -112);
-    ctx.quadraticCurveTo(6, -79, 34, -49);
-    ctx.lineTo(80, -88);
-    ctx.lineTo(70, -25);
-    ctx.lineTo(119, -54);
-    ctx.quadraticCurveTo(114, -8, 101, 22);
-  }
-  ctx.quadraticCurveTo(47, -23, 0, 12);
-  ctx.quadraticCurveTo(-56, -22, -103, 22);
-  ctx.fillStyle = gold;
-  ctx.fill();
+  ctx.lineWidth = 4;
   ctx.strokeStyle = palette.ink;
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = "#ffffffaa";
-  trace(ctx, [[-18,-41],[3,-87],[1,-60],[16,-39],[0,-15]]);
-  ctx.fill();
-  star(ctx, 0, -14, 16, 4, palette.ink);
-  star(ctx, 0, -14, 11, 4, "#fffecc");
+  ctx.lineJoin = "round";
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    for (let i = 0; i < 4; i++) {
+      const x = 90 + i * 27 + 5 * Math.sin(now / 430 + i + side);
+      const y = 183 - i * 39;
+      const gold = ctx.createLinearGradient(70, -60, x, y);
+      gold.addColorStop(0, palette.edge);
+      gold.addColorStop(.6, palette.shade);
+      gold.addColorStop(1, palette.edge);
+      ctx.beginPath();
+      ctx.moveTo(36, -128);
+      ctx.bezierCurveTo(143, -134, x + 12, y - 76, x, y);
+      ctx.quadraticCurveTo(x - 70, y - 35, 36, -128);
+      ctx.fillStyle = gold;
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   ctx.restore();
+}
+
+function drawSaiyanHair(ctx, now, strength, form, palette) {
+  if (!saiyanHair[form]) return;
+  ctx.save();
+  ctx.globalAlpha *= strength;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = palette.ink;
+  const roots = ctx.createLinearGradient(0, -120, 0, -79);
+  roots.addColorStop(0, palette.shade);
+  roots.addColorStop(1, palette.ink);
+  ctx.beginPath();
+  ctx.moveTo(-101, -69);
+  ctx.bezierCurveTo(-73, -136, 70, -141, 103, -68);
+  ctx.quadraticCurveTo(78, -75, 56, -82);
+  ctx.quadraticCurveTo(29, -90, 15, -80);
+  ctx.lineTo(23, -92);
+  ctx.quadraticCurveTo(-51, -90, -101, -69);
+  ctx.fillStyle = roots;
+  ctx.fill();
+
+  for (const [tipX, tipY, rootX, rootY, width] of saiyanHair[form]) {
+    const tip = tipX + Math.sin(now / 470 + rootX / 37) * 3;
+    const y = rootY + (tipY - rootY) * (.8 + .2 * strength);
+    const left = rootX - width * .5;
+    const right = rootX + width * .5;
+    const hair = ctx.createLinearGradient(tip, y, rootX + 17, rootY);
+    hair.addColorStop(0, palette.shimmer ? "#ffffff" : "#fff8dc");
+    hair.addColorStop(.3, palette.edge);
+    hair.addColorStop(.75, palette.shade);
+    hair.addColorStop(1, palette.ink);
+
+    ctx.beginPath();
+    ctx.moveTo(left, rootY - 9);
+    ctx.quadraticCurveTo(left - 11, y + 34, tip, y);
+    ctx.quadraticCurveTo(tip - 9, y + 26, right, rootY - 15);
+    ctx.quadraticCurveTo(right + 3, rootY - 3, rootX + 4, rootY + 4);
+    ctx.quadraticCurveTo(left + 10, rootY + 6, left, rootY - 9);
+    ctx.fillStyle = hair;
+    ctx.fill();
+    ctx.stroke();
+
+    // A tapered glint follows the bend of each lock.
+    ctx.beginPath();
+    ctx.moveTo(tip - 2, y + 8);
+    ctx.quadraticCurveTo(left + 3, y + 36, rootX - width * .25, rootY - 13);
+    ctx.quadraticCurveTo(rootX - width * .05, rootY - 15, tip - 2, y + 8);
+    ctx.fillStyle = palette.edge + "b8";
+    ctx.fill();
+  }
+  // Interleave the hairline with the crown, leaving room for the eyebrows.
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    const fringe = ctx.createLinearGradient(0, -128, 0, -51);
+    fringe.addColorStop(0, palette.edge);
+    fringe.addColorStop(.62, palette.shade);
+    fringe.addColorStop(1, palette.ink);
+    ctx.beginPath();
+    ctx.moveTo(54, -96);
+    ctx.quadraticCurveTo(98, -105, 126, -119);
+    ctx.quadraticCurveTo(108, -90, 112, -26);
+    ctx.quadraticCurveTo(95, -46, 89, -76);
+    ctx.lineTo(82, -53);
+    ctx.quadraticCurveTo(73, -82, 54, -96);
+    ctx.fillStyle = fringe;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(6, -93);
+    ctx.quadraticCurveTo(50, -118, 62, -140 + 3 * Math.sin(now / 510 + side));
+    ctx.quadraticCurveTo(82, -96, 55, -68);
+    ctx.quadraticCurveTo(59, -92, 6, -93);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  const fall = form === 9 ? -49 : form === 1 || form === 10 ? -46 : -64;
+  ctx.beginPath();
+  ctx.moveTo(-48, -85);
+  ctx.quadraticCurveTo(-19, -100, -15, -144);
+  ctx.quadraticCurveTo(39, -119, form === 9 ? 0 : 15, fall);
+  ctx.quadraticCurveTo(9, -98, -48, -85);
+  ctx.fillStyle = palette.edge;
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-34, -88);
+  ctx.quadraticCurveTo(-5, -95, -7, -123);
+  ctx.quadraticCurveTo(13, -104, 12, -70);
+  ctx.quadraticCurveTo(2, -94, -34, -88);
+  ctx.fillStyle = palette.shade;
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1177,7 +1429,7 @@ function drawPieces(ctx, pieces, now, stage, character, x, y, strength = 0) {
   if (!pieces?.length) return;
   const { face } = stage;
   const mount = mounts[character] ?? mounts.robot;
-  for (const { key, x: dx = 0, y: dy = 0, rotation = 0, scale = 100, animated = true } of pieces) {
+  for (const { key, x: dx = 0, y: dy = 0, rotation = 0, scale = 100, animated = true, flipX, flipY } of pieces) {
     const time = animated ? now : 0;
     ctx.save();
     ctx.translate(x, y);
@@ -1209,7 +1461,7 @@ function drawPieces(ctx, pieces, now, stage, character, x, y, strength = 0) {
     } else if (key !== "orbit") ctx.translate(key === "angel" ? -158 : 158, -95);
     ctx.translate(dx, dy);
     ctx.rotate(rotation * Math.PI / 180);
-    ctx.scale(size, size);
+    ctx.scale(flipX ? -size : size, flipY ? -size : size);
     ctx.lineCap = ctx.lineJoin = "round";
     if (key === "halo") drawHalo(ctx, time);
     else if (key === "wings") drawWings(ctx, time);
@@ -1343,10 +1595,10 @@ function drawPotaje(ctx, stage, now, { floating, gangster, headpiece }, celestia
   const dy = face.y * .55;
   ctx.translate(-215, -387);
   if (floating) ctx.translate(dx, dy);
-  const start = floating ? celestial?.power?.startedAt : null;
-  const strength = start == null ? 0 : ease(clamp01((now - start) / 950));
-  const form = celestial?.power?.form ?? 1;
+  const start = celestial?.power?.startedAt;
+  const form = celestial?.appearance ?? celestial?.power?.form ?? 1;
   const palette = palettes[form];
+  const strength = start == null || !palette ? 0 : ease(clamp01((now - start) / 950));
   if (strength) drawAura(ctx, now, strength, palette, celestial.effects ?? { aura: true, particles: true });
   const layers = celestial?.layers;
   const back = layers?.back ?? (floating && celestial?.wings !== false ? defaultWings : []);
@@ -1354,41 +1606,27 @@ function drawPotaje(ctx, stage, now, { floating, gangster, headpiece }, celestia
   const anchorX = floating ? 215 : 215 + dx;
   const anchorY = floating ? 387 : 387 + dy;
   drawPieces(ctx, back, now, stage, "potaje", anchorX, anchorY, strength);
-  drawPotajeLegs(ctx, floating, now);
+  if (strength && form === 8) {
+    ctx.save();
+    ctx.translate(anchorX, anchorY);
+    followBunueloHead(ctx, stage, now);
+    drawMane(ctx, now, strength, palette);
+    ctx.restore();
+  }
+  const crust = { ...friedCrust(ctx.canvas.ownerDocument), strength, tint: palette?.core };
+  drawPotajeLegs(ctx, floating, now, crust);
 
   ctx.save();
   ctx.translate(anchorX, anchorY);
   followBunueloHead(ctx, stage, now);
-  ctx.beginPath();
-  ctx.moveTo(-122, 1);
-  ctx.bezierCurveTo(-124, -70, -76, -120, -5, -117);
-  ctx.bezierCurveTo(64, -122, 123, -73, 122, -4);
-  ctx.bezierCurveTo(126, 61, 82, 113, 8, 116);
-  ctx.bezierCurveTo(-69, 122, -124, 74, -122, 1);
-  ctx.closePath();
-  ctx.fillStyle = potajeCrust;
-  ctx.fill();
-  if (strength) {
-    ctx.save();
-    ctx.globalAlpha *= strength;
-    ctx.fillStyle = palette.core;
-    ctx.fill();
-    ctx.restore();
-  }
+  // The ellipse remains the current path after the clipped fill.
+  drawCrustOval(ctx, crust, 0, 0, 122, 120);
   ctx.strokeStyle = potajeInk;
   ctx.lineWidth = 6;
   ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-111, 14);
-  ctx.bezierCurveTo(-67, 105, 69, 107, 111, 21);
-  ctx.bezierCurveTo(101, 72, 69, 105, 8, 109);
-  ctx.bezierCurveTo(-60, 113, -104, 72, -111, 14);
-  ctx.fillStyle = "#d8853a";
-  ctx.fill();
-  for (const [x, y, size] of potajeCrumbs) oval(ctx, x, y, size, size * .64, "#c97836");
 
   // Head space tracks tilt and position independently of gaze and lip sync.
-  if (strength) drawCrown(ctx, now, strength, form, palette);
+  if (strength) drawSaiyanHair(ctx, now, strength, form, palette);
   headpiece?.(ctx);
 
   ctx.translate(face.yaw * 31, face.pitch * 23);
@@ -1429,21 +1667,13 @@ function drawPotaje(ctx, stage, now, { floating, gangster, headpiece }, celestia
     const hand = stage.hands.find((entry) => entry.side === side);
     const endX = hand ? mix(x, hand.x, hand.release) : x;
     const endY = hand ? mix(y, hand.y + 38, hand.release) : y;
-    ctx.beginPath();
-    ctx.moveTo(215 + 102 * side, 440);
-    ctx.quadraticCurveTo(215 + 121 * side, endY, endX, endY);
-    ctx.lineCap = "round";
-    ctx.strokeStyle = potajeInk;
-    ctx.lineWidth = gangster ? 43 : 29;
-    ctx.stroke();
-    ctx.strokeStyle = potajeCrust;
-    ctx.lineWidth = gangster ? 35 : 21;
-    ctx.stroke();
+    drawCrustLimb(ctx, crust, [215 + 102 * side, 440], [215 + 121 * side, endY],
+      [endX, endY], gangster ? 35 : 21, gangster ? 43 : 29);
     if (gangster) {
       const bicepX = 215 + 109 * side + (endX - (215 + 109 * side)) * .16;
       const bicepY = mix(440, endY, .46);
       oval(ctx, bicepX, bicepY, 29, 27, potajeInk);
-      oval(ctx, bicepX, bicepY - 1, 25, 23, potajeCrust);
+      drawCrustOval(ctx, crust, bicepX, bicepY - 1, 25, 23);
       ctx.beginPath();
       ctx.moveTo(bicepX - 12 * side, bicepY + 17);
       ctx.quadraticCurveTo(bicepX, bicepY + 25, bicepX + 15 * side, bicepY + 12);
@@ -1949,7 +2179,65 @@ function drawCheems(ctx, now, widget, clock, video, musicLevel) {
   ctx.stroke(new Path2D("M-40 -18 Q-36 -8 -19 -15 M-40 -18 Q-42 -13 -49 -15"));
 }
 
+function drawCat(ctx, now, widget, clock, video, musicLevel) {
+  const ink = "#292637", grey = "#9394a1", dark = "#626374", white = "#fffdf6";
+  const t = now + (widget.phase ?? 0);
+  const beat = ease(musicLevel) * (.5 - .5 * Math.cos(now * Math.PI / 360));
+  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = ink;
+  function fur(path, color, outline = true) {
+    const shape = new Path2D(path);
+    ctx.fillStyle = color;
+    ctx.fill(shape);
+    if (outline) ctx.stroke(shape);
+  }
+  oval(ctx, 0, 83, 84, 9, "#241d3144");
+  ctx.save();
+  ctx.translate(39, 66);
+  ctx.rotate(.11 * Math.sin(t / 510));
+  fur("M-5 -6 C39 0 9 -61 30 -74 C43 -82 51 -68 42 -59 C32 -45 61 23 -5 13Z", grey);
+  fur("M23 -62 Q26 -79 38 -75 Q51 -70 40 -57Z", white, false);
+  fur("M21 -49 L38 -45 L39 -37 L21 -41Z M21 -27 L39 -23 L38 -14 L20 -19Z", dark, false);
+  ctx.restore();
+  fur("M-46 -7 Q-53 28 -40 63 Q-67 88 -23 82 L39 82 C72 73 57 23 16 -12Z", grey);
+  fur("M-39 -7 Q-56 29 -30 77 L2 77 Q20 30 8 -9Z", white, false);
+  fur("M48 64 C57 34 19 24 13 59 L5 72 Q-13 72 -8 83 L33 83", grey);
+  fur("M-40 41 L-43 68 C-63 73 -53 88 -27 84 L-17 52 M-20 43 L-17 69 C-35 79 -22 90 1 85 Q10 81 12 44", white);
+  ctx.translate(-17, -35 + 4 * beat + 1.4 * Math.sin(t / 670));
+  ctx.rotate(-.055 - .09 * beat);
+  fur("M-51 -10 Q-56 -55 -47 -52 L-20 -36 Q0 -41 19 -36 L48 -52 Q54 -50 50 -12 C72 54 -70 54 -51 -10Z", grey);
+  fur("M-46 -20 L-46 -44 L-27 -31Z M28 -31 L45 -44 L45 -19Z", "#f1adad", false);
+  fur("M-17 -35 L-12 -22 L-8 -37 L-2 -37 L3 -19 L9 -36 L15 -35 L11 -22 L23 -34 Q2 -39 -17 -35", dark, false);
+  fur("M-49 4 Q-18 14 -5 -15 Q6 12 50 4 C43 42 -40 45 -49 4", white, false);
+  const open = Math.min(1, Math.abs(t % 3850 - 1900) / 92);
+  for (const x of [-26, 18]) {
+    ctx.save();
+    ctx.translate(x, -5);
+    ctx.scale(1, .08 + .92 * open);
+    oval(ctx, 0, 0, 12, 13, ink);
+    oval(ctx, 0, 0, 10, 11, "#4fc485");
+    oval(ctx, 0, 4, 8, 6, "#bcf178");
+    oval(ctx, -4, 0, 5, 10, ink);
+    oval(ctx, -1, -5, 3, 3, white);
+    ctx.restore();
+  }
+  ctx.lineWidth = 2;
+  fur("M-10 9 Q-4 6 2 9 L-4 15Z", "#f698a0");
+  ctx.stroke(new Path2D("M-4 15 Q-9 23 -16 16 M-4 15 Q2 23 8 16 M-34 12 L-64 7 M-33 17 L-61 22 M28 12 L60 7 M28 17 L58 23"));
+}
+
+import { drawNeon } from "../neon-sign.mjs";
+
+function drawSign(ctx, now, widget) {
+  drawNeon(ctx, widget, -200, -60, 400, 120, now);
+}
+
 const sceneProps = {
+  neon: { width: 400, height: 120, draw: drawSign },
+  neon2: { width: 400, height: 120, draw: drawSign },
+  cat: { width: 186, height: 198, draw: drawCat },
+  cat2: { width: 186, height: 198, draw: drawCat },
   cheems: { width: 186, height: 188, draw: drawCheems },
   christmas: { width: 720, height: 122, draw: drawChristmasLights },
   carpet: { width: 446, height: 112, draw: drawCarpetWidget },
@@ -1963,7 +2251,7 @@ const sceneProps = {
   counter: { width: 191, height: 95, draw: drawCounterWidget }
 };
 
-const backgroundProps = ["carpet", "christmas", "cheems"];
+const backgroundProps = ["carpet", "christmas", "cat", "cat2", "cheems"];
 const defaultLayerOrder = [...backgroundProps, "avatar",
   ...Object.keys(sceneProps).filter((name) => !backgroundProps.includes(name)), "text", "ticker"];
 
@@ -1998,7 +2286,8 @@ function drawSceneProp(ctx, width, height, name, widget, now, clock, televisionV
   ctx.save();
   ctx.translate(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
   const facing = name === "retroTV" && widget.x > avatarX ? -1 : 1;
-  ctx.scale(facing * bounds.width / prop.width, bounds.height / prop.height);
+  ctx.scale(facing * (widget.flipX ? -1 : 1) * bounds.width / prop.width,
+    (widget.flipY ? -1 : 1) * bounds.height / prop.height);
   prop.draw(ctx, now, widget, clock, televisionVideo, musicLevel);
   ctx.restore();
   return bounds;
@@ -2052,6 +2341,16 @@ const characterBounds = {
   "kilometro-12": { left: 64, top: 140, width: 308, height: 631 }
 };
 
+// Keep lettering readable in the local coordinates of the sign or costume.
+const mirroredCharacters = new WeakMap();
+function orientLettering(ctx, centerY) {
+  const position = mirroredCharacters.get(ctx);
+  if (!position) return;
+  ctx.translate(0, centerY);
+  ctx.scale(position.flipX ? -1 : 1, position.flipY ? -1 : 1);
+  ctx.translate(0, -centerY);
+}
+
 function drawCharacter(ctx, width, height, avatarHeight, face, hands, character, now, reaction, position, celestial) {
   const potaje = bunuelos.get(character);
   const street = character === "kilometro-12";
@@ -2074,13 +2373,33 @@ function drawCharacter(ctx, width, height, avatarHeight, face, hands, character,
     width: box.width * drawScale, height: box.height * drawScale, travelX, travelY
   };
   ctx.save();
+  if (position?.flipX || position?.flipY) {
+    mirroredCharacters.set(ctx, position);
+    ctx.translate(position.flipX ? 2 * bounds.left + bounds.width : 0,
+      position.flipY ? 2 * bounds.top + bounds.height : 0);
+    ctx.scale(position.flipX ? -1 : 1, position.flipY ? -1 : 1);
+  }
   ctx.translate(x, y);
   ctx.scale(drawScale, drawScale);
+  // Fit the shared aura to the same local bounds as the avatar, before its layers.
+  const power = celestial?.power;
+  const palette = palettes[celestial?.appearance ?? power?.form];
+  if ((!potaje || !palette) && power?.startedAt != null) {
+    const strength = ease(clamp01((now - power.startedAt) / 950));
+    ctx.save();
+    ctx.translate(box.left + box.width / 2, box.top + box.height / 2);
+    ctx.scale(box.width / 350, box.height / 480);
+    ctx.translate(-215, -387);
+    drawAura(ctx, now, strength, palette ?? palettes[1],
+      celestial.effects ?? { aura: true, particles: true });
+    ctx.restore();
+  }
   if (potaje) {
     drawPotaje(ctx, stageReaction(reaction, face, [], character, now), now, potaje, celestial);
   } else {
     drawFramedCharacter(ctx, face, hands, character, now, reaction, framingCenterY, street, celestial?.layers);
   }
+  mirroredCharacters.delete(ctx);
   ctx.restore();
   return bounds;
 }
@@ -2823,6 +3142,7 @@ function drawRouteSign(ctx, face, project, frontPlane) {
     ctx.font = `${fontSize}px Impact, "Arial Black", sans-serif`;
     ctx.scale(width / ctx.measureText(text).width, 1);
     ctx.fillStyle = color;
+    if (y < 100) orientLettering(ctx, -ctx.measureText(text).actualBoundingBoxAscent / 2);
     ctx.fillText(text, 0, 0);
     ctx.restore();
   }
@@ -2831,6 +3151,8 @@ function drawRouteSign(ctx, face, project, frontPlane) {
   lettering("SOACHA", 0, -55, 64, 271, red);
   lettering("COMPARTIR", 0, -17, 43, 276, dark);
   lettering("MATATIGRES", 0, 15, 36, 271, red);
+  ctx.save();
+  orientLettering(ctx, 132);
   lettering("A.", -117, 125, 29, 30, green);
   lettering("V.", -118, 159, 29, 31, green);
   lettering("1", -76, 160, 80, 49, green);
@@ -2838,6 +3160,7 @@ function drawRouteSign(ctx, face, project, frontPlane) {
   lettering("AV. 1º MAYO", 55, 123, 26, 155, dark);
   lettering("APOGEO", 55, 157, 36, 147, red);
 
+  ctx.restore();
   drawRouteEye(ctx, -53, face, "left", dark);
   drawRouteEye(ctx, 53, face, "right", dark);
 

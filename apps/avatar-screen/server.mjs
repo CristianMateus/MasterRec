@@ -12,8 +12,10 @@ const files = new Map([
   ["/studio.mjs", ["studio.mjs", "text/javascript; charset=utf-8"]],
   ["/motion.mjs", ["motion.mjs", "text/javascript; charset=utf-8"]],
   ["/tracking-worker.js", ["tracking-worker.js", "text/javascript; charset=utf-8"]],
+  ["/neon-sign.mjs", ["../neon-sign.mjs", "text/javascript; charset=utf-8"]],
   ["/scene.mjs", ["scene.mjs", "text/javascript; charset=utf-8"]],
   ["/likes.mjs", ["likes.mjs", "text/javascript; charset=utf-8"]],
+  ["/transformations.mjs", ["transformations.mjs", "text/javascript; charset=utf-8"]],
   ["/accessories.mjs", ["accessories.mjs", "text/javascript; charset=utf-8"]],
   ["/link-publisher.mjs", ["link-publisher.mjs", "text/javascript; charset=utf-8"]],
   ["/favicon.ico", ["../../tools/windows/icons/AvatarStudio.ico", "image/x-icon"]],
@@ -21,6 +23,7 @@ const files = new Map([
   ["/controls.ico", ["../../tools/windows/icons/AvatarControls.ico", "image/x-icon"]]
 ]);
 const port = Number(process.env.AVATAR_STUDIO_PORT || 4173);
+const broadcastPort = Number(process.env.MASTERREC_BROADCAST_PORT || 4790);
 const browserControlsTitle = `Avatar Live Controls (Studio ${randomBytes(8).toString("hex")})`;
 const broadcastLink = createBroadcastLink();
 let browserPinningAvailable = false;
@@ -69,12 +72,39 @@ createServer(async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
   const path = request.url.split("?")[0];
+  if (path === "/broadcast-link/likes" && request.method === "GET" &&
+      request.headers["x-avatar-publisher"] === broadcastLink.publisherToken && !request.headers.origin) {
+    try {
+      const result = await fetch(`http://127.0.0.1:${broadcastPort}/avatar-likes`, {
+        headers: { "x-masterrec-link": "receiver" }, redirect: "error", signal: AbortSignal.timeout(1000)
+      });
+      if (!result.ok) throw new Error();
+      const sample = await result.json();
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(sample));
+    } catch { response.writeHead(503).end(); }
+    return;
+  }
   if (path.startsWith("/broadcast-link/")) return broadcastLink.handle(request, response, path);
   if (path === "/healthz" && request.method === "GET") {
     response.writeHead(200, { "Content-Type": "text/plain" }).end("avatar-studio-window-v1");
     return;
   }
-  const file = files.get(path);
+  let file = files.get(path);
+  // A running server can outlive an update. Only expose new direct studio imports.
+  if (!file && /^\/[a-zA-Z0-9_-]+\.mjs$/.test(path)) {
+    try {
+      const source = await readFile(new URL("./studio.mjs", import.meta.url), "utf8");
+      for (const [, name] of source.matchAll(/\bfrom\s+["']\.\/([a-zA-Z0-9_-]+\.mjs)["']/g)) {
+        if (path === "/" + name) {
+          file = [name, "text/javascript; charset=utf-8"];
+          break;
+        }
+      }
+    } catch {
+      response.writeHead(500).end();
+      return;
+    }
+  }
   if (!file) {
     response.writeHead(404).end();
     return;

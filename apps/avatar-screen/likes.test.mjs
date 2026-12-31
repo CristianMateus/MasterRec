@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaults, validSettings, updatePower, likeFeed } from "./likes.mjs";
+import { defaults, validSettings, updatePower, likeFeed, broadcastLikeFeed } from "./likes.mjs";
+
+test("Broadcast likes use exact totals, retain the high-water mark and isolate pairings", () => {
+  const feed = broadcastLikeFeed();
+  const session = "11111111-1111-4111-8111-111111111111";
+  const next = "22222222-2222-4222-8222-222222222222";
+  assert.equal(feed.read({}), undefined);
+  assert.deepEqual(feed.read({ session, estimate:1200 }), { changed:false, exact:false, total:0 });
+  assert.equal(feed.read({ session, total:125 }).total, 125);
+  assert.equal(feed.read({ session, total:99 }).total, 125);
+  feed.reset();
+  assert.equal(feed.read({ session, total:125 }).total, 0);
+  assert.equal(feed.read({ session, total:160 }).total, 35);
+  assert.deepEqual(feed.read({ session:next, total:12 }), { changed:true, exact:true, total:12 });
+});
 
 test("TikFinity keeps cumulative totals across replays and resets", () => {
   const feed = likeFeed();
