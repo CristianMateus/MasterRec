@@ -1,6 +1,6 @@
 # Potaje Plaza · plan de entrega
 
-**Primera entrega verificada en local.** PP05 y PP06 quedan como ampliaciones opcionales. El prototipo está en el árbol local de trabajo. La primera entrega termina en PP04. Los pasos PP05 y PP06 pueden esperar. [Microcosmos](MICROCOSMOS.md) reúne ideas futuras de juegos y radio. No forman parte de esta entrega.
+**Integración local posterior a PP04.** PP05 y PP06 son opcionales y están apagados al arrancar. La validación utiliza eventos sintéticos. Queda por contrastar la disponibilidad de datos con un proveedor real. [Microcosmos](MICROCOSMOS.md) reúne ideas futuras de juegos y radio.
 
 ## Objetivo de la primera prueba privada
 
@@ -19,8 +19,8 @@ Desde Avatar Control Center de Broadcast, el operador puede ver una prueba priva
 - [x] **PP02 · Personajes con foto.** `software_engineer` para trasladar identidad y foto desde el conector y reutilizar la carga validada de avatares. `ui_ux_designer` para el dibujo en `web/avatar-plaza.mjs` y los controles en `web/index.html` y `web/style.css`. Acordar el contrato antes de dividir el trabajo. Dibujar cara genérica si falta la foto o falla. Ignorar descargas tardías al cambiar de sala. Sin guardar fotos ni datos de visitantes en el proyecto. Verificar pasos, brazos y piernas visibles en ambos formatos, sin tapar al anfitrión.
 - [x] **PP03 · Rosas.** `software_engineer` revisa el evento de regalo normalizado según [TIKTOK-GIFTS.md](apps/broadcast/TIKTOK-GIFTS.md). El Tech Lead conecta el evento a la plaza y conserva las alertas actuales. Comprobar el ID de Rosa y del remitente en la misma sala. Una racha cerrada produce un solo ramo temporal. Duplicados, actualizaciones intermedias o datos ambiguos no atribuyen rosas a otra persona. Si hay sitio, admitir al remitente identificado aunque se haya omitido su entrada.
 - [x] **PP04 · Ensayo de entrega.** `qa_engineer` verifica de forma independiente en Edge el recorrido completo con datos ficticios. Probar H, V, ambas, programa retenido, escena sin Avatar Capture, cambio de escena, apagado y demo privada. Comparar el mismo escenario con cero y seis visitantes a 1080 × 1920 y 30 FPS. Convocar a `performance_engineer` si hay regresión o mediciones ambiguas y a `native_engineer` solo si la evidencia apunta a Windows nativo. Documentar qué falta probar en hardware real.
-- [ ] **PP05 · Gestos opcionales.** Validar con Software si el proveedor entrega autor, cantidad y evento distinguible para likes y compartidos. Pulgar arriba por like atribuible. Pancarta al alcanzar un umbral de compartidos por persona, por definir tras medir. Nunca asignar totales de sala a un individuo. Sin evidencia fiable dejar desactivado el gesto correspondiente.
-- [ ] **PP06 · Burbujas opcionales.** Último mensaje apto, dos líneas, con caducidad y retirada manual. Consultar a `ai_engineer` si hace falta evaluar moderación adicional. Mantenerlas desactivadas hasta probar bloqueos y legibilidad.
+- [x] **PP05 · Gestos opcionales.** Pulgar por lote positivo con autor e identificador. Pancarta cada tres compartidos distintos de la misma persona. Umbral inicial para evaluación. Los totales de sala quedan fuera de los gestos.
+- [x] **PP06 · Burbujas opcionales.** Último comentario aceptado y filtrado, dos líneas, retirada manual o automática a los cinco segundos. Sin moderación humana previa.
 
 ## Registro y relevo
 

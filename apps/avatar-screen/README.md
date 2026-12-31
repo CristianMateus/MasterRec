@@ -17,7 +17,9 @@ El selector superior y el de Configuración guardan el idioma en `avatar-studio-
 
 Para ampliar idiomas, usa las mismas claves de `en.mjs` en un diccionario nuevo, regístralo en `i18n.mjs`, añade la opción a los dos selectores y autoriza el módulo en el servidor. Las cadenas dinámicas heredadas también tienen reglas de formato en el módulo de idioma.
 
-Desde la raíz, `node apps/avatar-screen/live-browser.mjs` verifica Directo en Edge con Playwright, sin permisos de cámara ni conexiones externas. Define PREVIEW_DIR para guardar capturas en una carpeta temporal.
+En **Widgets** busca por nombre o activa **En escena** para limitar el catálogo a las capas visibles. Los grupos de configuración y las secciones de capas y presets se pueden plegar. Usa las flechas, Inicio y Fin en la navegación principal y las categorías. La vista previa permanece disponible mientras cambias de herramienta.
+
+Desde la raíz, `node apps/avatar-screen/live-browser.mjs` verifica Directo y los paneles de edición en Edge con Playwright, sin permisos de cámara ni conexiones externas. Define PREVIEW_DIR para guardar capturas en una carpeta temporal.
 
 ## Abrir en Windows
 

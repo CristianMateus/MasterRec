@@ -880,3 +880,21 @@ Verificación desde la raíz con Node 24.22.3, Edge, PLAYWRIGHT_PATH y perfiles 
 ### Compatibilidad con Potaje Plaza
 
 La primera entrega PP01–PP04 y la zona de paseo editable ya están en S00 (c40a32f y e588857). Pasaron node apps/broadcast/tests/plaza-walk-browser.mjs y node apps/broadcast/tests/avatar-plaza-browser.mjs con la nueva navegación. Se abre TV retro desde Widgets y se compara el programa limpio con la misma entrada de vídeo congelada antes y durante la edición. Se verificaron los dos recorridos, sofá, TV, retorno, rosas, demostración privada y vertical retenida. El ensayo sobre escena con dos visitantes y el anclaje automático a muebles siguen como propuestas.
+
+## Integración posterior a 43da5b6 · 31/12/2026
+
+1. Revisar Personalizar, Configuración y el cambio ES/EN con acceso por teclado. Mantener la vista previa y los valores de los controles.
+2. Ensayar dos visitantes sobre una capa privada del editor. Separar su reloj y sus datos de los visitantes del programa. Conservar los puntos manuales y permitir seguir el sofá, la TV, los gatos y Cheems visibles por formato.
+3. Incorporar PP05 y PP06 de forma opcional. Solo aceptar gestos con autor y evento inequívocos, deduplicar por sala y aplicar el filtro del chat antes de mostrar burbujas temporales.
+4. Probar compatibilidad y continuidad en Edge, con doble salida, programa retenido, perfiles temporales y carga sintética prolongada. Documentar por separado los límites de validación física. Mantener los cambios locales.
+
+### Resultado de la integración local
+
+- Avatar Studio incorpora filtros de widgets por nombre y visibilidad, paneles plegables, navegación por teclado, etiquetas de fase y traducciones dinámicas ES/EN. El selector conserva el perfil y los textos de emisión. No se añadieron dependencias.
+- Plaza ensaya con Luna y Teo en un lienzo privado. El seguimiento utiliza coordenadas normalizadas de Avatar Studio y descarta destinos fuera del recorte. El paseo conserva los puntos manuales. Los gestos y las burbujas arrancan apagados. Se eligieron tres compartidos distintos por visitante como umbral inicial y cinco segundos para el último mensaje filtrado.
+- Desde la raíz con Node 24 y Playwright local, `node --test "apps/broadcast/tests/*.test.mjs" apps/avatar-screen/accessories.test.mjs apps/avatar-screen/likes.test.mjs apps/avatar-screen/transformations.test.mjs apps/avatar-screen/language.test.mjs` pasó 178/178.
+- `node apps/avatar-screen/live-browser.mjs` pasó 20 combinaciones de Directo y 120 de los otros paneles en Edge. Se probaron 760 × 620, 1024 × 768, 1366 × 768, 1600 × 900 y 1920 × 1080, con ambos idiomas y formatos. Se comprobaron teclado, búsqueda, persistencia, panel flotante, captura y conservación del texto de neón. En la misma carpeta pasaron `node preview.test.mjs`, `node cats.test.mjs` y `node forms-browser.mjs`.
+- Desde apps/broadcast/tests pasaron `node avatar-browser.mjs`, `node direct-avatar-browser.mjs`, `node neon-browser.mjs`, `node avatar-plaza-browser.mjs` y `node plaza-walk-browser.mjs`. Se verificaron reconexión, sala, doble formato, guías privadas, destinos visibles, programa vertical retenido y recuperación.
+- Con PLAZA_SOAK_SECONDS=240, `node avatar-plaza-cadence-browser.mjs` registró 7201 fotogramas a 30 fps en vertical 1080 × 1920 con seis visitantes. Intervalo p95 de 35 ms, máximo de 36 ms y dibujo p95 de 1 ms. La medición corresponde a la ventana de prueba local.
+- `node direction-browser.mjs` pasó con ambas grabaciones sintéticas activas. En esta prueba separada hubo un intervalo de repintado de 71 ms en la ventana vertical, con composición a 30 fps.
+- El Tech Lead completó la integración y las pruebas sin informe independiente de los especialistas. Pruebas con perfiles desechables y datos sintéticos. Quedan fuera la cámara física, OBS, el proveedor en directo, una sesión de varias horas y la revisión humana exhaustiva de textos y accesibilidad.

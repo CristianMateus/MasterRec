@@ -1,5 +1,11 @@
 # MasterRec Broadcast
 
+## Potaje Plaza
+
+En el editor de zona, **Probar zona** muestra a Luna y Teo en una capa privada. Comprueba el recorrido en cada formato antes de guardar. **Seguir sofá y TV** utiliza las posiciones visibles comunicadas por Avatar Studio y conserva los puntos manuales para cuando desmarques la opción. **Saludar a gatos y Cheems** añade destinos si están visibles. Un elemento recortado o ausente deja de ser destino.
+
+Los gestos y las burbujas son opcionales y arrancan apagados. Un Me gusta atribuible activa el pulgar y tres eventos distintos de compartir del mismo visitante activan una pancarta. Los totales de sala siguen separados. La última burbuja admitida por el filtro sustituye a la anterior durante cinco segundos. **Retirar burbuja** la oculta inmediatamente. El filtrado automático puede dejar pasar comentarios inapropiados. Mantén esta opción apagada si necesitas moderación previa.
+
 ## Eliminar o recuperar escenas
 
 Abre **Eliminar escenas…** en la barra de escenas o en **Realización → Escenas**. Marca una o varias filas. La búsqueda admite nombres sin tilde. **Seleccionar resultados** añade las coincidencias y conserva lo marcado fuera del filtro. Sin filtro puedes seleccionar todas salvo la actual. Si eliges manualmente la actual, se indica cuál se activará. Debe quedar al menos una escena.
